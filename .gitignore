@@ -34,6 +34,7 @@ playwright-report
 data/production_snapshot
 docs/user-feedback
 docs/quality/.deploy_gate_stamp.json
+docs/quality/.prod_rules_cutover_approved.json
 *service-account*.json
 
 

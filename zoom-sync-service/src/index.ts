@@ -9,7 +9,7 @@ import {
   getDocs,
   setDoc,
   deleteDoc,
-} from 'firebase/firestore';
+} from './config/adminFirestoreCompat';
 import {
   dbDev,
   dbProd,

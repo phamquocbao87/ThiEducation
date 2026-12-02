@@ -463,7 +463,10 @@ export class AuthService {
         const bridgeJson = await bridgeRes.json().catch(() => null);
         if (bridgeJson) {
           if (!bridgeRes.ok && bridgeRes.status >= 400 && bridgeRes.status < 500) {
-            throw new Error(bridgeJson.error || 'Tài khoản hoặc mật khẩu không đúng.');
+            const clientErr = new Error(bridgeJson.error || 'Tài khoản hoặc mật khẩu không đúng.');
+            clientErr.isAuthBridgeClientError = true;
+            clientErr.status = bridgeRes.status;
+            throw clientErr;
           }
           if (bridgeRes.ok && bridgeJson.data?.requireProfileSelection) {
             return {
@@ -490,11 +493,13 @@ export class AuthService {
         }
       } catch (bridgeErr) {
         if (
-          bridgeErr?.message &&
-          (bridgeErr.message.includes('không đúng') ||
-            bridgeErr.message.includes('vô hiệu hóa') ||
-            bridgeErr.message.includes('bị xóa') ||
-            bridgeErr.message.includes('chưa được đăng ký'))
+          bridgeErr?.isAuthBridgeClientError ||
+          (bridgeErr?.message &&
+            (bridgeErr.message.includes('không đúng') ||
+              bridgeErr.message.includes('vô hiệu hóa') ||
+              bridgeErr.message.includes('bị xóa') ||
+              bridgeErr.message.includes('quá nhiều') ||
+              bridgeErr.message.includes('chưa được đăng ký')))
         ) {
           throw bridgeErr;
         }

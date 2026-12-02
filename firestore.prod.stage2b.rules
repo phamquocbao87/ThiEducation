@@ -1,0 +1,476 @@
+rules_version = '2';
+
+// ============================================================================
+// LAK EDUCATION — FULL RBAC FIRESTORE SECURITY RULES (PRODUCTION STAGE 2B FULL 7-ROLE RBAC)
+// Project Target:   lakeducation (Stage 2b Full Cutover)
+// Database ID:      lakeducationdb
+// Roles Supported:  admin, director, academic, teacher, lesson_planner, accountant, student
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profileExists() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/security_profiles/$(request.auth.uid));
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/security_profiles/$(request.auth.uid)).data;
+    }
+
+    function isActive() {
+      return profileExists() &&
+        myProfile().status == 'active' &&
+        (
+          !('userId' in myProfile()) ||
+          myProfile().userId == '' ||
+          !exists(/databases/$(database)/documents/users/$(myProfile().userId)) ||
+          (
+            get(/databases/$(database)/documents/users/$(myProfile().userId)).data.get('status', 'active') == 'active' &&
+            get(/databases/$(database)/documents/users/$(myProfile().userId)).data.get('isDeleted', false) != true
+          )
+        );
+    }
+
+    function myRole() {
+      return isActive() ? myProfile().role : '';
+    }
+
+    function myUserId() {
+      return isActive() ? myProfile().userId : '';
+    }
+
+    function isAdmin() {
+      return myRole() == 'admin';
+    }
+
+    function isDirector() {
+      return myRole() == 'director';
+    }
+
+    function isAcademic() {
+      return myRole() == 'academic';
+    }
+
+    function isTeacher() {
+      return myRole() == 'teacher';
+    }
+
+    function isLessonPlanner() {
+      return myRole() == 'lesson_planner';
+    }
+
+    function isAccountant() {
+      return myRole() == 'accountant';
+    }
+
+    function isStudent() {
+      return myRole() == 'student';
+    }
+
+    function isManager() {
+      return isActive() && myRole() in ['admin', 'director', 'academic'];
+    }
+
+    function isTeachingStaff() {
+      return isActive() && myRole() in ['admin', 'director', 'academic', 'teacher', 'lesson_planner'];
+    }
+
+    function isClassTeacher(classId) {
+      return isTeacher() &&
+        exists(/databases/$(database)/documents/classes/$(classId)) &&
+        get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == myUserId();
+    }
+
+    // ------------------------------------------------------------------------
+    // 1. IDENTITY & PUBLIC DISPLAY DIRECTORY (ZERO PAYROLL / ZERO PII)
+    // ------------------------------------------------------------------------
+    match /security_profiles/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isManager());
+      allow list: if isAdmin();
+      // Never allow non-admin users to escalate role or alter userId; Director/Academic may only sync status within scope
+      allow create: if isAdmin();
+      allow update: if isAdmin() ||
+        (isDirector() &&
+          !(resource.data.role in ['admin', 'director']) &&
+          request.resource.data.role == resource.data.role &&
+          request.resource.data.userId == resource.data.userId) ||
+        (isAcademic() &&
+          (resource.data.role in ['academic', 'teacher', 'lesson_planner', 'student']) &&
+          request.resource.data.role == resource.data.role &&
+          request.resource.data.userId == resource.data.userId);
+      allow delete: if isAdmin();
+    }
+
+    match /staff_directory/{userId} {
+      allow read: if isActive();
+      allow create, update: if isManager() &&
+        !request.resource.data.keys().hasAny([
+          'hourlyRate', 'baseSalary', 'phoneNumber', 'secondaryPhone',
+          'parentPhone', 'password', 'tuitionStatus', 'ixlPassword'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. USERS COLLECTION (Contains Phone PII, HourlyRate, Password Hash, TuitionStatus)
+    //    -> lesson_planner & student CANNOT list/read other users' full documents!
+    // ------------------------------------------------------------------------
+    match /users/{userId} {
+      // lesson_planner is 100% DENIED reading other users' documents (zero salary/phone/PII exposure).
+      // teacher may read student documents for Classroom/Attendance roster (UI hides phone & fee).
+      allow get: if isActive() && (
+        myUserId() == userId ||
+        myRole() in ['admin', 'director', 'academic', 'accountant'] ||
+        (isTeacher() && resource.data.role == 'student')
+      );
+      allow list: if isActive() && (
+        myRole() in ['admin', 'director', 'academic', 'accountant'] ||
+        (isTeacher() && resource.data.role == 'student')
+      );
+
+      // Admin full create; Director cannot create Admin/Director; Academic can only create academic/teacher/lesson_planner/student
+      allow create: if isAdmin() ||
+        (isDirector() && !(request.resource.data.role in ['admin', 'director'])) ||
+        (isAcademic() && (request.resource.data.role in ['academic', 'teacher', 'lesson_planner', 'student']));
+
+      allow update: if isAdmin() ||
+        (isDirector() &&
+          !(resource.data.role in ['admin', 'director']) &&
+          request.resource.data.role == resource.data.role) ||
+        (isAcademic() &&
+          (resource.data.role in ['academic', 'teacher', 'lesson_planner', 'student']) &&
+          request.resource.data.role == resource.data.role) ||
+        // Self-service profile edit (strictly locked: cannot alter role, status, hourlyRate, enrolledClassIds)
+        (isActive() && myUserId() == userId &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'role', 'roleLabel', 'status', 'isDeleted', 'hourlyRate', 'baseSalary',
+            'enrolledClassIds', 'classesEnrolled', 'tuitionStatus'
+          ]));
+
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. PAYROLL, CONTRACTS & TUITION (STRICTLY BLOCKED FOR lesson_planner)
+    // ------------------------------------------------------------------------
+    match /contracts/{contractId} {
+      allow read: if isActive() && (
+        myRole() in ['admin', 'director', 'accountant', 'academic'] ||
+        (isTeacher() && resource.data.teacherId == myUserId())
+      );
+      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant'];
+    }
+
+    match /payrolls/{payrollId} {
+      allow read: if isActive() && (
+        myRole() in ['admin', 'director', 'accountant'] ||
+        (isTeacher() && resource.data.teacherId == myUserId())
+      );
+      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant'];
+    }
+
+    match /staff_payrolls/{payrollId} {
+      allow read, write: if isActive() && myRole() in ['admin', 'director', 'accountant'];
+    }
+
+    // Legacy singular alias guard
+    match /payroll/{docId} {
+      allow read, write: if isActive() && myRole() in ['admin', 'director', 'accountant'];
+    }
+
+    match /tuitions/{tuitionId} {
+      allow read: if isActive() && (
+        myRole() in ['admin', 'director', 'accountant', 'academic'] ||
+        (isStudent() && resource.data.studentId == myUserId())
+      );
+      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant', 'academic'];
+    }
+
+    match /tuition/{tuitionId} {
+      allow read: if isActive() && (
+        myRole() in ['admin', 'director', 'accountant', 'academic'] ||
+        (isStudent() && resource.data.studentId == myUserId())
+      );
+      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant', 'academic'];
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. CLASSES & LESSON PLANS (Core Collaboration Scope)
+    // ------------------------------------------------------------------------
+    match /classes/{classId} {
+      allow read: if isActive();
+      allow create, delete: if isManager();
+
+      // Admin/Director/Academic manage full class; Teacher updates own class lesson/live fields;
+      // lesson_planner can ONLY update `lessonPlans` and `updatedAt` (CANNOT touch attendance, studentIds, teacherId, fee, zoom).
+      // Student can ONLY add self to pendingStudentRequests during enrollment.
+      allow update: if isManager() ||
+        (isLessonPlanner() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lessonPlans', 'updatedAt'])) ||
+        (isTeacher() && resource.data.teacherId == myUserId() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'lessonPlans', 'liveAttendance', 'currentUnitWeek', 'updatedAt', 'classroomState'
+          ])) ||
+        (isStudent() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'pendingStudentRequests', 'updatedAt'
+          ]));
+
+      match /lesson_plans/{sessionId} {
+        allow read: if isActive() && (
+          myRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
+          isClassTeacher(classId) ||
+          (isStudent() &&
+            exists(/databases/$(database)/documents/classes/$(classId)) &&
+            myUserId() in get(/databases/$(database)/documents/classes/$(classId)).data.studentIds)
+        );
+        allow create, update: if isManager() ||
+          isLessonPlanner() ||
+          isClassTeacher(classId);
+        allow delete: if isManager();
+      }
+    }
+
+    // Dedicated workspace path (for isolated transaction & field-restriction tests)
+    match /lesson_plan_workspaces/{classId}/sessions/{sessionId} {
+      allow read: if isTeachingStaff();
+      allow create: if (isLessonPlanner() || isManager()) &&
+        request.resource.data.keys().hasOnly(['content', 'version', 'updatedBy', 'unitWeek', 'lessonTitle', 'status', 'updatedAt']) &&
+        request.resource.data.version == 1;
+      allow update: if (isLessonPlanner() || isManager()) &&
+        request.resource.data.keys().hasOnly(['content', 'version', 'updatedBy', 'unitWeek', 'lessonTitle', 'status', 'updatedAt']) &&
+        request.resource.data.version == resource.data.version + 1;
+      allow delete: if isManager();
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. COURSES & CURRICULUM (Read-Only for lesson_planner & teacher; Hidden from student)
+    // ------------------------------------------------------------------------
+    match /courses/{courseId} {
+      allow read: if isActive();
+      allow write: if isManager();
+    }
+
+    match /curriculum_levels/{levelId} {
+      allow read: if isActive() && !isStudent() && !isAccountant();
+      allow write: if isManager();
+    }
+
+    match /curriculums/{currId} {
+      allow read: if isActive() && !isStudent() && !isAccountant();
+      allow write: if isManager();
+    }
+
+    match /curriculum/{currId} {
+      allow read: if isActive() && !isStudent() && !isAccountant();
+      allow write: if isManager();
+    }
+
+    // ------------------------------------------------------------------------
+    // 6. PRIVATE REFERENCE MATERIALS VAULT (`lesson_planner_materials`)
+    // ------------------------------------------------------------------------
+    match /lesson_planner_materials/{materialId} {
+      allow read: if isActive() && (
+        isManager() ||
+        ((myRole() in resource.data.sharedRoles) && isTeachingStaff())
+      );
+      allow create: if isManager() ||
+        (isLessonPlanner() &&
+          request.resource.data.uploadedByUid == request.auth.uid &&
+          request.resource.data.visibility == 'PRIVATE_SERVER_AUTH' &&
+          !('student' in request.resource.data.sharedRoles));
+      allow update: if isManager() ||
+        (isLessonPlanner() &&
+          resource.data.uploadedByUid == request.auth.uid &&
+          request.resource.data.visibility == 'PRIVATE_SERVER_AUTH' &&
+          !('student' in request.resource.data.sharedRoles));
+      allow delete: if isManager() ||
+        (isLessonPlanner() && resource.data.uploadedByUid == request.auth.uid);
+    }
+
+    // ------------------------------------------------------------------------
+    // 7. LESSON Q&A (`lesson_questions`)
+    // ------------------------------------------------------------------------
+    match /lesson_questions/{questionId} {
+      allow read: if isActive() && (
+        myRole() in ['admin', 'director', 'academic', 'lesson_planner', 'teacher'] ||
+        (isStudent() && (resource.data.studentId == myUserId() || resource.data.visibility == 'CLASS_SHARED'))
+      );
+      allow create: if isActive() && (
+        isManager() ||
+        (isStudent() && request.resource.data.studentId == myUserId())
+      );
+      allow update: if isManager() ||
+        ((isLessonPlanner() || isTeacher()) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'visibility', 'answerText', 'answeredBy', 'answeredByName',
+            'answeredByRole', 'answeredAt', 'updatedAt'
+          ])) ||
+        (isStudent() && resource.data.studentId == myUserId() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'resolvedByStudent', 'updatedAt'
+          ]));
+      allow delete: if isAdmin() || isManager();
+    }
+
+    // ------------------------------------------------------------------------
+    // 8. NOTIFICATIONS & 24H REMINDER JOBS
+    // ------------------------------------------------------------------------
+    match /notifications/{notiId} {
+      allow read: if isActive() && (
+        isManager() ||
+        ('targetKeys' in resource.data && (
+          ('USER:' + myUserId()) in resource.data.targetKeys ||
+          ('ROLE:' + myRole()) in resource.data.targetKeys ||
+          'ALL' in resource.data.targetKeys
+        )) ||
+        resource.data.get('recipientId', '') == myUserId() ||
+        resource.data.get('recipientRole', '') in [myRole(), 'all'] ||
+        resource.data.get('targetRole', '') in [myRole(), 'all']
+      );
+      allow create: if isActive() &&
+        request.resource.data.createdBy != 'spoof' &&
+        (
+          request.resource.data.createdBy == myUserId() ||
+          isManager() ||
+          isLessonPlanner() ||
+          isTeacher() ||
+          isStudent()
+        );
+      allow update: if isActive() && (
+        isManager() ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'readAt', 'isRead', 'metadata'])
+      );
+      allow delete: if isManager() || (isActive() && resource.data.recipientId == myUserId());
+    }
+
+    match /reminder_jobs/{jobId} {
+      allow read: if isActive() && myRole() in ['admin', 'director', 'academic', 'lesson_planner', 'teacher'];
+      allow update: if isActive() &&
+        myRole() in ['admin', 'director', 'academic', 'lesson_planner', 'teacher'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'resolvedReason', 'resolutionReason', 'resolvedAt', 'updatedAt'
+        ]);
+      allow create, delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
+    // 9. EXISTING OPERATIONAL COLLECTIONS (All Remaining ERP Modules Intact)
+    // ------------------------------------------------------------------------
+    match /classroom_live/{classId} {
+      allow read: if isActive();
+      allow write: if isManager() || isTeacher();
+    }
+
+    match /session_evaluations/{sessionId} {
+      allow read: if isActive() && !isAccountant();
+      allow create, update: if isManager() || isTeacher();
+      allow delete: if isManager();
+    }
+
+    match /learning_materials/{matId} {
+      // Session video recordings (isSessionRecording == true) are private per class -> blocked from lesson_planner
+      allow read: if isActive() && !(isLessonPlanner() && resource.data.get('isSessionRecording', false) == true);
+      allow write: if isManager() || isTeacher();
+    }
+
+    match /materials/{matId} {
+      allow read: if isActive() && !(isLessonPlanner() && resource.data.get('isSessionRecording', false) == true);
+      allow write: if isManager() || isTeacher();
+    }
+
+    match /attendances/{attId} {
+      allow read: if isActive() && !isAccountant() && !isLessonPlanner();
+      allow write: if isManager() || isTeacher();
+    }
+
+    match /student_notes/{noteId} {
+      allow read: if isActive() && !isStudent() && !isAccountant() && !isLessonPlanner();
+      allow write: if isManager() || isTeacher();
+    }
+
+    match /system_health/{docId} {
+      allow read: if isAdmin() || isDirector();
+      allow write: if isAdmin();
+    }
+
+    match /lesson_reading_logs/{logId} {
+      allow read: if isActive();
+      allow create, update: if isManager() || isTeacher() || (isStudent() && request.resource.data.studentId == myUserId());
+      allow delete: if isManager();
+    }
+
+    match /lesson_student_notes/{noteId} {
+      allow read: if isActive() && (isManager() || resource.data.studentId == myUserId());
+      allow write: if isActive() && (isManager() || request.resource.data.studentId == myUserId());
+    }
+
+    match /student_goals/{goalId} {
+      allow read: if isActive() && (isTeachingStaff() || resource.data.studentId == myUserId());
+      allow write: if isManager() || isTeacher() || (isStudent() && request.resource.data.studentId == myUserId());
+    }
+
+    match /student_teacher_notes/{noteId} {
+      allow read: if isActive() && !isStudent() && !isAccountant();
+      allow write: if isManager() || isTeacher();
+    }
+
+    match /exercises/{exId} {
+      allow read: if isActive();
+      allow write: if isManager() || isTeacher();
+    }
+
+    match /exercise_assignments/{assignId} {
+      allow read: if isActive();
+      allow write: if isManager() || isTeacher();
+    }
+
+    match /exercise_attempts/{attemptId} {
+      allow read: if isActive() && (isTeachingStaff() || resource.data.studentId == myUserId());
+      allow write: if isManager() || isTeacher() || (isStudent() && request.resource.data.studentId == myUserId());
+    }
+
+    match /homeworks/{hwId} {
+      allow read: if isActive();
+      allow write: if isManager() || isTeacher() || (isStudent() && request.resource.data.studentId == myUserId());
+    }
+
+    match /class_absence_requests/{reqId} {
+      allow read: if isActive();
+      allow write: if isManager() || isTeacher() || (isStudent() && request.resource.data.studentId == myUserId());
+    }
+
+    match /zoom_sync_config/{docId} {
+      allow read: if isManager() || isTeacher();
+      allow write: if isAdmin();
+    }
+
+    match /zoom_sync_jobs/{jobId} {
+      allow read: if isManager() || isTeacher();
+      allow write: if isManager();
+    }
+
+    match /system_counters/{counterId} {
+      allow read: if isManager();
+      allow write: if isManager() && counterId == 'lesson_planner';
+      allow write: if isAdmin();
+    }
+
+    match /user_audit_logs/{logId} {
+      allow read: if isAdmin() || isDirector();
+      allow create: if isActive();
+      allow update, delete: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

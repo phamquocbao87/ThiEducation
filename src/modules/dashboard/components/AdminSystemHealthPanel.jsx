@@ -27,6 +27,7 @@ import {
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 import { AdminZoomRouterConfigCard } from '../../../shared/components/AdminZoomRouterConfigCard';
+import { AdminAuthCoverageCard } from './AdminAuthCoverageCard';
 
 const { Text } = Typography;
 
@@ -125,6 +126,9 @@ export const AdminSystemHealthPanel = ({
 
   return (
     <div>
+      {/* 0.0. Thẻ Giám Sát Độ Phủ Auth UID & Sẵn Sàng Bật Firestore Rules (Pha 1 -> Pha 2) */}
+      <AdminAuthCoverageCard />
+
       {/* 0. Hàng Thống Kê Cơ Cấu 6 Roles RBAC Thực Tế */}
       <Card
         bordered={false}

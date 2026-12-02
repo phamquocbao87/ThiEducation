@@ -1,0 +1,4 @@
+{
+  "firestore": [{ "database": "lakeducationdb", "rules": "firestore.prod.stage2b.rules" }],
+  "emulators": { "auth": { "port": 19099 }, "firestore": { "port": 18080 }, "ui": { "enabled": false }, "singleProjectMode": true }
+}

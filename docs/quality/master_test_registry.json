@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-02T02:28:57.467Z",
+  "updatedAt": "2026-12-02T09:31:12.533Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -282,6 +282,16 @@
       "route": "/classroom/LH002?tab=evaluation",
       "title": "TipTap v3 bảo toàn nhận xét & trạng thái Online khi chuyển nhiều buổi đánh giá liên tiếp",
       "assertionSummary": "Đổi liên tiếp các buổi trong Chọn Buổi Học Cần Đánh Giá giữ nguyên 100% số lượng và nội dung nhận xét, hợp nhất Online từ scheduleHistory, 0 cảnh báo duplicate Underline",
+      "addedAt": "2026-12-02"
+    },
+    {
+      "id": "INFRA-20261202-03",
+      "category": "INFRA_SECURITY",
+      "sourceRef": "Plan implementation_plan_prod_firestore_rules_cutover.md (Phase 0+1)",
+      "role": "admin,all-roles",
+      "route": "/dashboard,/lesson-plans",
+      "title": "Phase 0+1 PROD Firestore Rules Cutover Readiness: In-Place SessionTokenUpgradeModal, AdminAuthCoverageCard & Stage 2a/2b 71-User Emulator Matrix",
+      "assertionSummary": "AdminAuthCoverageCard renders security counters & Phase 2 readiness; legacy token-less session renders in-place SessionTokenUpgradeModal without redirecting away or unmounting route DOM; Stage 2a & Stage 2b PROD rules pass 71-user 21-collection Firebase Emulator assertions",
       "addedAt": "2026-12-02"
     }
   ]

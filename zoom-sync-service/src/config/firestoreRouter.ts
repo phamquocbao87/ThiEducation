@@ -1,11 +1,8 @@
-import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
-import {
-  getFirestore,
-  Firestore,
-  doc,
-  getDoc,
-  setDoc,
-} from 'firebase/firestore';
+import * as admin from 'firebase-admin';
+import { getFirestore, Firestore } from 'firebase-admin/firestore';
+import * as fs from 'fs';
+import * as path from 'path';
+import { doc, getDoc, setDoc } from './adminFirestoreCompat';
 
 export type RoutingMode = 'DEV_ONLY' | 'DUAL_MIRROR' | 'PROD_ONLY';
 export type LakEnvKey = 'dev' | 'prod';
@@ -22,38 +19,74 @@ export interface ZoomRouterConfig {
   updatedAt: string;
 }
 
-const DEV_FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyBxqq-AtOJR8UMQA3iuQa1-ukMm73PvU74',
-  authDomain: 'lakeducation-dev.firebaseapp.com',
-  projectId: 'lakeducation-dev',
-  storageBucket: 'lakeducation-dev.firebasestorage.app',
-  messagingSenderId: '609742112072',
-  appId: '1:609742112072:web:076073076cf195752e9f7d',
-};
-
-const PROD_FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyDt14R5Iu5-gRHzE1jJ5VE3K4jlt-6CWl0',
-  authDomain: 'lakeducation.firebaseapp.com',
-  projectId: 'lakeducation',
-  storageBucket: 'lakeducation.firebasestorage.app',
-  messagingSenderId: '36575839783',
-  appId: '1:36575839783:web:6d628597b275618d187002',
-};
-
 const DATABASE_ID = 'lakeducationdb';
 const ROUTER_COLLECTION = 'zoom_sync_config';
 const ROUTER_DOC_ID = 'router';
 
-function ensureNamedApp(name: string, cfg: Record<string, string>): FirebaseApp {
-  const found = getApps().find((a) => a.name === name);
-  return found || initializeApp(cfg, name);
+function resolveServiceAccountPath(fileName: string): string | null {
+  const candidates = [
+    path.resolve(__dirname, `../../${fileName}`),
+    path.resolve(__dirname, `../../../${fileName}`),
+    path.resolve(__dirname, `../../../../hosting-store/functions/${fileName}`),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
 }
 
-const appDev = ensureNamedApp('LAK_ZOOM_DEV', DEV_FIREBASE_CONFIG);
-const appProd = ensureNamedApp('LAK_ZOOM_PROD', PROD_FIREBASE_CONFIG);
+function ensureAdminApp(
+  appName: string,
+  projectId: string,
+  envJsonKey: string,
+  saFileName: string
+): admin.app.App {
+  const existing = admin.apps.find((a) => a?.name === appName);
+  if (existing) return existing;
+
+  const rawEnvJson = process.env[envJsonKey];
+  if (rawEnvJson) {
+    const parsed = JSON.parse(rawEnvJson);
+    return admin.initializeApp(
+      { credential: admin.credential.cert(parsed), projectId },
+      appName
+    );
+  }
+
+  const saPath = resolveServiceAccountPath(saFileName);
+  if (saPath) {
+    const parsed = JSON.parse(fs.readFileSync(saPath, 'utf8'));
+    return admin.initializeApp(
+      { credential: admin.credential.cert(parsed), projectId },
+      appName
+    );
+  }
+
+  return admin.initializeApp({ projectId }, appName);
+}
+
+const appDev = ensureAdminApp(
+  'LAK_ZOOM_ADMIN_DEV',
+  'lakeducation-dev',
+  'LAKE_DEV_SERVICE_ACCOUNT_JSON',
+  'lakeducation-dev-service-account.json'
+);
+const appProd = ensureAdminApp(
+  'LAK_ZOOM_ADMIN_PROD',
+  'lakeducation',
+  'LAKE_PROD_SERVICE_ACCOUNT_JSON',
+  'lakeducation-prod-service-account.json'
+);
 
 export const dbDev: Firestore = getFirestore(appDev, DATABASE_ID);
 export const dbProd: Firestore = getFirestore(appProd, DATABASE_ID);
+
+try {
+  dbDev.settings({ ignoreUndefinedProperties: true });
+} catch {}
+try {
+  dbProd.settings({ ignoreUndefinedProperties: true });
+} catch {}
 
 export const DEFAULT_ROUTER_CONFIG: ZoomRouterConfig = {
   routingMode: 'DEV_ONLY',
@@ -83,7 +116,7 @@ export async function getZoomRouterConfig(forceRefresh = false): Promise<ZoomRou
     return DEFAULT_ROUTER_CONFIG;
   }
 
-  const raw = snap.data() as Partial<ZoomRouterConfig>;
+  const raw = (snap.data() || {}) as Partial<ZoomRouterConfig>;
   const mode: RoutingMode =
     raw.routingMode === 'DUAL_MIRROR' || raw.routingMode === 'PROD_ONLY'
       ? raw.routingMode
@@ -127,7 +160,6 @@ export async function updateZoomRouterConfig(
 
   await setDoc(doc(dbDev, ROUTER_COLLECTION, ROUTER_DOC_ID), updated);
   if (updated.writeToProd) {
-    // Echo router visibility to PROD config doc when PROD writes are explicitly enabled
     await setDoc(doc(dbProd, ROUTER_COLLECTION, ROUTER_DOC_ID), updated);
   }
   cachedRouter = { data: updated, expiresAt: Date.now() + 15_000 };
@@ -164,11 +196,6 @@ export async function resolveApiTargetDb(requestedEnv?: string): Promise<{ env: 
   return { env: 'dev', db: dbDev };
 }
 
-/**
- * Xác định danh sách Database đích khi thực hiện thao tác ghi (Link Class / Backfill Sync):
- * - Ở chế độ DUAL_MIRROR: tự động trả về đồng thời cả [dbDev, dbProd] để ghi kép 1 lần bấm.
- * - Ở chế độ DEV_ONLY hoặc PROD_ONLY: kiểm tra chốt khóa an toàn theo đúng môi trường yêu cầu.
- */
 export async function resolveWriteTargetsForAction(
   requestedEnv?: string
 ): Promise<Array<{ env: LakEnvKey; db: Firestore }>> {

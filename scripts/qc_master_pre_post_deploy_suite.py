@@ -4,7 +4,7 @@ MASTER PRE/POST-DEPLOY CUMULATIVE E2E REGRESSION GATE — LAK EDUCATION
 Registered Test IDs Verified:
   - Part A: U01-01, U01-02, U01-03, U01-04, U01-05, U01-06, U01-07, U01-08, U01-09
   - Part B: WT34-01, WT34-02, WT34-03, WT34-04, WT34-05, WT34-06
-  - Part C: INFRA-01, INFRA-02, INFRA-03, INFRA-04
+  - Part C: INFRA-01, INFRA-02, INFRA-03, INFRA-04, INFRA-20261202-03
 Read-only safe by default (--readonly safe on both DEV and PROD).
 """
 
@@ -44,13 +44,15 @@ def _local_api_init_js():
         return ''
 
 
-def set_english_init(context_or_page):
+def set_english_init(context_or_page, defer_upgrade=True):
     api_js = _local_api_init_js()
+    defer_js = "sessionStorage.setItem('lak_token_upgrade_deferred', '1');" if defer_upgrade else "sessionStorage.removeItem('lak_token_upgrade_deferred');"
     context_or_page.add_init_script(
         f"""
         localStorage.setItem('lak_language', 'en');
         localStorage.setItem('lak_app_language', 'en');
         localStorage.setItem('i18nextLng', 'en');
+        {defer_js}
         {api_js}
         """
     )
@@ -193,6 +195,90 @@ def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
         context.close()
 
 
+def check_phase1_auth_resilience(browser, base_url, shot_dir=None):
+    """INFRA-20261202-03: verify AdminAuthCoverageCard & in-place SessionTokenUpgradeModal."""
+    # 1. Admin dashboard Auth Coverage Card (Desktop + Mobile 390px)
+    ctx_adm = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_english_init(ctx_adm)
+    p_adm = ctx_adm.new_page()
+    try:
+        login_sso(p_adm, base_url, 'ADM001')
+        p_adm.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
+        card = p_adm.locator('[data-testid="admin-auth-coverage-card"]')
+        card.wait_for(state='visible', timeout=20000)
+        badge = p_adm.locator('[data-testid="phase2-readiness-badge"]')
+        badge.wait_for(state='visible', timeout=10000)
+        p_adm.wait_for_timeout(1200)
+        card_txt = card.inner_text()
+        assert 'security_profiles' in card_txt and 'staff_directory' in card_txt, (
+            f'[INFRA-20261202-03] AdminAuthCoverageCard missing security counters: {card_txt}'
+        )
+        assert_no_overflow(p_adm, 1366, 'AdminAuthCoverageCard Desktop')
+        save_shot(p_adm, shot_dir, 'infra_20261202_03_admin_auth_coverage.png')
+
+        p_adm.set_viewport_size({'width': 390, 'height': 844})
+        p_adm.wait_for_timeout(500)
+        assert_no_overflow(p_adm, 390, 'AdminAuthCoverageCard Mobile 390px')
+    finally:
+        ctx_adm.close()
+
+    # 2. Simulated legacy token-less session -> SessionTokenUpgradeModal appears in-place without losing route/DOM
+    ctx_leg = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_english_init(ctx_leg, defer_upgrade=False)
+    ctx_leg.add_init_script(
+        """
+        try { indexedDB.deleteDatabase('firebaseLocalStorageDb'); } catch (e) {}
+        localStorage.setItem('lak_authenticated_user_id', 'ADM001');
+        localStorage.setItem('lak_erp_auth_user', JSON.stringify({
+            id: 'ADM001',
+            code: 'ADM001',
+            name: 'Phạm Quốc Bảo',
+            englishName: 'Bao Pham',
+            role: 'admin',
+            email: 'phamquocbao87@gmail.com',
+            enrolledClassIds: []
+        }));
+        """
+    )
+    # Block DEV auto-SSO & password auto-login in this isolated test context to preserve legacy token-less state
+    ctx_leg.route('**/auth/dev-sso*', lambda route: route.fulfill(status=404, body='{}'))
+    ctx_leg.route('**/identitytoolkit.googleapis.com/**/accounts:signInWithPassword*', lambda route: route.fulfill(status=403, body='{}'))
+    p_leg = ctx_leg.new_page()
+    try:
+        p_leg.goto(f'{base_url}/lesson-plans', wait_until='domcontentloaded', timeout=45000)
+        pwd_input = p_leg.locator('[data-testid="session-upgrade-password-input"]')
+        pwd_input.wait_for(state='visible', timeout=20000)
+        modal = p_leg.locator('.ant-modal-wrap').filter(has=pwd_input).first
+        assert '/lesson-plans' in p_leg.url, f'[INFRA-20261202-03] Route redirected unexpectedly to {p_leg.url}'
+        assert p_leg.locator('[data-testid="lesson-plans-search-input"]').count() >= 1, (
+            '[INFRA-20261202-03] Underlying route page was unmounted while showing in-place upgrade modal'
+        )
+        p_leg.keyboard.press('Escape')
+        p_leg.wait_for_timeout(300)
+        assert pwd_input.is_visible(), '[INFRA-20261202-03] Security upgrade modal must not close on Escape'
+        assert p_leg.locator('[data-testid="session-upgrade-signout-btn"]').is_visible()
+        assert p_leg.locator('[data-testid="session-upgrade-defer-btn"]').is_visible()
+        p_leg.locator('[data-testid="session-upgrade-submit-btn"]').click()
+        p_leg.wait_for_timeout(300)
+        assert 'enter your current password' in modal.inner_text().lower(), (
+            '[INFRA-20261202-03] Missing client-side password validation message on empty submit'
+        )
+        save_shot(p_leg, shot_dir, 'infra_20261202_03_session_upgrade_modal.png')
+
+        p_leg.set_viewport_size({'width': 390, 'height': 844})
+        p_leg.wait_for_timeout(400)
+        assert_no_overflow(p_leg, 390, 'SessionTokenUpgradeModal Mobile 390px')
+        p_leg.locator('[data-testid="session-upgrade-defer-btn"]').click()
+        p_leg.wait_for_timeout(300)
+        assert pwd_input.count() == 0 or not pwd_input.is_visible(), (
+            '[INFRA-20261202-03] Grace period defer button did not dismiss modal cleanly'
+        )
+        assert '/lesson-plans' in p_leg.url, '[INFRA-20261202-03] Route lost after Phase 1 defer'
+        print('  [PASS] INFRA-20261202-03: AdminAuthCoverageCard & in-place SessionTokenUpgradeModal verified (Desktop + Mobile)')
+    finally:
+        ctx_leg.close()
+
+
 def run_master_suite(base_url: str, shot_dir: str = None):
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
@@ -218,7 +304,17 @@ def run_master_suite(base_url: str, shot_dir: str = None):
         '--config', 'firebase.rules-test.json', '--only', 'auth,firestore',
         'python3 tests/lesson_planner_security/test_full_firestore_rules.py',
     ], cwd=repo_root, env=env, check=True, timeout=120)
-    print('  [PASS] BG-20261201-02 & INFRA-20261202-02: local emulator transaction, notification & 7-role firestore.rules verified')
+    subprocess.run([
+        'firebase', 'emulators:exec', '--project', 'demo-lakeducation',
+        '--config', 'firebase.stage2a.rules-test.json', '--only', 'auth,firestore',
+        'python3 tests/lesson_planner_security/test_prod_snapshot_rules_emulators.py --stage stage2a',
+    ], cwd=repo_root, env=env, check=True, timeout=120)
+    subprocess.run([
+        'firebase', 'emulators:exec', '--project', 'demo-lakeducation',
+        '--config', 'firebase.stage2b.rules-test.json', '--only', 'auth,firestore',
+        'python3 tests/lesson_planner_security/test_prod_snapshot_rules_emulators.py --stage stage2b',
+    ], cwd=repo_root, env=env, check=True, timeout=120)
+    print('  [PASS] BG-20261201-02, INFRA-20261202-02 & INFRA-20261202-03: local emulator transaction, notification, Stage 2a/2b & 7-role rules verified')
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -229,6 +325,7 @@ def run_master_suite(base_url: str, shot_dir: str = None):
         try:
             check_lesson_planner_ui(browser, base_url)
             check_tiptap_eval_session_switch(browser, base_url, shot_dir)
+            check_phase1_auth_resilience(browser, base_url, shot_dir)
             # ==================================================================
             # PART A1: STUDENT ROLE (HV196 Subin) — U01-01, U01-02, U01-03, U01-04, U01-05, U01-07
             # ==================================================================

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useMemo, useEffect, useCall
 import { ROLE_DEFAULT_ERP_ROUTE } from '../config/siteConfig';
 import { AuthService } from '../services/AuthService';
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
-import { signInWithCustomToken, signInWithEmailAndPassword } from 'firebase/auth';
+import { onAuthStateChanged, signInWithCustomToken, signInWithEmailAndPassword } from 'firebase/auth';
 import { auth, db, IS_FIREBASE_ENABLED, IS_DEVELOPMENT_FIREBASE, IS_LOCAL_EMULATOR } from '../services/firebase';
 
 const AuthContext = createContext();
@@ -118,6 +118,20 @@ export const buildAllSystemUsersDirectory = () => {
 
 export const AuthProvider = ({ children }) => {
   const [allSystemUsers, setAllSystemUsers] = useState(() => buildAllSystemUsersDirectory());
+  const [firebaseAuthUser, setFirebaseAuthUser] = useState(() =>
+    IS_FIREBASE_ENABLED && auth ? auth.currentUser || null : null
+  );
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState(
+    () => !IS_FIREBASE_ENABLED || !auth || IS_LOCAL_EMULATOR
+  );
+  const [tokenUpgradeDeferred, setTokenUpgradeDeferred] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.sessionStorage.getItem('lak_token_upgrade_deferred') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [devAuthBootstrapping, setDevAuthBootstrapping] = useState(() => {
     if (!IS_FIREBASE_ENABLED || !IS_DEVELOPMENT_FIREBASE || IS_LOCAL_EMULATOR || typeof window === 'undefined') {
       return false;
@@ -135,7 +149,7 @@ export const AuthProvider = ({ children }) => {
           String(parsed?.id || parsed?.code || '').toUpperCase() === savedId.toUpperCase() &&
           Boolean(parsed?.uid) &&
           Array.isArray(parsed?.enrolledClassIds);
-      } catch {}
+      } catch { }
     }
     return hasTarget && !cachedMatches;
   });
@@ -158,7 +172,7 @@ export const AuthProvider = ({ children }) => {
     };
     try {
       localStorage.setItem('lak_erp_auth_user', JSON.stringify(minimal));
-    } catch {}
+    } catch { }
   }, []);
 
   const ensureDevFirebaseAuthForUser = useCallback(async (targetIdOrUser) => {
@@ -172,7 +186,7 @@ export const AuthProvider = ({ children }) => {
     if (!rawId) return null;
 
     if (typeof auth.authStateReady === 'function') {
-      await auth.authStateReady().catch(() => {});
+      await auth.authStateReady().catch(() => { });
     }
 
     let cachedUid = targetIdOrUser?.uid || '';
@@ -187,7 +201,7 @@ export const AuthProvider = ({ children }) => {
           cachedUid = rawCached.uid || '';
           cachedEmail = cachedEmail || String(rawCached.email || '').trim().toLowerCase();
         }
-      } catch {}
+      } catch { }
     }
 
     const coreMatched = Object.values(CORE_ROLE_USERS).find(
@@ -261,16 +275,16 @@ export const AuthProvider = ({ children }) => {
           role: upperSso.startsWith('ADM')
             ? 'admin'
             : upperSso.startsWith('DIR')
-            ? 'director'
-            : upperSso.startsWith('ACA')
-            ? 'academic'
-            : upperSso.startsWith('ACC')
-            ? 'accountant'
-            : upperSso.startsWith('LP')
-            ? 'lesson_planner'
-            : upperSso.startsWith('GV') || upperSso.startsWith('TEA')
-            ? 'teacher'
-            : 'student',
+              ? 'director'
+              : upperSso.startsWith('ACA')
+                ? 'academic'
+                : upperSso.startsWith('ACC')
+                  ? 'accountant'
+                  : upperSso.startsWith('LP')
+                    ? 'lesson_planner'
+                    : upperSso.startsWith('GV') || upperSso.startsWith('TEA')
+                      ? 'teacher'
+                      : 'student',
         };
       }
 
@@ -286,7 +300,7 @@ export const AuthProvider = ({ children }) => {
             if (matchedParsed) return matchedParsed;
             return parsed;
           }
-        } catch {}
+        } catch { }
       }
 
       // 2. Kiểm tra lak_authenticated_user_id
@@ -305,16 +319,16 @@ export const AuthProvider = ({ children }) => {
           role: upperId.startsWith('ADM')
             ? 'admin'
             : upperId.startsWith('DIR')
-            ? 'director'
-            : upperId.startsWith('ACA')
-            ? 'academic'
-            : upperId.startsWith('ACC')
-            ? 'accountant'
-            : upperId.startsWith('LP')
-            ? 'lesson_planner'
-            : upperId.startsWith('GV') || upperId.startsWith('TEA')
-            ? 'teacher'
-            : 'student',
+              ? 'director'
+              : upperId.startsWith('ACA')
+                ? 'academic'
+                : upperId.startsWith('ACC')
+                  ? 'accountant'
+                  : upperId.startsWith('LP')
+                    ? 'lesson_planner'
+                    : upperId.startsWith('GV') || upperId.startsWith('TEA')
+                      ? 'teacher'
+                      : 'student',
         };
       }
     }
@@ -328,6 +342,33 @@ export const AuthProvider = ({ children }) => {
 
   // 2. impersonatedUser: Tài khoản/Vai trò đang được Admin chuyển đổi để kiểm thử góc nhìn người dùng
   const [impersonatedUser, setImpersonatedUser] = useState(null);
+
+  // Theo dõi trạng thái Firebase Auth thực tế để phát hiện phiên legacy chưa có custom token
+  useEffect(() => {
+    if (!IS_FIREBASE_ENABLED || !auth || IS_LOCAL_EMULATOR) {
+      return undefined;
+    }
+    let mounted = true;
+    if (typeof auth.authStateReady === 'function') {
+      auth.authStateReady().then(() => {
+        if (mounted) {
+          setFirebaseAuthUser(auth.currentUser || null);
+          setFirebaseAuthReady(true);
+        }
+      }).catch(() => {
+        if (mounted) setFirebaseAuthReady(true);
+      });
+    }
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (!mounted) return;
+      setFirebaseAuthUser(fbUser || null);
+      setFirebaseAuthReady(true);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
 
   // Tự động tải & đồng bộ 100% danh sách tài khoản thực tế từ Cloud Firestore lakeducationdb
   useEffect(() => {
@@ -367,7 +408,7 @@ export const AuthProvider = ({ children }) => {
           } else if (authCheck?.firebaseUser && isMounted) {
             setAuthenticatedUser((prev) => (prev ? { ...prev, uid: authCheck.firebaseUser.uid } : prev));
           }
-        } catch {}
+        } catch { }
       }
 
       // 1. Theo dõi trực tiếp hồ sơ bảo mật / tài khoản bản thân để thu hồi quyền NGAY LẬP TỨC khi bị khóa hoặc đổi vai trò
@@ -457,7 +498,7 @@ export const AuthProvider = ({ children }) => {
               setAllSystemUsers(safeUsers);
             }
           }
-        } catch {}
+        } catch { }
         console.warn('[AuthProvider] Chuyển sang danh bạ an toàn staff_directory:', err.message);
       }
     };
@@ -611,6 +652,62 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
+  /**
+   * Xác thực mật khẩu tại chỗ để nâng cấp phiên legacy (chưa có Firebase Auth Token) sang Custom Token
+   * Giữ nguyên 100% route đang mở và dữ liệu/bản nháp người dùng đang nhập, không đổi mật khẩu.
+   */
+  const upgradeSessionWithPassword = useCallback(
+    async (password) => {
+      if (!authenticatedUser) {
+        throw new Error('Không tìm thấy phiên người dùng cần xác nhận.');
+      }
+      const targetUserId = authenticatedUser.id || authenticatedUser.code;
+      const identifier =
+        targetUserId ||
+        authenticatedUser.email ||
+        authenticatedUser.phoneNumber ||
+        '';
+      const res = await AuthService.signInWithEmail(identifier, password, targetUserId);
+      if (res?.requireProfileSelection) {
+        const picked =
+          (res.matchedProfiles || []).find(
+            (p) => (p.id || p.code || '').toUpperCase() === String(targetUserId || '').toUpperCase()
+          ) || res.matchedProfiles?.[0];
+        if (!picked) {
+          throw new Error('Không tìm thấy hồ sơ khớp với phiên hiện tại.');
+        }
+        const retryRes = await AuthService.signInWithEmail(
+          identifier,
+          password,
+          picked.id || picked.code
+        );
+        if (!retryRes || retryRes.requireProfileSelection) {
+          throw new Error('Không thể hoàn tất nâng cấp phiên đăng nhập.');
+        }
+        setAuthenticatedUser((prev) => ({ ...(prev || {}), ...retryRes }));
+        persistMinimalSessionCache(retryRes);
+        setFirebaseAuthUser(auth?.currentUser || (retryRes.uid ? { uid: retryRes.uid } : null));
+        setTokenUpgradeDeferred(false);
+        try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch {}
+        return retryRes;
+      }
+      setAuthenticatedUser((prev) => ({ ...(prev || {}), ...res }));
+      persistMinimalSessionCache(res);
+      setFirebaseAuthUser(auth?.currentUser || (res?.uid ? { uid: res.uid } : null));
+      setTokenUpgradeDeferred(false);
+      try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch {}
+      return res;
+    },
+    [authenticatedUser, persistMinimalSessionCache]
+  );
+
+  const deferTokenUpgrade = useCallback(() => {
+    setTokenUpgradeDeferred(true);
+    try {
+      window.sessionStorage.setItem('lak_token_upgrade_deferred', '1');
+    } catch {}
+  }, []);
+
   // Tính toán danh sách hồ sơ liên kết (Học viên anh chị em cùng cụm gia đình, hoặc con cái của Cán bộ / Giáo viên)
   const linkedProfiles = useMemo(() => {
     if (!authenticatedUser) return [];
@@ -707,6 +804,9 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem(STORAGE_AUTH_USER_KEY);
     localStorage.removeItem('lak_erp_auth_user');
     localStorage.removeItem('lak_active_profile_id');
+    try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch {}
+    setTokenUpgradeDeferred(false);
+    setFirebaseAuthUser(null);
     setImpersonatedUser(null);
     setAuthenticatedUser(null);
   }, []);
@@ -777,6 +877,16 @@ export const AuthProvider = ({ children }) => {
     });
   }, []);
 
+  const needsTokenUpgrade = Boolean(
+    IS_FIREBASE_ENABLED &&
+      !IS_LOCAL_EMULATOR &&
+      firebaseAuthReady &&
+      authenticatedUser &&
+      !devAuthBootstrapping &&
+      !firebaseAuthUser &&
+      !tokenUpgradeDeferred
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -786,6 +896,11 @@ export const AuthProvider = ({ children }) => {
         isImpersonating,
         canImpersonateUsers,
         allSystemUsers,
+        firebaseAuthUser,
+        firebaseAuthReady,
+        needsTokenUpgrade,
+        upgradeSessionWithPassword,
+        deferTokenUpgrade,
         loginWithAccount,
         loginWithGoogle,
         loginWithEmail,

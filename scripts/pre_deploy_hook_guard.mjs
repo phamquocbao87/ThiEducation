@@ -14,6 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const STAMP_PATH = path.join(ROOT, 'docs/quality/.deploy_gate_stamp.json');
+const PROD_RULES_CUTOVER_PATH = path.join(ROOT, 'docs/quality/.prod_rules_cutover_approved.json');
 
 let raw = '';
 process.stdin.setEncoding('utf-8');
@@ -25,6 +26,36 @@ process.stdin.on('end', () => {
   try {
     const payload = raw ? JSON.parse(raw) : {};
     const cmd = String(payload?.toolCall?.args?.CommandLine || '');
+
+    // [CỔNG KHÓA CỨNG BẢO VỆ PROD RULES]: Chặn mọi lệnh `firebase deploy` đẩy `firestore` / `firestore:rules`
+    // lên `prod` (`lakeducation` hoặc mặc định không truyền `--project`) nếu chưa mở chốt cắt chuyển Phase 2!
+    const isFirebaseCmd = /\bfirebase\s+deploy\b/i.test(cmd);
+    const touchesFirestoreRules =
+      isFirebaseCmd &&
+      (!/--only\b/i.test(cmd) || /--only\s+[^\s]*firestore/i.test(cmd));
+    const targetsNonProd = /--project\s+(dev|lakeducation-dev|backup|lakeducation-backup|hosting-store-api)\b/i.test(cmd);
+
+    if (touchesFirestoreRules && !targetsNonProd) {
+      let cutoverApproved = false;
+      if (fs.existsSync(PROD_RULES_CUTOVER_PATH)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(PROD_RULES_CUTOVER_PATH, 'utf-8'));
+          cutoverApproved = parsed?.approved === true;
+        } catch {
+          cutoverApproved = false;
+        }
+      }
+      if (!cutoverApproved) {
+        process.stdout.write(
+          JSON.stringify({
+            decision: 'deny',
+            reason:
+              '🚫 [CHẶN ĐẨY FIRESTORE RULES LÊN PROD]: Lệnh `firebase deploy` đang nhắm tới Firestore Rules của Production (`lakeducation`) khi chưa mở chốt Phase 2 (`docs/quality/.prod_rules_cutover_approved.json`). Sử dụng `scripts/restore_firestore_rules.mjs --project prod` khi có lệnh cắt chuyển chính thức từ Sếp Bảo!',
+          })
+        );
+        return;
+      }
+    }
 
     // Chỉ kiểm tra khi lệnh gọi trực tiếp `firebase deploy` (bỏ qua firestore:rules/indexes thuần túy hoặc lệnh đã chuỗi hóa test:deploy-gate)
     const isFirebaseHostingDeploy =

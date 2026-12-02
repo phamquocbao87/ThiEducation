@@ -49,6 +49,7 @@ import { PermissionService } from '../services/PermissionService';
 import { isProductionErpDomain, isBackupErpDomain, SITE_DOMAINS, APP_BUILD_VERSION_LABEL } from '../config/siteConfig';
 import { DriveStorageService } from '../services/DriveStorageService';
 import { AdminUserImpersonationModal } from '../../shared/components/modals/AdminUserImpersonationModal';
+import { SessionTokenUpgradeModal } from '../components/SessionTokenUpgradeModal';
 import { matchesMultiFields } from '../../shared/utils/searchUtils';
 import { NotificationBellPopover } from './NotificationBellPopover';
 
@@ -776,6 +777,9 @@ export const AppLayout = ({ activeTab, setActiveTab, children }) => {
           message.success(isEnglish ? 'Returned to IT Admin' : 'Đã quay về quyền IT Admin');
         }}
       />
+
+      {/* MODAL XÁC NHẬN PHIÊN BẢO MẬT TẠI CHỖ (IN-PLACE TOKEN UPGRADE CHO LEGACY SESSION) */}
+      <SessionTokenUpgradeModal />
     </Layout>
   );
 };

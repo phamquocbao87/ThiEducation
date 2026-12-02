@@ -4,7 +4,7 @@ import {
   doc,
   getDocs,
   setDoc,
-} from 'firebase/firestore';
+} from '../config/adminFirestoreCompat';
 import {
   matchZoomEventToLakClass,
   normalizeZoomMeetingId,
