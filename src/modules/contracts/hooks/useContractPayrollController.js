@@ -6,19 +6,26 @@ import { PermissionService } from '../../../core/services/PermissionService';
 import { TeacherContractService } from '../services/TeacherContractService';
 import { TeacherPayrollService } from '../services/TeacherPayrollService';
 import { StaffPayrollService } from '../services/StaffPayrollService';
+import { PayrollAggregationService } from '../services/PayrollAggregationService';
 import { ClassService } from '../../courses/services/ClassService';
+import { PAYROLL_STATUS } from '../models/contracts.model';
 
 export const useContractPayrollController = () => {
   const { currentUser, allSystemUsers } = useAuth();
   const { isEnglish, t } = useLanguage();
-  const role = currentUser.role;
+  const role = currentUser?.role;
 
   const [contracts, setContracts] = useState([]);
   const [payrolls, setPayrolls] = useState([]);
   const [staffPayrolls, setStaffPayrolls] = useState([]);
   const [classes, setClasses] = useState([]);
+  const [evaluations, setEvaluations] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  const [selectedMonth, setSelectedMonth] = useState('ALL');
+  const [searchText, setSearchText] = useState('');
   const [isContractModalOpen, setIsContractModalOpen] = useState(false);
+  const [prefillTeacherId, setPrefillTeacherId] = useState(null);
   const [selectedPaySlip, setSelectedPaySlip] = useState(null);
 
   // Danh sách Giáo viên bản xứ thực tế từ Firestore
@@ -32,6 +39,7 @@ export const useContractPayrollController = () => {
       )
       .map((u) => ({
         id: u.id || u.code,
+        code: u.code || u.id,
         name: u.name,
         englishName: u.englishName || u.name,
         nationality: u.nationality || 'Foreign Native',
@@ -41,25 +49,33 @@ export const useContractPayrollController = () => {
       }));
   }, [allSystemUsers]);
 
-  // Tải dữ liệu thực tế từ Cloud Firestore (100% Real Data, Zero Dummy)
+  // Tải dữ liệu thực tế từ Cloud Firestore (100% cô lập trong module contracts)
   useEffect(() => {
     let isMounted = true;
     const fetchContractsData = async () => {
       setLoading(true);
       try {
-        const teacherOnlyId = currentUser?.role === 'teacher' ? (currentUser.id || currentUser.code) : null;
-        const canViewStaffPayrolls = ['admin', 'director', 'accountant'].includes(currentUser?.role);
-        const [contractsList, payrollsList, staffPayrollsList, classesList] = await Promise.all([
-          TeacherContractService.getAllContracts({ teacherId: teacherOnlyId }),
-          TeacherPayrollService.getAllPayrolls({ teacherId: teacherOnlyId }),
-          canViewStaffPayrolls ? StaffPayrollService.getAllStaffPayrolls() : Promise.resolve([]),
-          ClassService.getAllClasses(),
-        ]);
+        const teacherOnlyId =
+          currentUser?.role === 'teacher' ? currentUser.id || currentUser.code : null;
+        const canViewStaffPayrolls = ['admin', 'director', 'accountant'].includes(
+          currentUser?.role
+        );
+        const [contractsList, payrollsList, staffPayrollsList, classesList, evalList] =
+          await Promise.all([
+            TeacherContractService.getAllContracts({ teacherId: teacherOnlyId }),
+            TeacherPayrollService.getAllPayrolls({ teacherId: teacherOnlyId }),
+            canViewStaffPayrolls
+              ? StaffPayrollService.getAllStaffPayrolls()
+              : Promise.resolve([]),
+            ClassService.getAllClasses(),
+            PayrollAggregationService.fetchSessionEvaluations({ teacherOnlyId }),
+          ]);
         if (isMounted) {
-          setContracts(contractsList);
-          setPayrolls(payrollsList);
-          setStaffPayrolls(staffPayrollsList);
-          setClasses(classesList);
+          setContracts(contractsList || []);
+          setPayrolls(payrollsList || []);
+          setStaffPayrolls(staffPayrollsList || []);
+          setClasses(classesList || []);
+          setEvaluations(evalList || []);
         }
       } catch (err) {
         console.error('Error fetching contracts/payrolls from Firestore:', err);
@@ -72,30 +88,89 @@ export const useContractPayrollController = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [currentUser?.id, currentUser?.code, currentUser?.role]);
 
-  // Chỉ hiển thị hợp đồng của Giáo viên đang hoạt động thực tế
+  const availableMonths = useMemo(
+    () =>
+      PayrollAggregationService.extractAvailableMonths(
+        evaluations,
+        payrolls,
+        staffPayrolls
+      ),
+    [evaluations, payrolls, staffPayrolls]
+  );
+
+  // Tổng hợp Hợp đồng + Hồ sơ định mức Giáo viên
   const scopedContracts = useMemo(() => {
-    const activeTeacherIds = new Set(realTeachers.map((t) => t.id));
-    const validContracts = contracts.filter((c) => activeTeacherIds.has(c.teacherId));
-    return TeacherContractService.getScopedContracts(validContracts, currentUser);
-  }, [contracts, currentUser, realTeachers]);
+    const merged = PayrollAggregationService.buildTeacherContracts({
+      teachers: realTeachers,
+      classes,
+      storedContracts: contracts,
+    });
+    const roleScoped = TeacherContractService.getScopedContracts(merged, currentUser);
+    const q = searchText.trim().toLowerCase();
+    if (!q) return roleScoped;
+    return roleScoped.filter(
+      (c) =>
+        String(c.teacherName || '').toLowerCase().includes(q) ||
+        String(c.id || '').toLowerCase().includes(q) ||
+        String(c.type || '').toLowerCase().includes(q)
+    );
+  }, [realTeachers, classes, contracts, currentUser, searchText]);
 
-  // Chỉ hiển thị bảng lương của Giáo viên đang hoạt động thực tế
+  // Tổng hợp Bảng lương Giáo viên từ buổi dạy thực tế + phiếu lương đã lưu
   const scopedPayrolls = useMemo(() => {
-    const activeTeacherIds = new Set(realTeachers.map((t) => t.id));
-    const validPayrolls = payrolls.filter((p) => activeTeacherIds.has(p.teacherId));
-    return TeacherPayrollService.getScopedPayrolls(validPayrolls, currentUser);
-  }, [payrolls, currentUser, realTeachers]);
+    const merged = PayrollAggregationService.buildTeacherPayrolls({
+      teachers: realTeachers,
+      classes,
+      evaluations,
+      contracts,
+      storedPayrolls: payrolls,
+      selectedMonth,
+    });
+    const roleScoped = TeacherPayrollService.getScopedPayrolls(merged, currentUser);
+    const q = searchText.trim().toLowerCase();
+    if (!q) return roleScoped;
+    return roleScoped.filter(
+      (p) =>
+        String(p.teacherName || '').toLowerCase().includes(q) ||
+        String(p.id || '').toLowerCase().includes(q) ||
+        String(p.month || '').toLowerCase().includes(q)
+    );
+  }, [realTeachers, classes, evaluations, contracts, payrolls, selectedMonth, currentUser, searchText]);
+
+  // Tổng hợp Bảng lương Nhân sự nội bộ
+  const scopedStaffPayrolls = useMemo(() => {
+    if (!['admin', 'director', 'accountant'].includes(role)) return [];
+    const merged = PayrollAggregationService.buildStaffPayrolls({
+      allSystemUsers,
+      classes,
+      storedStaffPayrolls: staffPayrolls,
+      selectedMonth,
+    });
+    const q = searchText.trim().toLowerCase();
+    if (!q) return merged;
+    return merged.filter(
+      (s) =>
+        String(s.name || '').toLowerCase().includes(q) ||
+        String(s.staffId || '').toLowerCase().includes(q) ||
+        String(s.position || '').toLowerCase().includes(q)
+    );
+  }, [role, allSystemUsers, classes, staffPayrolls, selectedMonth, searchText]);
 
   const teacherPayrollTotal = useMemo(
     () => TeacherPayrollService.calculateTotalBudget(scopedPayrolls),
     [scopedPayrolls]
   );
 
+  const teacherSessionsTotal = useMemo(
+    () => scopedPayrolls.reduce((sum, p) => sum + (Number(p.totalSessions) || 0), 0),
+    [scopedPayrolls]
+  );
+
   const staffPayrollTotal = useMemo(
-    () => StaffPayrollService.calculateStaffPayrollTotal(staffPayrolls),
-    [staffPayrolls]
+    () => StaffPayrollService.calculateStaffPayrollTotal(scopedStaffPayrolls),
+    [scopedStaffPayrolls]
   );
 
   const permissions = {
@@ -103,6 +178,11 @@ export const useContractPayrollController = () => {
     canApprovePayroll: PermissionService.canApprovePayroll(role),
     canDisbursePayroll: PermissionService.canDisbursePayroll(role),
     canViewStaffPayroll: PermissionService.canViewStaffPayroll(role),
+  };
+
+  const handleOpenCreateContract = (teacherId = null) => {
+    setPrefillTeacherId(teacherId);
+    setIsContractModalOpen(true);
   };
 
   const handleCreateContract = async (values) => {
@@ -113,12 +193,48 @@ export const useContractPayrollController = () => {
     const newContractRecord = updated[0];
     setContracts(updated);
     setIsContractModalOpen(false);
+    setPrefillTeacherId(null);
 
     try {
       await TeacherContractService.saveContract(newContractRecord);
       message.success(t('contracts.modal.success'));
     } catch (err) {
-      message.error(isEnglish ? 'Failed to save contract: ' + err.message : 'Lỗi lưu hợp đồng: ' + err.message);
+      message.error(
+        isEnglish ? 'Failed to save contract: ' + err.message : 'Lỗi lưu hợp đồng: ' + err.message
+      );
+    }
+  };
+
+  // Chốt phiếu lương giáo viên từ bản tạm tính sang `payrolls` trên Firestore
+  const handleLockTeacherPayroll = async (computedRow) => {
+    if (!computedRow) return;
+    const payload = {
+      id: computedRow.id,
+      recipientType: 'TEACHER',
+      teacherId: computedRow.teacherId,
+      teacherName: computedRow.teacherName,
+      contractId: computedRow.contractId,
+      month: computedRow.month,
+      totalSessions: computedRow.totalSessions,
+      ratePerSession: computedRow.ratePerSession,
+      bonus: computedRow.bonus || 0,
+      deduction: computedRow.deduction || 0,
+      totalSalary: computedRow.totalSalary,
+      classBreakdown: computedRow.classBreakdown || [],
+      status: PAYROLL_STATUS.PENDING,
+      isDeleted: false,
+      createdAt: new Date().toISOString(),
+    };
+    try {
+      await TeacherPayrollService.savePayroll(payload);
+      setPayrolls((prev) => [payload, ...prev.filter((p) => p.id !== payload.id)]);
+      message.success(
+        isEnglish
+          ? `Locked payroll ${payload.id} for approval!`
+          : `Đã chốt phiếu lương ${payload.id} sang trạng thái Chờ duyệt!`
+      );
+    } catch (err) {
+      message.error(err?.message || 'Error saving payroll');
     }
   };
 
@@ -142,13 +258,47 @@ export const useContractPayrollController = () => {
     );
   };
 
+  // Chốt phiếu lương nhân sự từ bản tạm tính sang `payrolls` (`recipientType: 'STAFF'`)
+  const handleLockStaffPayroll = async (computedRow) => {
+    if (!computedRow) return;
+    const payload = {
+      id: computedRow.id,
+      staffId: computedRow.staffId,
+      name: computedRow.name,
+      role: computedRow.role,
+      position: computedRow.position,
+      month: computedRow.month,
+      managedClasses: computedRow.managedClasses,
+      managedStudents: computedRow.managedStudents,
+      completedTasks: computedRow.completedTasks,
+      baseSalary: computedRow.baseSalary,
+      kpiBonus: computedRow.kpiBonus,
+      totalSalary: computedRow.totalSalary,
+      payrollStatus: PAYROLL_STATUS.PENDING,
+      recipientType: 'STAFF',
+      isDeleted: false,
+      createdAt: new Date().toISOString(),
+    };
+    try {
+      await StaffPayrollService.saveStaffPayroll(payload);
+      setStaffPayrolls((prev) => [payload, ...prev.filter((s) => s.id !== payload.id)]);
+      message.success(
+        isEnglish
+          ? `Locked staff payroll ${payload.id} for approval!`
+          : `Đã chốt phiếu lương ${payload.name} sang Chờ duyệt!`
+      );
+    } catch (err) {
+      message.error(err?.message || 'Error saving staff payroll');
+    }
+  };
+
   const handleApproveStaffPayroll = async (id) => {
     const updated = await StaffPayrollService.approveStaffPayroll(staffPayrolls, id);
     setStaffPayrolls(updated);
     message.success(
       isEnglish
         ? 'Approved academic staff payroll!'
-        : 'Đã duyệt bảng lương nhân viên Giáo vụ!'
+        : 'Đã duyệt bảng lương nhân viên!'
     );
   };
 
@@ -157,16 +307,14 @@ export const useContractPayrollController = () => {
     setStaffPayrolls(updated);
     message.success(
       isEnglish
-        ? 'Academic staff payroll disbursement confirmed!'
-        : 'Kế toán đã xác nhận chi lương cho nhân viên Giáo vụ!'
+        ? 'Staff payroll disbursement confirmed!'
+        : 'Kế toán đã xác nhận chi lương cho nhân viên!'
     );
   };
 
   const handlePrintPaySlip = () => {
     message.info(
-      isEnglish
-        ? 'Exporting Pay Slip PDF...'
-        : 'Đang kết xuất Phiếu Lương PDF...'
+      isEnglish ? 'Exporting Pay Slip PDF...' : 'Đang kết xuất Phiếu Lương PDF...'
     );
     setSelectedPaySlip(null);
   };
@@ -176,18 +324,29 @@ export const useContractPayrollController = () => {
     realTeachers,
     scopedContracts,
     scopedPayrolls,
-    staffPayrolls,
+    staffPayrolls: scopedStaffPayrolls,
     teacherPayrollTotal,
+    teacherSessionsTotal,
     staffPayrollTotal,
+    availableMonths,
+    selectedMonth,
+    setSelectedMonth,
+    searchText,
+    setSearchText,
     permissions,
     isContractModalOpen,
     setIsContractModalOpen,
+    prefillTeacherId,
+    setPrefillTeacherId,
     selectedPaySlip,
     setSelectedPaySlip,
     loading,
+    handleOpenCreateContract,
     handleCreateContract,
+    handleLockTeacherPayroll,
     handleApproveTeacherPayroll,
     handleDisburseTeacherPayroll,
+    handleLockStaffPayroll,
     handleApproveStaffPayroll,
     handleDisburseStaffPayroll,
     handlePrintPaySlip,

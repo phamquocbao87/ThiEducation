@@ -16,10 +16,12 @@ import { MaterialPreviewModal } from '../../materials/components/MaterialPreview
 import {
   COMPACT_PREVIEW_ROWS,
   computeMinRequiredSeconds,
+  evaluatePrepStatus,
   formatHumanDuration,
   getPrepStatusMeta,
   isObjectiveSectionHeading,
   PREP_STATUS,
+  summarizeMaterialsProgress,
 } from '../models/lessonReader.model';
 
 const { Text, Paragraph } = Typography;
@@ -55,7 +57,25 @@ export const LessonOverviewCompactCard = ({
   const postSeconds = Number(readingLog?.postClassActiveSeconds) || 0;
   const totalSeconds = Number(readingLog?.totalActiveSeconds) || 0;
   const maxScrollPct = Number(readingLog?.maxScrollPercent) || 0;
-  const prepStatus = readingLog?.prepStatus || PREP_STATUS.NOT_STARTED;
+  const liveMatSummary = readingLog
+    ? summarizeMaterialsProgress(lessonPrep?.attachedMaterials || [], readingLog?.materialLogs || {})
+    : null;
+  const prepStatus = readingLog
+    ? evaluatePrepStatus({
+        preClassActiveSeconds: preSeconds,
+        postClassActiveSeconds: postSeconds,
+        maxScrollPercent: maxScrollPct,
+        minRequiredSeconds: readingLog?.minRequiredSeconds || minRequiredSeconds,
+        materialsTotalCount:
+          readingLog?.materialsTotalCount ?? liveMatSummary?.materialsTotalCount ?? 0,
+        materialsCompletedCount:
+          readingLog?.materialsCompletedCount ?? liveMatSummary?.materialsCompletedCount ?? 0,
+        materialActiveSeconds:
+          readingLog?.materialActiveSeconds ?? liveMatSummary?.materialActiveSeconds ?? 0,
+        materialRatio:
+          Number(readingLog?.materialsTotalCount) > 0 ? undefined : liveMatSummary?.materialRatio,
+      }).prepStatus
+    : PREP_STATUS.NOT_STARTED;
   const statusMeta = getPrepStatusMeta(prepStatus, isEnglish);
   const showTotalBasis = postSeconds > 0 && preSeconds < minRequiredSeconds;
   const progressSeconds = showTotalBasis ? totalSeconds : preSeconds;

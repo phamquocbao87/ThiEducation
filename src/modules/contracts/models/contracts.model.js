@@ -5,14 +5,21 @@ export const CONTRACT_TYPES = [
 ];
 
 export const PAYROLL_STATUS = {
+  DRAFT_AUTO: 'AUTO_COMPUTED',
   PENDING: 'PENDING',
   APPROVED: 'APPROVED',
   PAID: 'PAID',
 };
 
+export const CONTRACT_SOURCE = {
+  STORED: 'STORED',
+  PROFILE_SYNCED: 'PROFILE_SYNCED',
+};
+
 export const PAYROLL_STATUS_LABELS = {
-  PENDING: { text: 'Chờ duyệt', color: 'gold' },
-  APPROVED: { text: 'Đã duyệt (Chờ chi)', color: 'blue' },
-  PAID: { text: 'Đã thanh toán', color: 'green' },
+  AUTO_COMPUTED: { text: 'Tạm tính (Realtime)', textEn: 'Auto-Computed', color: 'purple' },
+  PENDING: { text: 'Chờ duyệt', textEn: 'Pending Approval', color: 'gold' },
+  APPROVED: { text: 'Đã duyệt (Chờ chi)', textEn: 'Approved', color: 'blue' },
+  PAID: { text: 'Đã thanh toán', textEn: 'Paid', color: 'green' },
 };
 

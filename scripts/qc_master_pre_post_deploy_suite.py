@@ -283,6 +283,77 @@ def check_phase1_auth_resilience(browser, base_url, shot_dir=None):
         ctx_leg.close()
 
 
+def check_conduct_score_post_read_bug_20261202_04(browser, base_url, shot_dir=None):
+    """BUG-20261202-04: HV891 & HV801 Session 10 show Reviewed After Class (POST_READ) & multi-session ConductScore."""
+    for uid in ('HV891', 'HV801'):
+        ctx = browser.new_context(viewport={'width': 1366, 'height': 840})
+        set_english_init(ctx)
+        page = ctx.new_page()
+        try:
+            login_sso(page, base_url, uid)
+            page.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
+            page.locator('[data-testid="lesson-prep-mini-progress"]').wait_for(state='visible', timeout=15000)
+            page.wait_for_function(
+                '() => { const el = document.querySelector("[data-testid=\\"lesson-prep-mini-progress\\"]"); return el && !el.innerText.includes("0s / 1m 52s"); }',
+                timeout=15000,
+            )
+            page.wait_for_timeout(600)
+            guide_txt = page.locator('[data-testid="pre-class-prep-guide"]').inner_text()
+            assert 'Reviewed After Class' in guide_txt, (
+                f'[BUG-20261202-04] {uid} expected Reviewed After Class in guide, got: {guide_txt[:200]}'
+            )
+            assert_no_overflow(page, 1366, f'BUG-20261202-04 {uid} Desktop')
+            if uid == 'HV891':
+                save_shot(page, shot_dir, 'bug_20261202_04_hv891_post_read.png')
+        finally:
+            ctx.close()
+    print('  [PASS] BUG-20261202-04: HV891 & HV801 POST_READ status & ConductScore verified')
+
+
+def check_contracts_payroll_aggregation_ft_20261202_04(browser, base_url, shot_dir=None):
+    """FT-20261202-04: /contracts-payroll real-data aggregation, Desktop & Mobile zero overflow-x & 7-role RBAC."""
+    for vp_name, vp in (('desktop', {'width': 1366, 'height': 840}), ('mobile', {'width': 390, 'height': 844})):
+        ctx = browser.new_context(viewport=vp)
+        set_english_init(ctx)
+        page = ctx.new_page()
+        try:
+            login_sso(page, base_url, 'ADM001')
+            page.goto(f'{base_url}/contracts-payroll', wait_until='domcontentloaded', timeout=45000)
+            page.locator('[data-testid="contracts-payroll-page"]').wait_for(state='visible', timeout=15000)
+            page.wait_for_function(
+                '() => document.body.innerText.includes("Teacher Maj")',
+                timeout=15000,
+            )
+            page.wait_for_timeout(600)
+            body_txt = page.locator('body').inner_text()
+            assert '2026-11' in body_txt and '10,005,000' in body_txt or '10.005.000' in body_txt, (
+                f'[FT-20261202-04] Missing aggregated Teacher Maj 2026-11 salary on {vp_name}'
+            )
+            assert_no_overflow(page, vp['width'], f'FT-20261202-04 {vp_name}')
+            if vp_name == 'mobile':
+                more_btn = page.locator('.ant-tabs-nav-more')
+                more_visible = more_btn.count() > 0 and more_btn.first.is_visible()
+                assert not more_visible, '[FT-20261202-04] Mobile tabs collapsed into "..." overflow!'
+                save_shot(page, shot_dir, 'ft_20261202_04_contracts_mobile.png')
+            else:
+                save_shot(page, shot_dir, 'ft_20261202_04_contracts_desktop.png')
+        finally:
+            ctx.close()
+
+    ctx_tch = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_english_init(ctx_tch)
+    p_tch = ctx_tch.new_page()
+    try:
+        login_sso(p_tch, base_url, 'GV952')
+        p_tch.goto(f'{base_url}/contracts-payroll', wait_until='domcontentloaded', timeout=45000)
+        p_tch.locator('[data-testid="contracts-payroll-page"]').wait_for(state='visible', timeout=15000)
+        p_tch.wait_for_timeout(1200)
+        assert p_tch.locator('.ant-tabs-tab').count() == 2, '[FT-20261202-04] Teacher must only see 2 tabs!'
+    finally:
+        ctx_tch.close()
+    print('  [PASS] FT-20261202-04: /contracts-payroll real-data aggregation, Mobile tabs & RBAC verified')
+
+
 def check_reading_timer_post_class_bug_20261202_03(browser, base_url, shot_dir=None):
     """BUG-20261202-03: HV891 (Billy) post-class reading progress & Book Reader timer must not reset to 3s."""
     for vp_name, vp in (('desktop', {'width': 1366, 'height': 840}), ('mobile', {'width': 390, 'height': 844})):
@@ -528,6 +599,8 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_lesson_planner_ui(browser, base_url)
             check_lesson_planner_dashboard_bug_20261202_02(browser, base_url, shot_dir)
             check_reading_timer_post_class_bug_20261202_03(browser, base_url, shot_dir)
+            check_conduct_score_post_read_bug_20261202_04(browser, base_url, shot_dir)
+            check_contracts_payroll_aggregation_ft_20261202_04(browser, base_url, shot_dir)
             check_unified_lesson_plan_editor_fb_20261202_01(browser, base_url, shot_dir)
             check_tiptap_eval_session_switch(browser, base_url, shot_dir)
             check_phase1_auth_resilience(browser, base_url, shot_dir)

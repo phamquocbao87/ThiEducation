@@ -1,11 +1,37 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Modal, Form, Input, InputNumber, Select, Space, Button } from 'antd';
 import { CONTRACT_TYPES } from '../models/contracts.model';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 
-export const ContractFormModal = ({ open, onCancel, onSubmit, realTeachers = [] }) => {
+export const ContractFormModal = ({
+  open,
+  onCancel,
+  onSubmit,
+  realTeachers = [],
+  initialTeacherId = null,
+}) => {
   const [form] = Form.useForm();
   const { t } = useLanguage();
+  const isMobile = useIsMobile();
+
+  useEffect(() => {
+    if (!open) return;
+    if (initialTeacherId) {
+      const matched = realTeachers.find((tch) => tch.id === initialTeacherId);
+      if (matched) {
+        form.setFieldsValue({
+          teacherId: matched.id,
+          teacherName: `${matched.name} (${matched.englishName || matched.id})`,
+          ratePerSession: matched.hourlyRate || 450000,
+          type: 'Full-time Native',
+          minSessionsPerMonth: 24,
+        });
+      }
+    } else {
+      form.resetFields();
+    }
+  }, [open, initialTeacherId, realTeachers, form]);
 
   const handleFinish = (values) => {
     onSubmit(values);
@@ -19,6 +45,7 @@ export const ContractFormModal = ({ open, onCancel, onSubmit, realTeachers = [] 
 
   return (
     <Modal
+      width={isMobile ? 'calc(100vw - 24px)' : 520}
       title={t('contracts.modal.title')}
       open={open}
       onCancel={onCancel}
@@ -35,7 +62,7 @@ export const ContractFormModal = ({ open, onCancel, onSubmit, realTeachers = [] 
               placeholder={t('contracts.modal.selectTeacherPlaceholder')}
               options={teacherOptions}
               onChange={(val) => {
-                const selected = realTeachers.find((t) => t.id === val);
+                const selected = realTeachers.find((tch) => tch.id === val);
                 if (selected) {
                   form.setFieldsValue({
                     teacherName: `${selected.name} (${selected.englishName || selected.id})`,
@@ -78,17 +105,17 @@ export const ContractFormModal = ({ open, onCancel, onSubmit, realTeachers = [] 
         <Form.Item
           name="minSessionsPerMonth"
           label={t('contracts.modal.minSessionsPerMonth')}
-          initialValue={40}
+          initialValue={24}
         >
           <InputNumber style={{ width: '100%', height: 40, borderRadius: 8 }} />
         </Form.Item>
 
         <Form.Item style={{ marginBottom: 0, marginTop: 16 }}>
           <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
-            <Button onClick={onCancel} style={{ borderRadius: 8 }}>
+            <Button onClick={onCancel} style={{ borderRadius: 8, minHeight: 40 }}>
               {t('contracts.modal.cancel')}
             </Button>
-            <Button type="primary" htmlType="submit" style={{ borderRadius: 8 }}>
+            <Button type="primary" htmlType="submit" style={{ borderRadius: 8, minHeight: 40 }}>
               {t('contracts.modal.save')}
             </Button>
           </Space>

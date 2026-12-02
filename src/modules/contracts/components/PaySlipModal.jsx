@@ -1,16 +1,19 @@
 import React from 'react';
-import { Modal, Button, Space, Typography } from 'antd';
+import { Modal, Button, Space, Typography, Tag } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
 import { formatCurrency } from '../../../shared/utils/formatter';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 
 const { Title, Text, Paragraph } = Typography;
 
 export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
   const { isEnglish } = useLanguage();
+  const isMobile = useIsMobile();
 
   return (
     <Modal
+      width={isMobile ? 'calc(100vw - 24px)' : 540}
       title={
         <Space>
           <PrinterOutlined />
@@ -34,7 +37,7 @@ export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
         <div
           style={{
             background: '#fafafa',
-            padding: 20,
+            padding: isMobile ? 14 : 20,
             borderRadius: 8,
             border: '1px dashed #d9d9d9',
           }}
@@ -47,7 +50,7 @@ export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
             style={{ display: 'block', textAlign: 'center', marginBottom: 16 }}
           >
             {isEnglish
-              ? `TEACHER SALARY PAY SLIP — MONTH ${paySlip.month}`
+              ? `TEACHER SALARY PAY SLIP — ${paySlip.month}`
               : `PHIẾU LƯƠNG GIẢNG DẠY — THÁNG ${paySlip.month}`}
           </Text>
 
@@ -60,22 +63,39 @@ export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
             {paySlip.teacherName}
           </Paragraph>
           <Paragraph>
-            <Text strong>{isEnglish ? 'Completed Sessions:' : 'Tổng số tiết đã dạy:'}</Text>{' '}
-            {paySlip.totalSessions} {isEnglish ? 'sessions' : 'tiết'}
+            <Text strong>{isEnglish ? 'Completed Sessions:' : 'Tổng số buổi đã dạy:'}</Text>{' '}
+            {paySlip.totalSessions} {isEnglish ? 'sessions' : 'buổi'}
           </Paragraph>
+
+          {Array.isArray(paySlip.classBreakdown) && paySlip.classBreakdown.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <Text strong style={{ display: 'block', marginBottom: 6 }}>
+                {isEnglish ? 'Sessions by Class:' : 'Chi tiết buổi dạy theo lớp:'}
+              </Text>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {paySlip.classBreakdown.map((cb) => (
+                  <Tag key={cb.classId} color="geekblue" style={{ margin: 0 }}>
+                    {cb.classId} — {cb.className}: {cb.sessionsCount}{' '}
+                    {isEnglish ? 'sessions' : 'buổi'}
+                  </Tag>
+                ))}
+              </div>
+            </div>
+          )}
+
           <Paragraph>
-            <Text strong>{isEnglish ? 'Rate Per Session:' : 'Đơn giá 1 tiết:'}</Text>{' '}
+            <Text strong>{isEnglish ? 'Rate Per Session:' : 'Đơn giá 1 buổi:'}</Text>{' '}
             {formatCurrency(paySlip.ratePerSession)}
           </Paragraph>
           <Paragraph>
-            <Text strong>{isEnglish ? 'Teaching Salary:' : 'Lương theo số tiết:'}</Text>{' '}
+            <Text strong>{isEnglish ? 'Teaching Salary:' : 'Lương theo số buổi:'}</Text>{' '}
             {formatCurrency(paySlip.totalSessions * paySlip.ratePerSession)}
           </Paragraph>
           <Paragraph>
             <Text strong>
               {isEnglish ? 'Performance Bonus / Allowance:' : 'Thưởng hiệu quả / Chuyên cần:'}
             </Text>{' '}
-            <Text type="success">+{formatCurrency(paySlip.bonus)}</Text>
+            <Text type="success">+{formatCurrency(paySlip.bonus || 0)}</Text>
           </Paragraph>
           <Paragraph>
             <Text strong>{isEnglish ? 'Deductions:' : 'Khấu trừ:'}</Text>{' '}

@@ -342,14 +342,18 @@ export function evaluatePrepStatus({
     return { prepStatus: PREP_STATUS.SKIMMED, prepScore: score };
   }
 
-  if (preSec + matSec >= ACTIVE_TIMER_CONFIG.SKIMMED_THRESHOLD_SECONDS || doneMats > 0) {
-    const score = Math.min(85, Math.max(30, Math.round(lessonRatio * 60 + effectiveMatRatio * 40)));
-    return { prepStatus: PREP_STATUS.SKIMMED, prepScore: score };
+  if (lessonPostMet && allMaterialsDone) {
+    return { prepStatus: PREP_STATUS.POST_READ, prepScore: 80 };
   }
 
   if (lessonPostMet) {
-    const score = Math.round(25 + effectiveMatRatio * 20);
+    const score = Math.round(40 + effectiveMatRatio * 35);
     return { prepStatus: PREP_STATUS.POST_READ, prepScore: score };
+  }
+
+  if (preSec + matSec >= ACTIVE_TIMER_CONFIG.SKIMMED_THRESHOLD_SECONDS || doneMats > 0) {
+    const score = Math.min(85, Math.max(30, Math.round(lessonRatio * 60 + effectiveMatRatio * 40)));
+    return { prepStatus: PREP_STATUS.SKIMMED, prepScore: score };
   }
 
   if (preSec + postSec + matSec >= ACTIVE_TIMER_CONFIG.SKIMMED_THRESHOLD_SECONDS) {

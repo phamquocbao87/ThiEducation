@@ -3,6 +3,7 @@ import {
   PREP_STATUS,
   computeMinRequiredSeconds,
   evaluatePrepStatus,
+  summarizeMaterialsProgress,
 } from '../models/lessonReader.model';
 import { StudentDashboardService } from '../../dashboard/services/StudentDashboardService';
 
@@ -92,24 +93,43 @@ export class ConductScoreService extends BaseModuleService {
     );
     const studentQuestions = (questions || []).filter((q) => !q.isDeleted && String(q.studentId) === uid);
 
-    // 1. S_prep (35%): Chuẩn bị bài trước giờ học trên tất cả các buổi có giáo án sẵn sàng
+    // 1. S_prep (35%): Tổng hợp chuẩn bị bài trên buổi hiện hành + các buổi READY học viên đã đọc
     const plannedSessions = [];
+    const seenSessionKeys = new Set();
     (classes || []).forEach((cls) => {
       if (!cls || cls.isDeleted) return;
-      const plans = cls.lessonPlans || {};
-      const readyPlans = Object.values(plans).filter(
-        (p) => p && p.status !== 'DRAFT' && (p.lessonTitle || p.objectives || p.studentPrep)
-      );
+      const cid = cls.id || cls.code;
+      const readyPlans = StudentDashboardService.getReadyLessonPlans(cls);
       if (readyPlans.length > 0) {
-        // Lấy buổi giáo án mới nhất của lớp (hoặc tất cả buổi sẵn sàng)
         const latestPlan = StudentDashboardService.getLessonPreparationGuide(cls);
         if (latestPlan) {
+          const sIdx = Number(latestPlan.sessionIndex) || 1;
+          const k = `${cid}_${sIdx}`;
+          seenSessionKeys.add(k);
           plannedSessions.push({
-            classId: cls.id || cls.code,
-            sessionIndex: Number(latestPlan.sessionIndex) || 1,
+            classId: cid,
+            sessionIndex: sIdx,
             objectivesCount: Array.isArray(latestPlan.objectives) ? latestPlan.objectives.length : 0,
+            attachedMaterials: latestPlan.attachedMaterials || [],
           });
         }
+        readyPlans.forEach((rp) => {
+          const sIdx = Number(rp.sessionIndex) || 1;
+          const k = `${cid}_${sIdx}`;
+          if (seenSessionKeys.has(k)) return;
+          const hasLog = studentLogs.some(
+            (l) => l.classId === cid && Number(l.sessionIndex) === sIdx
+          );
+          if (hasLog) {
+            seenSessionKeys.add(k);
+            plannedSessions.push({
+              classId: cid,
+              sessionIndex: sIdx,
+              objectivesCount: Array.isArray(rp.objectives) ? rp.objectives.length : 0,
+              attachedMaterials: rp.attachedMaterials || [],
+            });
+          }
+        });
       }
     });
 
@@ -122,12 +142,22 @@ export class ConductScoreService extends BaseModuleService {
         (l) => l.classId === ps.classId && Number(l.sessionIndex) === ps.sessionIndex
       );
       const minReq = computeMinRequiredSeconds(ps.objectivesCount);
+      const matSummary = log
+        ? summarizeMaterialsProgress(ps.attachedMaterials || [], log.materialLogs || {})
+        : null;
       const evalRes = log
         ? evaluatePrepStatus({
             preClassActiveSeconds: log.preClassActiveSeconds,
             postClassActiveSeconds: log.postClassActiveSeconds,
             maxScrollPercent: log.maxScrollPercent,
             minRequiredSeconds: log.minRequiredSeconds || minReq,
+            materialsTotalCount: log.materialsTotalCount ?? matSummary?.materialsTotalCount ?? 0,
+            materialsCompletedCount:
+              log.materialsCompletedCount ?? matSummary?.materialsCompletedCount ?? 0,
+            materialActiveSeconds:
+              log.materialActiveSeconds ?? matSummary?.materialActiveSeconds ?? 0,
+            materialRatio:
+              Number(log.materialsTotalCount) > 0 ? undefined : matSummary?.materialRatio,
           })
         : { prepStatus: PREP_STATUS.NOT_STARTED, prepScore: 0 };
 
