@@ -6,8 +6,9 @@ import {
   getDoc,
   updateDoc,
   deleteDoc,
+  runTransaction,
 } from 'firebase/firestore';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { PermissionService } from '../../../core/services/PermissionService';
 import { UserAuditService } from './UserAuditService';
@@ -44,6 +45,99 @@ const sanitizeFirestoreData = (obj) => {
 
 export class UserService extends BaseModuleService {
   static COLLECTION_NAME = 'users';
+  static STAFF_DIRECTORY_COLLECTION = 'staff_directory';
+  static SECURITY_PROFILES_COLLECTION = 'security_profiles';
+
+  /**
+   * Đồng bộ hồ sơ hiển thị an toàn sang `staff_directory/{userId}`
+   * (TUYỆT ĐỐI KHÔNG chứa lương, SĐT, mật khẩu, học phí hay tài khoản IXL)
+   * và đồng bộ `security_profiles/{uid}` (nếu đã có Firebase UID).
+   */
+  static async syncPublicDirectoryAndSecurityProfile(userRecord) {
+    if (!IS_FIREBASE_ENABLED || !db || !userRecord) return;
+    const userId = String(userRecord.id || userRecord.code || userRecord.firestoreDocId || '').trim();
+    if (!userId) return;
+
+    const nowIso = new Date().toISOString();
+    const isActive =
+      !userRecord.isDeleted &&
+      userRecord.status !== USER_STATUS.DELETED &&
+      userRecord.status !== USER_STATUS.DISABLED &&
+      String(userRecord.status || 'active').toLowerCase() === 'active';
+
+    const directoryEntry = sanitizeFirestoreData({
+      id: userId,
+      code: userRecord.code || userId,
+      name: userRecord.name || userId,
+      englishName: userRecord.englishName || '',
+      role: userRecord.role || USER_ROLES.STUDENT,
+      roleLabel: userRecord.roleLabel || ROLE_LABELS.vi[userRecord.role] || '',
+      status: isActive ? 'active' : (userRecord.status || 'disabled'),
+      isDeleted: Boolean(userRecord.isDeleted),
+      avatar: DriveStorageService.formatAvatarUrl(userRecord.avatar, 200) || '',
+      updatedAt: nowIso,
+    });
+
+    try {
+      await setDoc(doc(db, this.STAFF_DIRECTORY_COLLECTION, userId), directoryEntry, { merge: true });
+    } catch (err) {
+      console.warn('[UserService.syncPublicDirectory] Warn:', err.message);
+    }
+
+    if (userRecord.uid) {
+      try {
+        await setDoc(
+          doc(db, this.SECURITY_PROFILES_COLLECTION, String(userRecord.uid)),
+          sanitizeFirestoreData({
+            uid: String(userRecord.uid),
+            userId,
+            code: userRecord.code || userId,
+            email: String(userRecord.email || '').trim().toLowerCase(),
+            name: userRecord.name || userId,
+            englishName: userRecord.englishName || '',
+            role: userRecord.role || USER_ROLES.STUDENT,
+            status: isActive ? 'active' : (userRecord.isDeleted ? 'deleted' : 'disabled'),
+            enrolledClassIds: Array.isArray(userRecord.enrolledClassIds) ? userRecord.enrolledClassIds : [],
+            updatedAt: nowIso,
+          }),
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('[UserService.syncSecurityProfile] Warn:', err.message);
+      }
+    }
+
+    // Best-effort sync to server identity provider (creates Firebase Auth + security_profiles on DEV/PROD when API available)
+    try {
+      const apiBase =
+        (typeof window !== 'undefined' && window.__LAK_PRIVATE_STORAGE_API_BASE__) ||
+        import.meta?.env?.VITE_PRIVATE_STORAGE_API_BASE ||
+        'https://hosting-store-api.phuchungvang.com/api/private-storage';
+      if (apiBase) {
+        const idToken = await auth?.currentUser?.getIdToken?.().catch(() => '');
+        if (idToken) {
+          await fetch(`${String(apiBase).replace(/\/$/, '')}/auth/provision-user`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              userId,
+              email: userRecord.email || '',
+              name: userRecord.name || userId,
+              role: userRecord.role || USER_ROLES.STUDENT,
+              status: isActive ? 'active' : (userRecord.isDeleted ? 'deleted' : 'disabled'),
+              isDeleted: Boolean(userRecord.isDeleted),
+              password: userRecord.rawPasswordForProvision || undefined,
+            }),
+          }).catch(() => {});
+        }
+      }
+    } catch {
+      // Non-blocking fallback when local/emulator does not run backend API
+    }
+  }
 
   /**
    * Lấy danh sách toàn bộ Users trong hệ thống (Đọc Firestore, fallback bộ nhớ)
@@ -430,7 +524,18 @@ export class UserService extends BaseModuleService {
     });
 
     // Sinh mã tự động nếu chưa có
-    const userCode = userData.code || userData.id || this.generateUserCode(targetRole);
+    let userCode = userData.code || userData.id || this.generateUserCode(targetRole);
+    if (targetRole === USER_ROLES.LESSON_PLANNER) {
+      if (!IS_FIREBASE_ENABLED || !db) throw new Error('Không thể cấp mã chuyên viên khi chưa kết nối dữ liệu.');
+      const counterRef = doc(db, 'system_counters', 'lesson_planner');
+      const next = await runTransaction(db, async (tx) => {
+        const counter = await tx.get(counterRef);
+        const number = Number(counter.data()?.last || 0) + 1;
+        tx.set(counterRef, { last: number }, { merge: true });
+        return number;
+      });
+      userCode = `LP${String(next).padStart(3, '0')}`;
+    }
     const userId = userCode;
 
     const newUser = {
@@ -446,6 +551,9 @@ export class UserService extends BaseModuleService {
       parentPhone: userData.parentPhone || cleanPhone,
       tuitionStatus: userData.tuitionStatus || 'Chờ đối soát',
       enrolledClassIds: userData.enrolledClassIds || [],
+      ixlUsername: userData.ixlUsername ? String(userData.ixlUsername).trim() : '',
+      ixlPassword: userData.ixlPassword ? String(userData.ixlPassword).trim() : '',
+      ixlSigninUrl: userData.ixlSigninUrl ? String(userData.ixlSigninUrl).trim() : '',
       familyId: targetFamilyId || '',
       parentUserId: parentUserId || '',
       role: targetRole,
@@ -469,6 +577,10 @@ export class UserService extends BaseModuleService {
       try {
         const docRef = doc(db, this.COLLECTION_NAME, userId);
         await setDoc(docRef, sanitizeFirestoreData(newUser));
+        await this.syncPublicDirectoryAndSecurityProfile({
+          ...newUser,
+          rawPasswordForProvision: userData.password || 'LakEducation@2026',
+        });
 
         // Đồng bộ familyId cho các anh chị em cùng cụm nếu chưa có hoặc khác mã
         if (targetRole === USER_ROLES.STUDENT && targetFamilyId) {
@@ -541,6 +653,7 @@ export class UserService extends BaseModuleService {
           updatedAt: new Date().toISOString(),
           updatedBy: actorUser.name || actorUser.id,
         });
+        await this.syncPublicDirectoryAndSecurityProfile({ ...targetUser, id: targetDocId, status: newStatus });
       } catch (err) {
         console.warn('[UserService] Lỗi cập nhật Firestore, ghi nhận thay đổi local:', err.message);
       }
@@ -603,6 +716,7 @@ export class UserService extends BaseModuleService {
       try {
         const docRef = doc(db, this.COLLECTION_NAME, targetDocId);
         await updateDoc(docRef, softDeletePayload);
+        await this.syncPublicDirectoryAndSecurityProfile({ ...targetUser, id: targetDocId, ...softDeletePayload });
 
         // [BIDIRECTIONAL CONSISTENCY]: Gỡ học viên đã xóa khỏi tất cả danh sách studentIds của các lớp
         if (targetUser.role === 'student') {
@@ -707,6 +821,18 @@ export class UserService extends BaseModuleService {
       secondaryPhone: cleanSecondaryPhone || '',
       familyId: targetFamilyId || '',
       parentUserId: parentUserId || '',
+      ixlUsername:
+        updateData.ixlUsername !== undefined
+          ? String(updateData.ixlUsername || '').trim()
+          : (targetUser.ixlUsername || ''),
+      ixlPassword:
+        updateData.ixlPassword !== undefined
+          ? String(updateData.ixlPassword || '').trim()
+          : (targetUser.ixlPassword || ''),
+      ixlSigninUrl:
+        updateData.ixlSigninUrl !== undefined
+          ? String(updateData.ixlSigninUrl || '').trim()
+          : (targetUser.ixlSigninUrl || ''),
       extraInfo: updateData.extraInfo !== undefined ? updateData.extraInfo : (targetUser.extraInfo || ''),
       avatar: updateData.avatar || targetUser.avatar,
       updatedAt: new Date().toISOString(),
@@ -741,6 +867,11 @@ export class UserService extends BaseModuleService {
       try {
         const docRef = doc(db, this.COLLECTION_NAME, targetDocId);
         await setDoc(docRef, cleanPayload, { merge: true });
+        const rawPwd = updateData.password || updateData.newPassword || undefined;
+        await this.syncPublicDirectoryAndSecurityProfile({
+          ...cleanPayload,
+          ...(rawPwd ? { rawPasswordForProvision: String(rawPwd).trim() } : {}),
+        });
       } catch (err) {
         console.error('[UserService.updateUserProfile] Lỗi cập nhật Firestore:', err.message);
         throw new Error(`Lỗi lưu Firestore: ${err.message}`);

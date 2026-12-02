@@ -65,6 +65,9 @@ export default function ClassroomPage() {
   const sessionDate = c.session?.date;
 
   const sessionAttendance = useMemo(() => ({
+    id: c.record?.id || c.sessionId || undefined,
+    sessionId: c.sessionId || c.record?.sessionId || undefined,
+    updatedAt: c.record?.updatedAt || undefined,
     presence: c.presence,
     quickNotes: c.quickNotes,
     studentEvaluations: c.studentEvaluations,
@@ -72,11 +75,11 @@ export default function ClassroomPage() {
     unlockState: c.record?.unlockState || null,
     date: sessionStart
       ? new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'vi-VN', {
-          dateStyle: 'medium',
-          timeZone: 'Asia/Ho_Chi_Minh',
-        }).format(sessionStart)
+        dateStyle: 'medium',
+        timeZone: 'Asia/Ho_Chi_Minh',
+      }).format(sessionStart)
       : sessionDate || undefined,
-  }), [c.presence, c.quickNotes, c.studentEvaluations, c.attentionFlags, c.record?.unlockState, sessionStart, sessionDate, language]);
+  }), [c.record?.id, c.record?.sessionId, c.record?.updatedAt, c.sessionId, c.presence, c.quickNotes, c.studentEvaluations, c.attentionFlags, c.record?.unlockState, sessionStart, sessionDate, language]);
 
   const userRole = currentUser?.role || 'student';
   const currentStudentId = userRole === 'student' ? currentUser?.id : null;
@@ -325,13 +328,13 @@ export default function ClassroomPage() {
                     ? 'Lessons'
                     : 'Bài học'
                   : isEnglish
-                  ? 'Lessons & Materials'
-                  : 'Bài Học & Tài Liệu'
+                    ? 'Lessons & Materials'
+                    : 'Bài Học & Tài Liệu'
                 : isMobile
-                ? isEnglish
-                  ? 'Plan'
-                  : 'Giáo án'
-                : t('classroom.tabCurriculum') || 'Soạn Giáo Án & Học Liệu'}
+                  ? isEnglish
+                    ? 'Plan'
+                    : 'Giáo án'
+                  : t('classroom.tabCurriculum') || 'Soạn Giáo Án & Học Liệu'}
             </span>
           </Space>
         </span>
@@ -372,13 +375,13 @@ export default function ClassroomPage() {
                     ? 'Eval'
                     : 'Đánh giá'
                   : isEnglish
-                  ? 'Session Evaluations'
-                  : 'Đánh Giá Buổi Học'
+                    ? 'Session Evaluations'
+                    : 'Đánh Giá Buổi Học'
                 : isMobile
-                ? isEnglish
-                  ? 'Eval'
-                  : 'Đánh giá'
-                : t('classroom.tabEvaluation') || 'Đánh Giá Sau Giờ & Chăm Sóc PH'}
+                  ? isEnglish
+                    ? 'Eval'
+                    : 'Đánh giá'
+                  : t('classroom.tabEvaluation') || 'Đánh Giá Sau Giờ & Chăm Sóc PH'}
             </span>
           </Space>
         </span>
@@ -396,6 +399,7 @@ export default function ClassroomPage() {
             canEvaluate={c.canEvaluate}
             roster={c.students}
             attendance={sessionAttendance}
+            attendanceReady={c.recordReady}
             lessonPlan={c.lessonPlans?.[activeSessionIndex || currentOrUpcomingSessionIndex || 1] || {}}
             userRole={userRole}
             currentStudentId={currentStudentId}
@@ -413,29 +417,29 @@ export default function ClassroomPage() {
     },
     ...(canManageZoomLink
       ? [
-          {
-            key: 'zoom-link',
-            label: (
-              <span data-testid="tab-zoom-link" style={{ fontSize: isMobile ? 12 : undefined }}>
-                <Space size={isMobile ? 4 : 6}>
-                  <VideoCameraOutlined />
-                  <span>
-                    {isMobile
-                      ? 'Zoom'
-                      : isEnglish
+        {
+          key: 'zoom-link',
+          label: (
+            <span data-testid="tab-zoom-link" style={{ fontSize: isMobile ? 12 : undefined }}>
+              <Space size={isMobile ? 4 : 6}>
+                <VideoCameraOutlined />
+                <span>
+                  {isMobile
+                    ? 'Zoom'
+                    : isEnglish
                       ? 'Zoom Cloud Link'
                       : 'Liên Kết Với Zoom'}
-                  </span>
-                </Space>
-              </span>
-            ),
-            children: (
-              <div style={{ marginTop: 8 }}>
-                <ClassroomZoomLinkTab cls={c.cls} currentUser={currentUser} />
-              </div>
-            ),
-          },
-        ]
+                </span>
+              </Space>
+            </span>
+          ),
+          children: (
+            <div style={{ marginTop: 8 }}>
+              <ClassroomZoomLinkTab cls={c.cls} currentUser={currentUser} />
+            </div>
+          ),
+        },
+      ]
       : []),
   ];
 

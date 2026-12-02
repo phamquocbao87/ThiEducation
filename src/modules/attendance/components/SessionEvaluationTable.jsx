@@ -43,49 +43,53 @@ export const SessionEvaluationTable = ({ attendances }) => {
         title: isEnglish ? 'Class Attendance' : 'Điểm Danh Lớp Học',
         key: 'attendance',
         render: (_, record) => (
-          <Space>
-            <Tag color="green">
+          <Space size={4} wrap>
+            <Tag color="green" style={{ whiteSpace: 'nowrap', margin: 0 }}>
               {isEnglish ? `Present: ${record.presentCount}` : `Có mặt: ${record.presentCount}`}
             </Tag>
-            <Tag color={record.absentCount > 0 ? 'volcano' : 'default'}>
+            <Tag color={record.absentCount > 0 ? 'volcano' : 'default'} style={{ whiteSpace: 'nowrap', margin: 0 }}>
               {isEnglish ? `Absent: ${record.absentCount}` : `Vắng: ${record.absentCount}`}
             </Tag>
-            {record.unmarkedCount > 0 && <Tag>{t('classroom.unmarkedCount', { count: record.unmarkedCount })}</Tag>}
+            {record.unmarkedCount > 0 && (
+              <Tag style={{ whiteSpace: 'nowrap', margin: 0 }}>
+                {t('classroom.unmarkedCount', { count: record.unmarkedCount })}
+              </Tag>
+            )}
           </Space>
         ),
       },
-      {
-        title: isEnglish ? '4 Skills Evaluation (⭐ 1-5 Stars)' : 'Đánh Giá 4 Kỹ Năng (⭐ 1-5 Sao)',
-        key: 'scores',
+              {
+                title: isEnglish ? '4 Skills Evaluation (⭐ 1-5 Stars)' : 'Đánh Giá 4 Kỹ Năng (⭐ 1-5 Sao)',
+              key: 'scores',
         render: (_, record) => record.sessionId && record.pronunciationScore == null ? <Text type="secondary">—</Text> : (
-          <Space direction="vertical" size={2} style={{ fontSize: 12 }}>
-            <div>
-              <Text type="secondary"><SoundOutlined /> {isEnglish ? 'Pronunciation:' : 'Phát âm:'}</Text>{' '}
-              <Rate disabled defaultValue={record.pronunciationScore || 5} style={{ fontSize: 12 }} />
-            </div>
-            <div>
-              <Text type="secondary"><TranslationOutlined /> {isEnglish ? 'Spelling:' : 'Chính tả:'}</Text>{' '}
-              <Rate disabled defaultValue={record.spellingScore || 5} style={{ fontSize: 12 }} />
-            </div>
-            <div>
-              <Text type="secondary"><CheckOutlined /> {isEnglish ? 'Seriousness:' : 'Thái độ:'}</Text>{' '}
-              <Rate disabled defaultValue={record.seriousnessScore || 5} style={{ fontSize: 12 }} />
-            </div>
-          </Space>
-        ),
+              <Space direction="vertical" size={2} style={{ fontSize: 12 }}>
+                <div>
+                  <Text type="secondary"><SoundOutlined /> {isEnglish ? 'Pronunciation:' : 'Phát âm:'}</Text>{' '}
+                  <Rate disabled defaultValue={record.pronunciationScore || 5} style={{ fontSize: 12 }} />
+                </div>
+                <div>
+                  <Text type="secondary"><TranslationOutlined /> {isEnglish ? 'Spelling:' : 'Chính tả:'}</Text>{' '}
+                  <Rate disabled defaultValue={record.spellingScore || 5} style={{ fontSize: 12 }} />
+                </div>
+                <div>
+                  <Text type="secondary"><CheckOutlined /> {isEnglish ? 'Seriousness:' : 'Thái độ:'}</Text>{' '}
+                  <Rate disabled defaultValue={record.seriousnessScore || 5} style={{ fontSize: 12 }} />
+                </div>
+              </Space>
+              ),
       },
-      {
-        title: isEnglish ? "Teacher's Feedback" : 'Nhận Xét Của Giáo Viên (English Feedback)',
-        key: 'teacherFeedback',
-        width: 280,
+              {
+                title: isEnglish ? "Teacher's Feedback" : 'Nhận Xét Của Giáo Viên (English Feedback)',
+              key: 'teacherFeedback',
+              width: 280,
         render: (_, record) => {
           const text = record.teacherFeedback;
-          if (text) {
+              if (text) {
             const isLong = text.length > 70;
-            if (!isLong) {
+              if (!isLong) {
               return <Text style={{ fontSize: 13, fontStyle: 'italic' }}>"{text}"</Text>;
             }
-            return (
+              return (
               <Popover
                 title={isEnglish ? "Teacher's Detailed Feedback" : 'Nhận Xét Chi Tiết Của Giáo Viên'}
                 content={
@@ -102,11 +106,11 @@ export const SessionEvaluationTable = ({ attendances }) => {
                   </div>
                 </div>
               </Popover>
-            );
+              );
           }
 
-          // Fallback: Trích xuất nhận xét từ studentEvaluations của các học viên
-          const studentEvals = record.studentEvaluations || {};
+              // Fallback: Trích xuất nhận xét từ studentEvaluations của các học viên
+              const studentEvals = record.studentEvaluations || { };
           const evalEntries = Object.entries(studentEvals).filter(([_, ev]) => ev?.comment && ev.comment.trim());
           if (evalEntries.length > 0) {
             return (
@@ -150,53 +154,53 @@ export const SessionEvaluationTable = ({ attendances }) => {
                   </Space>
                 </Button>
               </Popover>
-            );
+              );
           }
 
-          return <Text type="secondary">—</Text>;
+              return <Text type="secondary">—</Text>;
         },
       },
-      {
-        title: isEnglish ? 'Recorded Video' : 'Video Ghi Hình',
-        key: 'recording',
+              {
+                title: isEnglish ? 'Recorded Video' : 'Video Ghi Hình',
+              key: 'recording',
         render: (_, record) =>
-          record.recordingUrl ? (
-            <Button
-              size="small"
-              type="primary"
-              ghost
-              icon={<PlayCircleOutlined />}
-              onClick={() => window.open(record.recordingUrl, '_blank')}
-            >
-              {isEnglish ? 'Watch Video' : 'Xem Video'}
-            </Button>
-          ) : (
-            <Text type="secondary">N/A</Text>
-          ),
+              record.recordingUrl ? (
+              <Button
+                size="small"
+                type="primary"
+                ghost
+                icon={<PlayCircleOutlined />}
+                onClick={() => window.open(record.recordingUrl, '_blank')}
+              >
+                {isEnglish ? 'Watch Video' : 'Xem Video'}
+              </Button>
+              ) : (
+              <Text type="secondary">N/A</Text>
+              ),
       },
-    ],
-    [isEnglish, t]
-  );
+              ],
+              [isEnglish, t]
+              );
 
-  return (
-    <Table
-      columns={columns}
-      dataSource={attendances}
-      rowKey="id"
-      scroll={{ x: 920 }}
-      pagination={{ pageSize: 5 }}
-      locale={{
-        emptyText: (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              isEnglish
-                ? 'No session evaluations recorded yet. Teachers can take attendance and evaluate live sessions above.'
-                : 'Chưa có buổi học nào được điểm danh. Giáo viên hoặc Giáo vụ có thể bấm "Điểm Danh" ở thẻ lớp phía trên.'
-            }
-          />
-        ),
-      }}
-    />
-  );
+              return (
+              <Table
+                columns={columns}
+                dataSource={attendances}
+                rowKey="id"
+                scroll={{ x: 920 }}
+                pagination={{ pageSize: 5 }}
+                locale={{
+                  emptyText: (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description={
+                        isEnglish
+                          ? 'No session evaluations recorded yet. Teachers can take attendance and evaluate live sessions above.'
+                          : 'Chưa có buổi học nào được điểm danh. Giáo viên hoặc Giáo vụ có thể bấm "Điểm Danh" ở thẻ lớp phía trên.'
+                      }
+                    />
+                  ),
+                }}
+              />
+              );
 };

@@ -1,5 +1,6 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { SESSION_STATUS } from '../models/schedules.model';
+import { formatTimeRange12h, parseScheduleToStructured } from '../../../shared/utils/scheduleUtils';
 
 /**
  * Sub-Feature Class 2 (Schedules Module): Timetable Slot Filtering, Scoping & Creation
@@ -35,31 +36,14 @@ export class TimetableSlotService extends BaseModuleService {
 
     const slots = [];
     classes.forEach((cls, index) => {
-      const scheduleStr = cls.schedule || '';
-      const timeMatch = scheduleStr.match(/\((.*?)\)/);
-      const timeSlot =
-        cls.scheduleData?.startTime && cls.scheduleData?.endTime
-          ? `${cls.scheduleData.startTime} - ${cls.scheduleData.endTime}`
-          : timeMatch
-          ? timeMatch[1]
-          : '18:00 - 19:30';
-      const daysPart = scheduleStr.replace(/\(.*?\)/, '').trim();
+      const parsedSched = parseScheduleToStructured(cls.scheduleData || cls.schedule);
+      const startTime = parsedSched.startTime || '18:00';
+      const endTime = parsedSched.endTime || '19:30';
+      const timeSlot = formatTimeRange12h(startTime, endTime);
 
-      const timeParts = String(timeSlot).match(/(\d{1,2}:\d{2})\s*[-–~]\s*(\d{1,2}:\d{2})/);
-      const startTime = cls.scheduleData?.startTime || (timeParts ? timeParts[1] : '18:00');
-      const endTime = cls.scheduleData?.endTime || (timeParts ? timeParts[2] : '19:30');
-
-      let daysToUse = [];
-      if (Array.isArray(cls.scheduleData?.days) && cls.scheduleData.days.length > 0) {
-        daysToUse = cls.scheduleData.days
-          .map((d) => (typeof d === 'number' ? dayNumToVi[d] : d))
-          .filter(Boolean);
-      }
-      if (daysToUse.length === 0) {
-        const allDays = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ Nhật'];
-        const matchedDays = allDays.filter((d) => daysPart.includes(d));
-        daysToUse = matchedDays.length > 0 ? matchedDays : ['Thứ 2', 'Thứ 4'];
-      }
+      const daysToUse = (parsedSched.days || [1, 3])
+        .map((d) => (typeof d === 'number' ? dayNumToVi[d] : d))
+        .filter(Boolean);
 
       daysToUse.forEach((day, dIdx) => {
         slots.push({

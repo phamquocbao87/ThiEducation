@@ -14,6 +14,7 @@ export class PermissionService {
     DIRECTOR: 'director',
     ACADEMIC: 'academic',
     TEACHER: 'teacher',
+    LESSON_PLANNER: 'lesson_planner',
     ACCOUNTANT: 'accountant',
     STUDENT: 'student',
   };
@@ -23,20 +24,22 @@ export class PermissionService {
     director: { color: 'purple', label: 'Giám Đốc Điều Hành (Director)', shortLabel: 'DIRECTOR', shortLabelEn: 'DIRECTOR' },
     academic: { color: 'cyan', label: 'Giáo Vụ Đào Tạo (Academic)', shortLabel: 'GIÁO VỤ', shortLabelEn: 'ACADEMIC' },
     teacher: { color: 'blue', label: 'Giáo Viên Bản Xứ (Native Teacher)', shortLabel: 'GIÁO VIÊN', shortLabelEn: 'TEACHER' },
+    lesson_planner: { color: 'geekblue', label: 'Chuyên Viên Soạn Giáo Án', shortLabel: 'SOẠN GIÁO ÁN', shortLabelEn: 'LESSON PLANNER' },
     accountant: { color: 'gold', label: 'Kế Toán Tài Chính (Accountant)', shortLabel: 'KẾ TOÁN', shortLabelEn: 'ACCOUNTANT' },
     student: { color: 'green', label: 'Học Viên (Student)', shortLabel: 'HỌC VIÊN', shortLabelEn: 'STUDENT' },
   };
 
   static canAccessModule(role, moduleKey) {
     const accessMatrix = {
-      dashboard: ['admin', 'director', 'academic', 'teacher', 'accountant', 'student'],
+      dashboard: ['admin', 'director', 'academic', 'teacher', 'accountant', 'student', 'lesson_planner'],
+      lessonPlans: ['admin', 'director', 'academic', 'lesson_planner'],
       classroom: ['admin', 'director', 'academic', 'teacher', 'student'],
       courses: ['admin', 'director', 'academic', 'teacher', 'student'],
       students: ['admin', 'director', 'academic', 'teacher', 'accountant'],
       coursesManage: ['admin', 'director', 'academic'],
       materials: ['admin', 'director', 'academic', 'teacher', 'student'],
       exercises: ['admin', 'director', 'academic', 'teacher', 'student'],
-      lessonQa: ['admin', 'director', 'academic', 'teacher', 'student'],
+      lessonQa: ['admin', 'director', 'academic', 'teacher', 'student', 'lesson_planner'],
       preClassPrep: ['admin', 'director', 'academic', 'teacher'],
       materialsManage: ['admin', 'director', 'academic'],
       curriculum: ['admin', 'director', 'academic', 'teacher'],
@@ -47,7 +50,7 @@ export class PermissionService {
       contracts: ['admin', 'director', 'academic', 'teacher', 'accountant'],
       tuition: ['admin', 'director', 'academic', 'accountant', 'student'],
       users: ['admin', 'director', 'academic'],
-      profile: ['admin', 'director', 'academic', 'teacher', 'accountant', 'student'],
+      profile: ['admin', 'director', 'academic', 'teacher', 'accountant', 'student', 'lesson_planner'],
     };
     return (accessMatrix[moduleKey] || []).includes(role);
   }
@@ -116,6 +119,7 @@ export class PermissionService {
       'learning-materials': 'materials',
       'english-exercises': 'exercises',
       'lesson-qa': 'lessonQa',
+      'lesson-plans': 'lessonPlans',
       'pre-class-prep': 'preClassPrep',
       'zoom-schedules': 'schedules',
       'zoom-sync': 'zoomSync',
@@ -203,6 +207,7 @@ export class PermissionService {
         this.ROLES.ADMIN,
         this.ROLES.ACADEMIC,
         this.ROLES.TEACHER,
+        this.ROLES.LESSON_PLANNER,
         this.ROLES.ACCOUNTANT,
         this.ROLES.STUDENT,
       ];
@@ -211,12 +216,14 @@ export class PermissionService {
       return [
         this.ROLES.ACADEMIC,
         this.ROLES.TEACHER,
+        this.ROLES.LESSON_PLANNER,
         this.ROLES.STUDENT,
       ];
     }
     if (actorRole === this.ROLES.ACADEMIC) {
       return [
         this.ROLES.TEACHER,
+        this.ROLES.LESSON_PLANNER,
         this.ROLES.STUDENT,
       ];
     }
@@ -249,7 +256,7 @@ export class PermissionService {
 
     if (actorRole === this.ROLES.ADMIN) return true;
     if (actorRole === this.ROLES.DIRECTOR) {
-      return [this.ROLES.ACADEMIC, this.ROLES.TEACHER, this.ROLES.STUDENT].includes(targetRole);
+      return [this.ROLES.ACADEMIC, this.ROLES.TEACHER, this.ROLES.LESSON_PLANNER, this.ROLES.STUDENT].includes(targetRole);
     }
     if (actorRole === this.ROLES.ACADEMIC) {
       return targetRole === this.ROLES.STUDENT;
@@ -283,10 +290,10 @@ export class PermissionService {
 
     if (actorRole === this.ROLES.ADMIN) return true;
     if (actorRole === this.ROLES.DIRECTOR) {
-      return [this.ROLES.ACADEMIC, this.ROLES.TEACHER, this.ROLES.STUDENT].includes(targetRole);
+      return [this.ROLES.ACADEMIC, this.ROLES.TEACHER, this.ROLES.LESSON_PLANNER, this.ROLES.STUDENT].includes(targetRole);
     }
     if (actorRole === this.ROLES.ACADEMIC) {
-      return [this.ROLES.TEACHER, this.ROLES.STUDENT].includes(targetRole);
+      return [this.ROLES.TEACHER, this.ROLES.LESSON_PLANNER, this.ROLES.STUDENT].includes(targetRole);
     }
     return false;
   }
@@ -311,10 +318,10 @@ export class PermissionService {
 
     if (actorRole === this.ROLES.ADMIN) return true;
     if (actorRole === this.ROLES.DIRECTOR) {
-      return [this.ROLES.ACADEMIC, this.ROLES.TEACHER, this.ROLES.STUDENT].includes(targetRole);
+      return [this.ROLES.ACADEMIC, this.ROLES.TEACHER, this.ROLES.LESSON_PLANNER, this.ROLES.STUDENT].includes(targetRole);
     }
     if (actorRole === this.ROLES.ACADEMIC) {
-      return [this.ROLES.TEACHER, this.ROLES.STUDENT].includes(targetRole);
+      return [this.ROLES.TEACHER, this.ROLES.LESSON_PLANNER, this.ROLES.STUDENT].includes(targetRole);
     }
     return false;
   }

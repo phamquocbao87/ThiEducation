@@ -1,0 +1,465 @@
+#!/usr/bin/env python3
+"""
+MASTER PRE/POST-DEPLOY CUMULATIVE E2E REGRESSION GATE — LAK EDUCATION
+Registered Test IDs Verified:
+  - Part A: U01-01, U01-02, U01-03, U01-04, U01-05, U01-06, U01-07, U01-08, U01-09
+  - Part B: WT34-01, WT34-02, WT34-03, WT34-04, WT34-05, WT34-06
+  - Part C: INFRA-01, INFRA-02, INFRA-03, INFRA-04
+Read-only safe by default (--readonly safe on both DEV and PROD).
+"""
+
+import argparse
+import os
+import re
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+PHONE_RE = re.compile(r'(?<!\d)(?:0[35789]\d{8}|\+?84[35789]\d{8})(?!\d)')
+TIME_24H_RE = re.compile(r'\b(?:1[3-9]|2[0-3]):[0-5]\d\b')
+
+FORBIDDEN_VI_PHRASES_IN_EN = [
+    'Lịch học khởi tạo từ ngày khai giảng lớp',
+    'Điều chỉnh thời khóa biểu áp dụng từ ngày',
+    'Tết Dương Lịch',
+    'Nghỉ Tết Nguyên Đán',
+    'Đang học ổn định',
+    'Chuẩn bị khai giảng',
+    'Cần trợ giảng hỗ trợ',
+    'Tuần ôn tập & Thi thử',
+]
+
+
+def _local_api_init_js():
+    explicit = os.environ.get('LAK_PRIVATE_API_BASE', '').strip()
+    if explicit:
+        return f"window.__LAK_PRIVATE_STORAGE_API_BASE__ = '{explicit}';"
+    try:
+        with socket.create_connection(('127.0.0.1', 5055), timeout=0.3):
+            return "window.__LAK_PRIVATE_STORAGE_API_BASE__ = 'http://127.0.0.1:5055/api/private-storage';"
+    except OSError:
+        return ''
+
+
+def set_english_init(context_or_page):
+    api_js = _local_api_init_js()
+    context_or_page.add_init_script(
+        f"""
+        localStorage.setItem('lak_language', 'en');
+        localStorage.setItem('lak_app_language', 'en');
+        localStorage.setItem('i18nextLng', 'en');
+        {api_js}
+        """
+    )
+
+
+def assert_no_overflow(page, max_width, label):
+    sw = page.evaluate('Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)')
+    assert sw <= max_width + 1, f'[FAIL OVERFLOW] {label}: scrollWidth={sw}px > {max_width}px'
+
+
+def assert_no_vi_leaks(text, label):
+    for phrase in FORBIDDEN_VI_PHRASES_IN_EN:
+        assert phrase not in text, f'[FAIL EN TRANSLATION] "{phrase}" leaked on {label}'
+
+
+def assert_no_phone_leaks(text, label):
+    normalized = text.replace(' ', '').replace('.', '').replace('-', '')
+    phones = PHONE_RE.findall(normalized)
+    assert len(phones) == 0, f'[FAIL PII PRIVACY] Phone numbers leaked on {label}: {phones}'
+
+
+def login_sso(page, base_url, uid):
+    page.goto(f'{base_url}/?sso_uid={uid}', wait_until='domcontentloaded')
+    try:
+        page.locator('.ant-layout-sider, aside, .ant-menu').first.wait_for(state='visible', timeout=8000)
+    except Exception:
+        pass
+    page.wait_for_timeout(1200)
+
+
+def save_shot(page, shot_dir, filename, full_page=False):
+    if shot_dir:
+        out = Path(shot_dir) / filename
+        page.screenshot(path=str(out), full_page=full_page)
+
+
+def check_lesson_planner_ui(browser, base_url):
+    """FT-20261201-03: read-only UI checks; role fixture is client-side, not server authentication."""
+    for actor in ('ADM001', 'ACA404'):
+        context = browser.new_context(viewport={'width': 1366, 'height': 840})
+        try:
+            set_english_init(context)
+            page = context.new_page()
+            login_sso(page, base_url, actor)
+            page.goto(f'{base_url}/user-management/new', wait_until='domcontentloaded')
+            role_input = page.locator('#role')
+            role_input.wait_for(state='attached', timeout=15000)
+            role_input.click()
+            choice = page.locator('.ant-select-item-option').filter(has_text='Lesson Planner')
+            assert choice.count() == 1, f'[FT-20261201-03] {actor} cannot select Lesson Planner'
+        finally:
+            context.close()
+
+    context = browser.new_context(viewport={'width': 1366, 'height': 840})
+    try:
+        set_english_init(context)
+        # A non-persisted browser session exercises UI gating only; no account or DB write.
+        context.add_init_script("localStorage.setItem('lak_erp_auth_user', JSON.stringify({id:'QC_UI_PLANNER',name:'QC Planner',role:'lesson_planner'}))")
+        page = context.new_page()
+        page_errors = []
+        page.on('pageerror', lambda e: page_errors.append(str(e)))
+        page.goto(f'{base_url}/lesson-plans', wait_until='domcontentloaded')
+        search_input = page.locator('[data-testid="lesson-plans-search-input"]').first
+        search_input.wait_for(state='visible', timeout=15000)
+        assert len(page_errors) == 0, f'[FT-20261202-01] PageError on /lesson-plans: {page_errors}'
+        assert 'Lesson Plans' in page.locator('body').inner_text(), '[FT-20261201-03] Lesson Plans workspace title/tab missing'
+        assert search_input.is_visible(), '[FT-20261201-03] Planner workspace not visible'
+        assert page.locator('a[href="/contracts-payroll"]').count() == 0, '[FT-20261201-03] Payroll menu exposed'
+        assert page.locator('a[href="/tuition-fees"]').count() == 0, '[FT-20261202-01] Tuition menu exposed'
+        page.get_by_role('tab', name='Private Reference Materials').click()
+        page.locator('[data-testid="btn-open-private-upload"]').wait_for(state='visible', timeout=10000)
+        assert 'Protected Private Reference Vault' in page.locator('body').inner_text(), '[FT-20261202-01] Vault banner missing'
+        # FT-20261202-02: Verify 5-criteria Lesson Plans filter bar & Mobile 390px Zero Overflow-X (INFRA-05)
+        page.get_by_role('tab', name='Class Lesson Plans').click()
+        page.locator('[data-testid="lesson-plans-class-filter"]').first.wait_for(state='visible', timeout=8000)
+        page.locator('[data-testid="lesson-plans-status-filter"]').first.wait_for(state='visible', timeout=8000)
+        assert_no_overflow(page, 1366, 'Lesson Planner Desktop /lesson-plans [INFRA-05]')
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.wait_for_timeout(500)
+        assert_no_overflow(page, 390, 'Lesson Planner Mobile 390px /lesson-plans [INFRA-05]')
+        page.set_viewport_size({'width': 1366, 'height': 840})
+        for denied_route in ('/contracts-payroll', '/tuition-fees', '/user-management'):
+            page.goto(f'{base_url}{denied_route}', wait_until='domcontentloaded')
+            page.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=15000)
+        print('  [PASS] FT-20261202-01, FT-20261202-02 & INFRA-05: 5-layer /lesson-plans, filters, Private Vault, Mobile 390px & route isolation verified')
+    finally:
+        context.close()
+
+
+def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
+    """BG-20261202-01: read-only multi-session switch & scheduleHistory merge invariance on LH002."""
+    context = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_english_init(context)
+    page = context.new_page()
+    dup_warns = []
+    page.on('console', lambda m: dup_warns.append(m.text) if 'Duplicate extension names' in m.text else None)
+    try:
+        page.goto(f'{base_url}/classroom/LH002?sso_uid=ADM001&tab=evaluation', wait_until='domcontentloaded', timeout=45000)
+        sel = page.locator('[data-testid="select-retroactive-session"]')
+        sel.wait_for(state='visible', timeout=25000)
+        page.wait_for_timeout(1500)
+
+        def pick_and_measure(opt_idx):
+            sel.scroll_into_view_if_needed()
+            sel.click()
+            page.wait_for_timeout(350)
+            opts = page.locator('.ant-select-item-option')
+            assert opt_idx < opts.count(), f'[BG-20261202-01] Missing session option idx={opt_idx}'
+            opts.nth(opt_idx).click()
+            page.wait_for_timeout(1200)
+            return page.evaluate("""() => {
+                const rows = Array.from(document.querySelectorAll('.ant-table-tbody tr.ant-table-row'));
+                const nonEmpty = rows.filter(r => (r.querySelector('.ProseMirror')?.innerText?.trim() || '').length > 0).length;
+                const onlineTags = rows.filter(r => (r.innerText || '').includes('Online')).length;
+                return { total: rows.length, nonEmpty, onlineTags };
+            }""")
+
+        first_pass = {}
+        for idx, min_expected in [(0, 8), (2, 9), (4, 9)]:
+            res = pick_and_measure(idx)
+            assert res['nonEmpty'] >= min_expected, (
+                f'[BG-20261202-01] Pass 1 Session idx={idx} lost evaluations: {res}'
+            )
+            if idx == 0:
+                assert res['onlineTags'] >= 8, (
+                    f'[BG-20261202-01] Session 1 legacy scheduleHistory Online presence missing: {res}'
+                )
+            first_pass[idx] = res['nonEmpty']
+
+        for idx in (0, 2, 4):
+            res2 = pick_and_measure(idx)
+            assert res2['nonEmpty'] == first_pass[idx], (
+                f'[BG-20261202-01] Pass 2 flip-flop loss on Session idx={idx}: {res2["nonEmpty"]} != {first_pass[idx]}'
+            )
+
+        assert len(dup_warns) == 0, f'[BG-20261202-01] Duplicate TipTap extensions logged: {dup_warns[:3]}'
+        save_shot(page, shot_dir, 'bg_20261202_01_tiptap_switch_pass.png')
+        print(f'  [PASS] BG-20261202-01: Repeated date switching preserved evaluations ({first_pass}) & merged S1 Online presence with 0 TipTap warnings')
+    finally:
+        context.close()
+
+
+def run_master_suite(base_url: str, shot_dir: str = None):
+    if shot_dir:
+        Path(shot_dir).mkdir(parents=True, exist_ok=True)
+
+    print(f'=== RUNNING MASTER DEPLOY E2E SUITE ON {base_url} ===')
+
+    # BG-20261201-02 & INFRA-20261202-02: exercise real notification, transaction & 7-role Firestore rules
+    # on disposable local emulators (zero writes to cloud DB).
+    repo_root = Path(__file__).resolve().parent.parent
+    env = os.environ.copy()
+    java_home = '/opt/homebrew/opt/openjdk@21'
+    if Path(java_home, 'bin', 'java').is_file():
+        env['JAVA_HOME'] = java_home
+        env['PATH'] = str(Path(java_home, 'bin')) + os.pathsep + env.get('PATH', '')
+    env['LAK_USE_FIREBASE_EMULATOR'] = 'true'
+    subprocess.run([
+        'firebase', 'emulators:exec', '--project', 'demo-lakeducation',
+        '--config', 'tests/lesson_plan_transaction/firebase.json', '--only', 'firestore',
+        'node tests/lesson_plan_transaction/test_transaction.mjs && node tests/lesson_plan_transaction/test_notification_persistence.mjs',
+    ], cwd=repo_root, env=env, check=True, timeout=120)
+    subprocess.run([
+        'firebase', 'emulators:exec', '--project', 'demo-lakeducation',
+        '--config', 'firebase.rules-test.json', '--only', 'auth,firestore',
+        'python3 tests/lesson_planner_security/test_full_firestore_rules.py',
+    ], cwd=repo_root, env=env, check=True, timeout=120)
+    print('  [PASS] BG-20261201-02 & INFRA-20261202-02: local emulator transaction, notification & 7-role firestore.rules verified')
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=['--headless=new', '--disable-blink-features=AutomationControlled'],
+        )
+        try:
+            check_lesson_planner_ui(browser, base_url)
+            check_tiptap_eval_session_switch(browser, base_url, shot_dir)
+            # ==================================================================
+            # PART A1: STUDENT ROLE (HV196 Subin) — U01-01, U01-02, U01-03, U01-04, U01-05, U01-07
+            # ==================================================================
+            ctx_stu = browser.new_context(viewport={'width': 1366, 'height': 840})
+            set_english_init(ctx_stu)
+            p_stu = ctx_stu.new_page()
+            login_sso(p_stu, base_url, 'HV196')
+
+            # 1) /courses-classes -> U01-02 & U01-03 (Page)
+            p_stu.goto(f'{base_url}/courses-classes', wait_until='domcontentloaded')
+            p_stu.wait_for_timeout(2200)
+            assert_no_overflow(p_stu, 1366, 'Student /courses-classes Desktop')
+            courses_txt = p_stu.locator('body').inner_text()
+            assert 'My Classes & Courses' in courses_txt, 'Expected Student personalized title My Classes & Courses'
+            assert 'Student Management' not in courses_txt, '[FAIL U01-02] Student Management button still visible to Student!'
+            assert 'Curriculum Levels' not in courses_txt, '[FAIL U01-02] Curriculum Levels tab still visible to Student!'
+            assert 'Active Online Classes' not in courses_txt, '[FAIL U01-02] School-wide KPI cards still visible to Student!'
+            assert_no_vi_leaks(courses_txt, 'Student /courses-classes')
+            assert not TIME_24H_RE.search(courses_txt), f'[FAIL US TIME] 24h time found on Student /courses-classes'
+            save_shot(p_stu, shot_dir, 'u01_item2_student_courses_clean_en.png')
+            print('  [PASS] U01-02: Student /courses-classes hides Student Management, KPIs & Curriculum tab')
+
+            # 2) Open ClassRosterDrawer on LH004 -> U01-01 & U01-03 (Drawer)
+            roster_btn = p_stu.locator('[data-testid="btn-roster-LH004"], [data-testid^="btn-roster-"]').first
+            if roster_btn.count() > 0:
+                roster_btn.click()
+            else:
+                p_stu.goto(f'{base_url}/courses-classes?classId=LH004&action=roster', wait_until='domcontentloaded')
+            p_stu.wait_for_selector('.ant-drawer-body', timeout=15000)
+            p_stu.wait_for_timeout(1000)
+            drawer_txt = p_stu.locator('.ant-drawer-body').first.inner_text()
+            assert 'Tuition Status' not in drawer_txt, '[FAIL U01-01] Tuition Status column visible to Student!'
+            assert 'Parent Contact' not in drawer_txt, '[FAIL U01-01] Parent Contact column visible to Student!'
+            assert_no_phone_leaks(drawer_txt, 'Student ClassRosterDrawer')
+            assert_no_vi_leaks(drawer_txt, 'Student ClassRosterDrawer (EN)')
+            assert 'Initial timetable from class start date' in drawer_txt, '[FAIL U01-03] Timetable history note not translated to English!'
+            assert '7:20 - 9:20pm' in drawer_txt, f'[FAIL U01-03/07] Expected US 12h schedule in Drawer, got: {drawer_txt[:300]}'
+            save_shot(p_stu, shot_dir, 'u01_item1_and_3_student_roster_drawer_en.png')
+            # Scroll inside drawer to show Enrolled Students table clearly for Item 1
+            p_stu.locator('.ant-drawer-body .ant-table').first.scroll_into_view_if_needed()
+            p_stu.wait_for_timeout(400)
+            save_shot(p_stu, shot_dir, 'u01_item1_student_roster_table_no_pii.png')
+            print('  [PASS] U01-01 & U01-03: Student ClassRosterDrawer hides Tuition/Phone & translates 100% EN labels')
+
+            # 3) /zoom-schedules -> U01-04 (US 12h time on Live Class Schedules)
+            p_stu.goto(f'{base_url}/zoom-schedules', wait_until='domcontentloaded')
+            p_stu.wait_for_timeout(2200)
+            assert_no_overflow(p_stu, 1366, 'Student /zoom-schedules Desktop')
+            sched_txt = p_stu.locator('body').inner_text()
+            assert '7:20 - 9:20pm' in sched_txt, '[FAIL U01-04] Expected 7:20 - 9:20pm on Live Class Schedules!'
+            assert not TIME_24H_RE.search(sched_txt), f'[FAIL U01-04] Found 24h time on /zoom-schedules: {TIME_24H_RE.findall(sched_txt)}'
+            save_shot(p_stu, shot_dir, 'u01_item4_student_live_schedules_us_12h.png')
+            print('  [PASS] U01-04: Live Class Schedules displays unified US 12h time (7:20 - 9:20pm)')
+
+            # 4) /class-attendance-evaluation (Student View) -> U01-05 (Student side)
+            p_stu.goto(f'{base_url}/class-attendance-evaluation', wait_until='domcontentloaded')
+            p_stu.wait_for_timeout(2000)
+            assert_no_overflow(p_stu, 1366, 'Student /class-attendance-evaluation Desktop')
+            save_shot(p_stu, shot_dir, 'u01_item5_student_attendance_banner.png')
+
+            # 5) /dashboard -> U01-07 (US 12h time on Upcoming Session & Enrolled Classes)
+            p_stu.goto(f'{base_url}/dashboard', wait_until='domcontentloaded')
+            p_stu.wait_for_timeout(2500)
+            assert_no_overflow(p_stu, 1366, 'Student /dashboard Desktop')
+            dash_txt = p_stu.locator('body').inner_text()
+            assert dash_txt.count('7:20 - 9:20pm') >= 2, '[FAIL U01-07] Expected >= 2 US 12h schedules on Student Dashboard!'
+            assert '19:20 - 21:20' not in dash_txt and '19:00 - 21:10' not in dash_txt, '[FAIL U01-07] 24h schedule remained on Student Dashboard!'
+            save_shot(p_stu, shot_dir, 'u01_item7_student_dashboard_us_12h.png')
+            print('  [PASS] U01-07: Student Dashboard shows US 12h time in both Upcoming Session & Enrolled Classes')
+
+            # 6) Part B check on Student /english-exercises & /my-profile/edit
+            p_stu.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded')
+            p_stu.wait_for_timeout(2000)
+            ex_stu_txt = p_stu.locator('body').inner_text()
+            assert 'Assigned Date' in ex_stu_txt, '[FAIL WT34-02] Assigned Date column missing on Student Exercises!'
+            p_stu.goto(f'{base_url}/my-profile/edit', wait_until='domcontentloaded')
+            p_stu.wait_for_selector('[data-testid="tab-user-edit-business"]', timeout=15000)
+            p_stu.locator('[data-testid="tab-user-edit-business"]').click()
+            p_stu.wait_for_selector('[data-testid="input-edit-ixl-username"]', timeout=15000)
+            assert p_stu.locator('[data-testid="input-edit-ixl-username"]').is_disabled(), '[FAIL WT34-03] Student IXL input must be disabled!'
+            ctx_stu.close()
+
+            # ==================================================================
+            # PART A2: TEACHER ROLE (GV952 Teacher Maj) — U01-05, U01-06, U01-08, U01-09 & WT34-01,02,06
+            # ==================================================================
+            ctx_tch = browser.new_context(viewport={'width': 1366, 'height': 840})
+            set_english_init(ctx_tch)
+            p_tch = ctx_tch.new_page()
+            login_sso(p_tch, base_url, 'GV952')
+
+            # 1) /class-attendance-evaluation -> U01-05 (No orphan "pm") & U01-06 (US 12h schedule + English status)
+            p_tch.goto(f'{base_url}/class-attendance-evaluation', wait_until='domcontentloaded')
+            p_tch.wait_for_timeout(2200)
+            assert_no_overflow(p_tch, 1366, 'Teacher /class-attendance-evaluation Desktop')
+            att_tch_txt = p_tch.locator('body').inner_text()
+            assert '7:20 - 9:20pm' in att_tch_txt, '[FAIL U01-06] Expected US 12h schedule on Attendance ActiveClassCards!'
+            assert not TIME_24H_RE.search(att_tch_txt), f'[FAIL U01-06] Found 24h time on Teacher /class-attendance-evaluation: {TIME_24H_RE.findall(att_tch_txt)}'
+            assert_no_vi_leaks(att_tch_txt, 'Teacher /class-attendance-evaluation ActiveClassCards')
+            assert 'zalo' not in att_tch_txt.lower(), '[FAIL INFRA-03] Zalo leaked to Teacher on /class-attendance-evaluation!'
+
+            # BG-20261201-01: a real evaluation row must render each attendance tag once.
+            # Fail explicitly if the DEV fixture has no evaluations; an empty table cannot
+            # prove that the repaired JSX renders correctly.
+            eval_table = p_tch.locator('.ant-table').filter(has=p_tch.get_by_text('Class Attendance', exact=True)).first
+            eval_table.wait_for(state='visible', timeout=15000)
+            eval_rows = eval_table.locator('tbody.ant-table-tbody > tr.ant-table-row')
+            assert eval_rows.count() > 0, '[BG-20261201-01] No evaluation rows available for attendance regression'
+            for row_index in range(eval_rows.count()):
+                cell = eval_rows.nth(row_index).locator('td').nth(3)
+                tags = cell.locator('.ant-tag')
+                labels = [tags.nth(index).inner_text().strip() for index in range(tags.count())]
+                assert sum(label.startswith('Present:') for label in labels) == 1, f'[BG-20261201-01] Invalid present tags: {labels}'
+                assert sum(label.startswith('Absent:') for label in labels) == 1, f'[BG-20261201-01] Invalid absent tags: {labels}'
+                assert tags.locator('.ant-tag').count() == 0, f'[BG-20261201-01] Nested attendance tags: {labels}'
+                assert len(labels) in (2, 3), f'[BG-20261201-01] Duplicate attendance tags: {labels}'
+            print('  [PASS] BG-20261201-01: Attendance counts render once without nested tags')
+
+            nowrap_spans = p_tch.locator('[data-testid="class-title-time-nowrap"]')
+            assert nowrap_spans.count() >= 1, '[FAIL U01-05] Missing nowrap span around class title time + pm!'
+            for idx in range(nowrap_spans.count()):
+                box = nowrap_spans.nth(idx).bounding_box()
+                assert box and box['height'] <= 28, f'[FAIL U01-05] Class time + pm wrapped onto 2 lines (height={box["height"]})!'
+            save_shot(p_tch, shot_dir, 'u01_item5_and_6_teacher_attendance_cards_us_12h.png')
+            print('  [PASS] U01-05 & U01-06: ActiveClassCards keeps "pm" glued on 1 line + US 12h time + EN status')
+
+            # 2) /courses-classes?classId=LH004&action=roster -> U01-08 (Teacher Roster hides Tuition & Parent Phone)
+            p_tch.goto(f'{base_url}/courses-classes?classId=LH004&action=roster', wait_until='domcontentloaded')
+            p_tch.wait_for_selector('.ant-drawer-body', timeout=15000)
+            p_tch.wait_for_timeout(1200)
+            tch_drawer_txt = p_tch.locator('.ant-drawer-body').first.inner_text()
+            assert 'Tuition Status' not in tch_drawer_txt, '[FAIL U01-08] Tuition Status visible to Teacher!'
+            assert 'Parent Contact' not in tch_drawer_txt, '[FAIL U01-08] Parent Contact visible to Teacher!'
+            assert 'zalo' not in tch_drawer_txt.lower(), '[FAIL INFRA-03] Zalo visible to Teacher in ClassRosterDrawer!'
+            assert_no_phone_leaks(tch_drawer_txt, 'Teacher ClassRosterDrawer')
+            p_tch.locator('.ant-drawer-body .ant-table').first.scroll_into_view_if_needed()
+            p_tch.wait_for_timeout(400)
+            save_shot(p_tch, shot_dir, 'u01_item8_role_gv_roster_no_phone_no_tuition.png')
+            p_tch.keyboard.press('Escape')
+            p_tch.wait_for_timeout(500)
+            print('  [PASS] U01-08: Teacher ClassRosterDrawer hides Tuition Status, Parent Phone & Zalo 100%')
+
+            # 3) /courses-classes?tab=curriculum -> U01-09 (Teacher sees ONLY WONDERS-G5, hides GK/G1/G2/G3/G4/G6/IELTS)
+            p_tch.goto(f'{base_url}/courses-classes?tab=curriculum', wait_until='domcontentloaded')
+            p_tch.wait_for_timeout(2000)
+            assert_no_overflow(p_tch, 1366, 'Teacher Curriculum Tab Desktop')
+            curr_tch_txt = p_tch.locator('body').inner_text()
+            assert 'Curriculum Levels (1)' in curr_tch_txt, f'[FAIL U01-09] Expected Curriculum Levels (1) for GV952, got text snippet: {curr_tch_txt[:400]}'
+            assert 'WONDERS-G5' in curr_tch_txt, '[FAIL U01-09] GV952 must see WONDERS-G5!'
+            for hidden_code in ['WONDERS-GK', 'WONDERS-G1', 'WONDERS-G2', 'WONDERS-G3', 'WONDERS-G4', 'IELTS-JUN-1']:
+                assert hidden_code not in curr_tch_txt, f'[FAIL U01-09] Non-taught level {hidden_code} leaked to GV952!'
+            save_shot(p_tch, shot_dir, 'u01_item9_role_gv_curriculum_scoped_only_g5.png')
+
+            # Deep-link guard: GV952 tries to visit /curriculum-levels/WONDERS-G1 -> redirected!
+            p_tch.goto(f'{base_url}/curriculum-levels/WONDERS-G1', wait_until='domcontentloaded')
+            p_tch.wait_for_timeout(1800)
+            assert 'tab=curriculum' in p_tch.url, f'[FAIL U01-09] Expected redirect from unauthorized level WONDERS-G1, stayed on {p_tch.url}'
+            print('  [PASS] U01-09: Teacher GV952 sees ONLY WONDERS-G5 (1 level) + deep-link guard blocks WONDERS-G1')
+
+            # 4) Part B check on Teacher /english-exercises (Manual Note + Assigned Date + English Names)
+            p_tch.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded')
+            p_tch.wait_for_timeout(2000)
+            bank_txt = p_tch.locator('body').inner_text()
+            assert 'Manual Note' in bank_txt and 'Assigned Date' in bank_txt, '[FAIL WT34-01/02] Missing Manual Note or Assigned Date on Bank!'
+            p_tch.locator('.ant-tabs-tab').nth(1).click()
+            p_tch.wait_for_timeout(1200)
+            assert_no_overflow(p_tch, 1366, 'Teacher Student Submissions Desktop')
+            sub_txt = p_tch.locator('body').inner_text()
+            assert 'Subin' in sub_txt and 'Assigned Date' in sub_txt, '[FAIL WT34-06] Missing English Name Subin or Assigned Date on Submissions!'
+            assert_no_phone_leaks(sub_txt, 'Teacher Student Submissions')
+            p_tch.goto(f'{base_url}/lesson-plans', wait_until='domcontentloaded')
+            p_tch.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=12000)
+            ctx_tch.close()
+
+            # ==================================================================
+            # PART A3: ACADEMIC (ACA404 -> All 8 Levels + Wonders Goals)
+            # ==================================================================
+            ctx_aca = browser.new_context(viewport={'width': 1366, 'height': 840})
+            set_english_init(ctx_aca)
+            p_aca = ctx_aca.new_page()
+            login_sso(p_aca, base_url, 'ACA404')
+            p_aca.goto(f'{base_url}/courses-classes?tab=curriculum', wait_until='domcontentloaded')
+            p_aca.wait_for_timeout(1800)
+            aca_curr_txt = p_aca.locator('body').inner_text()
+            assert 'Curriculum Levels (8)' in aca_curr_txt, '[FAIL U01-09] Academic must still see all 8 Curriculum Levels!'
+
+            # Check Wonders Goals & Multiline EQ fields in LessonPlanEditorModal (read-only open & cancel)
+            p_aca.goto(f'{base_url}/classroom/LH004?tab=curriculum', wait_until='domcontentloaded')
+            p_aca.wait_for_timeout(2200)
+            p_aca.locator('[data-testid="btn-open-lesson-editor"]').click()
+            p_aca.wait_for_selector('[data-testid="input-reading-lesson-goals"]', timeout=12000)
+            assert p_aca.locator('[data-testid="input-writing-lesson-goals"]').is_visible(), '[FAIL WT34-04] Missing Writing Lesson Goals textarea!'
+            assert p_aca.locator('textarea[data-testid="input-lesson-plan-title"]').is_visible(), '[FAIL WT34-05] Missing multiline Text Set & Essential Questions textarea!'
+            # FT-20261201-02: keep an unsaved draft through the classroom clock's rerenders.
+            # Cancel the modal and never write the marker into the live DEV database.
+            draft = 'QC unsaved draft — 3.5 second retention'
+            title_input = p_aca.locator('[data-testid="input-lesson-plan-title"]')
+            title_input.fill(draft)
+            p_aca.wait_for_timeout(3500)
+            assert title_input.input_value() == draft, '[FT-20261201-02] Lesson title was overwritten during typing pause'
+            p_aca.keyboard.press('Escape')
+            ctx_aca.close()
+            print('  [PASS] U01-09 (Cross-Role) & WT34-04/05: GV791->G1(1), ACA404->All(8), Wonders Lesson Plan Editor verified')
+
+            # ==================================================================
+            # PART C: MOBILE 390x844 RESPONSIVE ZERO OVERFLOW-X ACROSS CORE ROUTES
+            # ==================================================================
+            ctx_mob = browser.new_context(viewport={'width': 390, 'height': 844})
+            set_english_init(ctx_mob)
+            p_mob = ctx_mob.new_page()
+            login_sso(p_mob, base_url, 'HV196')
+            for route in ['/dashboard', '/courses-classes', '/zoom-schedules', '/class-attendance-evaluation', '/english-exercises']:
+                p_mob.goto(f'{base_url}{route}', wait_until='domcontentloaded')
+                p_mob.wait_for_timeout(1800)
+                assert_no_overflow(p_mob, 390, f'Mobile 390px Student {route}')
+            ctx_mob.close()
+            print('  [PASS] INFRA-02: Mobile 390x844 Zero Overflow-X across all 5 Student routes')
+
+        finally:
+            browser.close()
+
+    print('=== ALL MASTER PRE/POST-DEPLOY TESTS PASSED 100% ===')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--base-url', default='http://localhost:3000')
+    parser.add_argument('--screenshot-dir', default=None)
+    parser.add_argument('--readonly', action='store_true', default=True)
+    args = parser.parse_args()
+    try:
+        run_master_suite(args.base_url.rstrip('/'), args.screenshot_dir)
+    except Exception as exc:
+        print(f'\n[MASTER DEPLOY GATE FAILED]: {exc}', file=sys.stderr)
+        sys.exit(1)

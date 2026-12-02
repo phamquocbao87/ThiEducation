@@ -370,6 +370,9 @@ export const UserRegistrationPage = () => {
         level: resolvedLevel,
         parentName: values.parentName || '',
         parentPhone: values.parentPhone || cleanPhone,
+        ixlUsername: values.ixlUsername ? String(values.ixlUsername).trim() : '',
+        ixlPassword: values.ixlPassword ? String(values.ixlPassword).trim() : '',
+        ixlSigninUrl: values.ixlSigninUrl ? String(values.ixlSigninUrl).trim() : '',
         tuitionStatus: targetRole === USER_ROLES.STUDENT ? 'Chờ đối soát' : (values.tuitionStatus || 'Đã đóng đủ'),
         academicNotes: '',
         nationality: values.nationality || (targetRole === USER_ROLES.TEACHER ? 'Philippines' : 'Việt Nam'),
@@ -1078,6 +1081,37 @@ export const UserRegistrationPage = () => {
                   <Input
                     prefix={<PhoneOutlined style={{ color: '#0284c7' }} />}
                     placeholder="0989 557 230"
+                    style={{ width: '100%', height: 40, borderRadius: 8 }}
+                  />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            {/* Thông tin Tài khoản IXL của Học viên */}
+            <Row gutter={[16, 12]}>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="ixlUsername"
+                  label={<Text strong>{isEnglish ? 'IXL Account Username (Optional)' : 'Tài Khoản Đăng Nhập IXL Của Bé (Tùy Chọn)'}</Text>}
+                  style={{ marginBottom: 14 }}
+                >
+                  <Input
+                    placeholder={isEnglish ? 'e.g. kenji@lakeducation' : 'VD: kenji@lakeducation'}
+                    data-testid="input-register-ixl-username"
+                    style={{ width: '100%', height: 40, borderRadius: 8 }}
+                  />
+                </Form.Item>
+              </Col>
+
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="ixlPassword"
+                  label={<Text strong>{isEnglish ? 'IXL Account Password (Optional)' : 'Mật Khẩu Tài Khoản IXL (Tùy Chọn)'}</Text>}
+                  style={{ marginBottom: 14 }}
+                >
+                  <Input.Password
+                    placeholder={isEnglish ? 'Enter student IXL password...' : 'Nhập mật khẩu IXL cấp cho bé...'}
+                    data-testid="input-register-ixl-password"
                     style={{ width: '100%', height: 40, borderRadius: 8 }}
                   />
                 </Form.Item>

@@ -76,6 +76,16 @@ export const CoursesPage = () => {
   const isStudentRole = currentUser?.role === 'student';
   const isTeacherRole = currentUser?.role === 'teacher';
 
+  // Lọc cấp độ giáo trình: Giáo viên chỉ thấy đúng các cấp độ mình đang dạy (user-01.pdf Role GV Mục 3)
+  const visibleCurriculumLevels = React.useMemo(
+    () =>
+      CurriculumLevelService.getLevelsForUser(currentUser, {
+        classes: allClasses,
+        courses: allCourses,
+      }),
+    [currentUser, allClasses, allCourses]
+  );
+
   const [searchParams] = useSearchParams();
 
   // Xử lý Deep-Linking từ Notifications hoặc URL trực tiếp
@@ -322,12 +332,15 @@ export const CoursesPage = () => {
                   {isMobile
                     ? (isEnglish ? 'Curriculum' : 'Cấp Độ')
                     : t('menus.curriculum')}{' '}
-                  ({CurriculumLevelService.getAllLevels().length})
+                  ({visibleCurriculumLevels.length})
                 </span>
               ),
               children: (
                 <div style={{ paddingTop: 12 }}>
-                  <CurriculumLevelsPage embedded={true} />
+                  <CurriculumLevelsPage
+                    embedded={true}
+                    scopedLevelsOverride={isTeacherRole ? visibleCurriculumLevels : null}
+                  />
                 </div>
               ),
             },

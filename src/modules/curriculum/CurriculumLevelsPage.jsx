@@ -19,7 +19,7 @@ import { CurriculumLevelDeleteModal } from './components/CurriculumLevelDeleteMo
 
 const { Title, Text } = Typography;
 
-export const CurriculumLevelsPage = ({ embedded = false }) => {
+export const CurriculumLevelsPage = ({ embedded = false, scopedLevelsOverride = null }) => {
   const navigate = useNavigate();
   const { currentUser } = useAuth();
   const { isEnglish, t } = useLanguage();
@@ -59,7 +59,7 @@ export const CurriculumLevelsPage = ({ embedded = false }) => {
     handleCloseDelete,
     handleConfirmDelete,
     handleResetDefaults,
-  } = useCurriculumLevelController();
+  } = useCurriculumLevelController({ scopedLevelsOverride });
 
   return (
     <div style={{ maxWidth: embedded ? '100%' : 1300, margin: '0 auto', padding: embedded ? '0' : '0 8px 32px' }}>

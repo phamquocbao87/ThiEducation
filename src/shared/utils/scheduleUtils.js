@@ -120,12 +120,106 @@ export const HOLIDAY_PRESETS = [
 ];
 
 export const normalizeTimeStr = (raw = '18:00') => {
-  const cleaned = String(raw).trim().replace(/h/gi, ':').replace(/::+/g, ':');
+  const rawStr = String(raw || '').trim();
+  const meridiemMatch = rawStr.match(/^(\d{1,2})[:h](\d{1,2})\s*(am|pm)$/i);
+  if (meridiemMatch) {
+    let h = parseInt(meridiemMatch[1], 10) || 0;
+    const m = Math.max(0, Math.min(59, parseInt(meridiemMatch[2], 10) || 0));
+    const mer = meridiemMatch[3].toLowerCase();
+    if (mer === 'pm' && h < 12) h += 12;
+    if (mer === 'am' && h === 12) h = 0;
+    h = Math.max(0, Math.min(23, h));
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+  const cleaned = rawStr.replace(/h/gi, ':').replace(/::+/g, ':');
   const match = cleaned.match(/^(\d{1,2}):(\d{1,2})$/);
   if (!match) return '18:00';
   const h = Math.max(0, Math.min(23, parseInt(match[1], 10) || 0));
   const m = Math.max(0, Math.min(59, parseInt(match[2], 10) || 0));
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+};
+
+/**
+ * Format single 24h time string (e.g. '19:10') into US 12-hour components
+ * -> { h12: 7, mm: '10', meridiem: 'pm', short: '7:10', full: '7:10pm' }
+ */
+export const formatTime12hParts = (timeStr = '18:00') => {
+  const norm = normalizeTimeStr(timeStr);
+  const [hStr, mStr] = norm.split(':');
+  const h24 = parseInt(hStr, 10) || 0;
+  const mm = String(parseInt(mStr, 10) || 0).padStart(2, '0');
+  const meridiem = h24 >= 12 ? 'pm' : 'am';
+  const h12 = h24 % 12 || 12;
+  const short = `${h12}:${mm}`;
+  return { h12, mm, meridiem, short, full: `${short}${meridiem}` };
+};
+
+/**
+ * Format 24h time range (e.g. '19:00', '21:10' or '19:00 - 21:10') into unified US 12h display:
+ * - Same meridiem: '7:00 - 9:10pm' (matches class naming convention across LAK Education)
+ * - Cross meridiem: '10:30am - 12:00pm'
+ */
+export const formatTimeRange12h = (startOrRange = '18:00', endTime = null) => {
+  let sRaw = startOrRange;
+  let eRaw = endTime;
+
+  if (!eRaw && typeof startOrRange === 'string') {
+    const m = startOrRange.match(
+      /(\d{1,2}[:h]\d{2}\s*(?:am|pm)?)\s*[-–~tođến]+\s*(\d{1,2}[:h]\d{2}\s*(?:am|pm)?)/i
+    );
+    if (m) {
+      let left = m[1].trim();
+      const right = m[2].trim();
+      const rightMer = right.match(/(am|pm)$/i);
+      if (rightMer && !/(am|pm)$/i.test(left)) {
+        left = `${left}${rightMer[1]}`;
+      }
+      sRaw = left;
+      eRaw = right;
+    }
+  }
+
+  const s = formatTime12hParts(sRaw || '18:00');
+  const e = formatTime12hParts(eRaw || '19:30');
+  if (s.meridiem === e.meridiem) {
+    return `${s.short} - ${e.short}${e.meridiem}`;
+  }
+  return `${s.full} - ${e.full}`;
+};
+
+/**
+ * Translate configured Vietnamese holiday labels into English when isEnglish === true
+ */
+export const translateHolidayLabel = (holidayStr = '', isEnglish = false) => {
+  const raw = String(holidayStr || '').trim();
+  if (!raw || !isEnglish) return raw;
+  const found = HOLIDAY_PRESETS.find(
+    (p) => p.labelVi.toLowerCase() === raw.toLowerCase() || p.key.toLowerCase() === raw.toLowerCase()
+  );
+  if (found) return found.labelEn;
+  if (/tết dương lịch/i.test(raw)) return "New Year's Day (Jan 1)";
+  if (/tết nguyên đán/i.test(raw)) return 'Lunar New Year Holiday (Tet)';
+  if (/hùng vương/i.test(raw)) return "Hung Kings' Commemoration";
+  if (/30\/0?4|01\/0?5|quốc tế lao động/i.test(raw)) return 'Reunification & Labor Day (Apr 30 - May 1)';
+  if (/quốc khánh/i.test(raw)) return 'National Day (Sep 2)';
+  if (/giáng sinh/i.test(raw)) return 'Christmas Break (Dec 24 - 25)';
+  return raw;
+};
+
+/**
+ * Translate auto-generated Vietnamese timetable history notes into English when isEnglish === true
+ */
+export const translateScheduleHistoryNote = (noteStr = '', isEnglish = false) => {
+  const raw = String(noteStr || '').trim();
+  if (!raw || !isEnglish) return raw;
+  if (/lịch học khởi tạo từ ngày khai giảng/i.test(raw)) {
+    return 'Initial timetable from class start date';
+  }
+  const updateMatch = raw.match(/điều chỉnh thời khóa biểu áp dụng từ ngày\s+(.+)$/i);
+  if (updateMatch) {
+    return `Timetable updated effective from ${updateMatch[1].trim()}`;
+  }
+  return raw;
 };
 
 export const timeToMinutes = (timeStr = '18:00') => {
@@ -209,7 +303,9 @@ export const parseScheduleToStructured = (input) => {
   const str = String(input);
   const days = [];
 
-  if (/thứ\s*2\s*[-–đến]+\s*thứ\s*6|t2\s*[-–đến]+\s*t6|mon\s*[-–to]+\s*fri/i.test(str)) {
+  if (/\bdaily\b|hàng\s*ngày|mỗi\s*ngày/i.test(str)) {
+    days.push(1, 2, 3, 4, 5, 6, 0);
+  } else if (/thứ\s*2\s*[-–đến]+\s*thứ\s*6|t2\s*[-–đến]+\s*t6|mon\s*[-–to]+\s*fri/i.test(str)) {
     days.push(1, 2, 3, 4, 5);
   } else {
     if (/thứ\s*2|\bt2\b|\bmon/i.test(str)) days.push(1);
@@ -222,10 +318,16 @@ export const parseScheduleToStructured = (input) => {
   }
 
   const timeMatch = str.match(
-    /(\d{1,2}[:h]\d{2})\s*[-–~tođến]+\s*(\d{1,2}[:h]\d{2})/i
+    /(\d{1,2}[:h]\d{2}\s*(?:am|pm)?)\s*[-–~tođến]+\s*(\d{1,2}[:h]\d{2}\s*(?:am|pm)?)/i
   );
-  const startTime = timeMatch ? normalizeTimeStr(timeMatch[1]) : '18:00';
-  const endTime = timeMatch ? normalizeTimeStr(timeMatch[2]) : '19:30';
+  let rawStart = timeMatch ? timeMatch[1].trim() : '18:00';
+  const rawEnd = timeMatch ? timeMatch[2].trim() : '19:30';
+  const endMeridiem = rawEnd.match(/(am|pm)$/i);
+  if (endMeridiem && !/(am|pm)$/i.test(rawStart)) {
+    rawStart = `${rawStart}${endMeridiem[1]}`;
+  }
+  const startTime = normalizeTimeStr(rawStart);
+  const endTime = normalizeTimeStr(rawEnd);
 
   return {
     days: days.length > 0 ? days : [1, 3],
@@ -238,6 +340,7 @@ export const parseScheduleToStructured = (input) => {
 
 /**
  * Format structured schedule object into human-readable string (in base GMT+7 or target timezone)
+ * Uses unified US 12h time format (e.g. "Mon, Wed, Fri (7:00 - 9:10pm)")
  */
 export const formatStructuredSchedule = (
   structured,
@@ -246,17 +349,21 @@ export const formatStructuredSchedule = (
 ) => {
   const parsed = parseScheduleToStructured(structured);
   const orderedDays = [1, 2, 3, 4, 5, 6, 0].filter((d) => parsed.days.includes(d));
+  const isDaily = orderedDays.length === 7;
   const dayNames = orderedDays.map((d) => {
     const found = DAY_OPTIONS.find((opt) => opt.value === d);
     return isEnglish ? found?.shortEn : found?.fullVi;
   });
 
-  const dayStr =
-    dayNames.length > 0
-      ? dayNames.join(', ')
-      : isEnglish
-      ? 'Mon, Wed'
-      : 'Thứ 2, Thứ 4';
+  const dayStr = isDaily
+    ? isEnglish
+      ? 'Daily'
+      : 'Hàng ngày'
+    : dayNames.length > 0
+    ? dayNames.join(', ')
+    : isEnglish
+    ? 'Mon, Wed'
+    : 'Thứ 2, Thứ 4';
 
   const baseOffset = parsed.baseTimezoneOffset ?? 7;
   if (targetTimezoneOffset !== null && targetTimezoneOffset !== baseOffset) {
@@ -266,10 +373,10 @@ export const formatStructuredSchedule = (
       targetTimezoneOffset,
       baseOffset
     );
-    return `${dayStr} (${converted.startTime} - ${converted.endTime})`;
+    return `${dayStr} (${formatTimeRange12h(converted.startTime, converted.endTime)})`;
   }
 
-  return `${dayStr} (${parsed.startTime} - ${parsed.endTime})`;
+  return `${dayStr} (${formatTimeRange12h(parsed.startTime, parsed.endTime)})`;
 };
 
 /**

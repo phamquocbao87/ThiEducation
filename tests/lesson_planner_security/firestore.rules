@@ -1,0 +1,23 @@
+rules_version = '2';
+// ISOLATED EMULATOR ONLY: a proposed boundary, not the application's production rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profile() { return get(/databases/$(database)/documents/security_profiles/$(request.auth.uid)).data; }
+    function active() { return signedIn() && profile().status == 'active'; }
+    function planner() { return active() && profile().role == 'lesson_planner'; }
+    function manager() { return active() && profile().role in ['admin', 'director', 'academic']; }
+    match /security_profiles/{uid} { allow get: if signedIn() && request.auth.uid == uid; }
+    match /lesson_plan_workspaces/{classId} {
+      allow read: if planner() || manager();
+      match /sessions/{sessionId} {
+        allow read: if planner() || manager();
+        allow create: if (planner() || manager()) && request.resource.data.keys().hasOnly(['content', 'version', 'updatedBy'])
+          && request.resource.data.updatedBy == request.auth.uid && request.resource.data.version == 1;
+        allow update: if (planner() || manager()) && request.resource.data.keys().hasOnly(['content', 'version', 'updatedBy'])
+          && request.resource.data.updatedBy == request.auth.uid && request.resource.data.version == resource.data.version + 1;
+      }
+    }
+    // No access to any collection not explicitly permitted above.
+  }
+}

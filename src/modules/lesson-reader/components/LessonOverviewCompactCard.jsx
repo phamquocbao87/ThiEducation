@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
+import { formatScheduleForViewer } from '../../../shared/utils/scheduleUtils';
 import { FormattedText } from '../../../shared/components/controls';
 import { MaterialPreviewModal } from '../../materials/components/MaterialPreviewModal';
 import {
@@ -117,7 +118,14 @@ export const LessonOverviewCompactCard = ({
         <div style={{ fontSize: 12, color: '#6b21a8', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span>👨‍🏫 {activePrepClass?.teacherName || 'Teacher Maj'}</span>
           <span>•</span>
-          <span>📅 {activePrepClass?.schedule || 'Lịch học'}</span>
+          <span>
+            📅{' '}
+            {activePrepClass?.scheduleData || activePrepClass?.schedule
+              ? formatScheduleForViewer(activePrepClass.scheduleData || activePrepClass.schedule, isEnglish, studentUser)
+              : isEnglish
+              ? 'Schedule'
+              : 'Lịch học'}
+          </span>
         </div>
       </div>
 
@@ -288,10 +296,78 @@ export const LessonOverviewCompactCard = ({
             </div>
           )}
 
-          {/* Tiêu đề bài học giáo viên đã soạn */}
+          {/* Tiêu đề bài học giáo viên đã soạn (Hỗ trợ xuống dòng Text Set & Essential Question) */}
           {lessonPrep.lessonTitle && (
-            <div style={{ fontSize: isMobile ? 14 : 15, fontWeight: 700, color: '#3b0764', marginBottom: 10, lineHeight: 1.4 }}>
+            <div
+              data-testid="overview-compact-lesson-title"
+              style={{
+                fontSize: isMobile ? 14 : 15,
+                fontWeight: 700,
+                color: '#3b0764',
+                marginBottom: 10,
+                lineHeight: 1.45,
+                whiteSpace: 'pre-line',
+              }}
+            >
               📖 {lessonPrep.lessonTitle}
+            </div>
+          )}
+
+          {/* Reading Lesson Goals & Writing Lesson Goals (Chuẩn Wonders) */}
+          {(lessonPrep.readingLessonGoals || lessonPrep.writingLessonGoals) && (
+            <div
+              data-testid="overview-compact-lesson-goals"
+              style={{
+                display: 'grid',
+                gridTemplateColumns:
+                  isMobile || !(lessonPrep.readingLessonGoals && lessonPrep.writingLessonGoals)
+                    ? '1fr'
+                    : '1fr 1fr',
+                gap: 8,
+                marginBottom: 10,
+              }}
+            >
+              {lessonPrep.readingLessonGoals && (
+                <div
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: 8,
+                    padding: '8px 10px',
+                  }}
+                >
+                  <Text strong style={{ fontSize: 11, color: '#1d4ed8', display: 'block', marginBottom: 2 }}>
+                    📖 {isEnglish ? 'Reading Lesson Goals:' : 'Mục Tiêu Đọc Hiểu:'}
+                  </Text>
+                  <Paragraph
+                    ellipsis={{ rows: 3 }}
+                    style={{ margin: 0, fontSize: 12, color: '#1e3a8a', lineHeight: 1.45, whiteSpace: 'pre-line' }}
+                  >
+                    {lessonPrep.readingLessonGoals}
+                  </Paragraph>
+                </div>
+              )}
+
+              {lessonPrep.writingLessonGoals && (
+                <div
+                  style={{
+                    backgroundColor: '#f0fdf4',
+                    border: '1px solid #bbf7d0',
+                    borderRadius: 8,
+                    padding: '8px 10px',
+                  }}
+                >
+                  <Text strong style={{ fontSize: 11, color: '#15803d', display: 'block', marginBottom: 2 }}>
+                    ✍️ {isEnglish ? 'Writing Lesson Goals:' : 'Mục Tiêu Kỹ Năng Viết:'}
+                  </Text>
+                  <Paragraph
+                    ellipsis={{ rows: 3 }}
+                    style={{ margin: 0, fontSize: 12, color: '#14532d', lineHeight: 1.45, whiteSpace: 'pre-line' }}
+                  >
+                    {lessonPrep.writingLessonGoals}
+                  </Paragraph>
+                </div>
+              )}
             </div>
           )}
 
@@ -424,8 +500,13 @@ export const LessonOverviewCompactCard = ({
             </div>
           )}
 
-          {/* 2.5. Dải tóm tắt tài liệu đính kèm buổi học (nếu GV đã chọn) */}
-          {Array.isArray(lessonPrep.attachedMaterials) && lessonPrep.attachedMaterials.length > 0 && (
+          {/* 2.5. Dải tóm tắt tài liệu đính kèm buổi học (ẩn tài liệu nội bộ PRIVATE_VAULT với Học viên) */}
+          {(() => {
+            const visibleMats = Array.isArray(lessonPrep.attachedMaterials)
+              ? lessonPrep.attachedMaterials.filter((m) => m && m.matchScope !== 'PRIVATE_VAULT')
+              : [];
+            if (visibleMats.length === 0) return null;
+            return (
             <div
               data-testid="lesson-overview-attached-materials"
               style={{
@@ -443,7 +524,7 @@ export const LessonOverviewCompactCard = ({
               <Text strong style={{ fontSize: 11, color: '#6b21a8' }}>
                 📎 {isEnglish ? 'Session Materials:' : 'Tài liệu buổi học:'}
               </Text>
-              {lessonPrep.attachedMaterials.slice(0, 3).map((mat, idx) => {
+              {visibleMats.slice(0, 3).map((mat, idx) => {
                 const matLog = readingLog?.materialLogs?.[String(mat.id)] || null;
                 const matSec = Number(matLog?.activeSeconds) || 0;
                 const matDone = Boolean(matLog?.completed);
@@ -468,13 +549,14 @@ export const LessonOverviewCompactCard = ({
                   </Tag>
                 );
               })}
-              {lessonPrep.attachedMaterials.length > 3 && (
+              {visibleMats.length > 3 && (
                 <Tag color="geekblue" style={{ margin: 0, fontSize: 11 }}>
-                  +{lessonPrep.attachedMaterials.length - 3}
+                  +{visibleMats.length - 3}
                 </Tag>
               )}
             </div>
-          )}
+            );
+          })()}
 
           {/* 3. Thanh Chân Trang CTA Mở Sách Đọc Full-Screen */}
           <div

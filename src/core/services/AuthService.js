@@ -1,6 +1,7 @@
 import {
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
@@ -15,15 +16,13 @@ import {
   where,
   getDocs,
 } from 'firebase/firestore';
-import { auth, db, IS_FIREBASE_ENABLED } from './firebase';
+import { auth, db, IS_FIREBASE_ENABLED, IS_DEVELOPMENT_FIREBASE, IS_LOCAL_EMULATOR } from './firebase';
 import { PasswordHashService } from './PasswordHashService';
 import { UserAuditService } from '../../modules/users/services/UserAuditService';
 import {
   USER_ROLES,
   USER_STATUS,
   AUDIT_ACTIONS,
-  ROLE_LABELS,
-  isGmailAddress,
   resolveAuthProvidersByEmail,
   normalizePhoneNumber,
   detectLoginIdentifierType,
@@ -44,45 +43,7 @@ export class AuthService {
     const cleanPhone = normalizePhoneNumber(rawInput);
     const idType = detectLoginIdentifierType(rawInput);
 
-    const isRootAdmin =
-      normalizedInput === 'phamquocbao87@gmail.com' ||
-      normalizedInput === 'vnthietbigarage@gmail.com' ||
-      normalizedInput === 'admin@lakeducation.com' ||
-      normalizedInput === 'admin' ||
-      cleanPhone === '0898794116';
-
-    // 1. Root IT Admin luôn hợp lệ và có toàn quyền quản trị cao nhất
-    if (isRootAdmin) {
-      let existingAdmin = null;
-      if (IS_FIREBASE_ENABLED && db) {
-        try {
-          const adminRef = doc(db, this.USERS_COLLECTION, 'ADM001');
-          const adminSnap = await getDoc(adminRef);
-          if (adminSnap.exists()) {
-            existingAdmin = adminSnap.data();
-          }
-        } catch (e) {
-          console.warn('[AuthService.findRegisteredUser] Lỗi đọc ADM001:', e.message);
-        }
-      }
-      return {
-        id: 'ADM001',
-        code: 'ADM001',
-        name: existingAdmin?.name || 'Phạm Quốc Bảo',
-        email: existingAdmin?.email || 'phamquocbao87@gmail.com',
-        role: USER_ROLES.ADMIN,
-        roleLabel: ROLE_LABELS.vi[USER_ROLES.ADMIN],
-        status: USER_STATUS.ACTIVE,
-        authProviders: ['google', 'password'],
-        password: existingAdmin?.password || 'LakEducation@2026',
-        avatar: existingAdmin?.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=BaoAdmin',
-        phoneNumber: existingAdmin?.phoneNumber || '0898794116',
-        isRootAdmin: true,
-        firestoreDocId: 'ADM001',
-      };
-    }
-
-    // 2. Tra cứu trong Cloud Firestore lakeducationdb
+    // 1. Tra cứu trong Cloud Firestore lakeducationdb (chỉ dùng fallback ADM001 khi chưa kết nối hoặc tìm không thấy ADM001 trên DB)
     if (IS_FIREBASE_ENABLED && db) {
       try {
         const colRef = collection(db, this.USERS_COLLECTION);
@@ -478,6 +439,122 @@ export class AuthService {
       throw new Error('Vui lòng nhập mật khẩu.');
     }
 
+    // 0. [SERVER-SIDE AUTH BRIDGE (DEV & PROD)]: Cho phép đăng nhập bằng cả Mã tài khoản (LP001), SĐT hoặc Email
+    //    kèm xác thực mật khẩu Bcrypt trên server và cấp Firebase Custom Token + security_profiles tự động!
+    if (IS_FIREBASE_ENABLED && auth && !IS_LOCAL_EMULATOR) {
+      try {
+        const apiBase =
+          (typeof window !== 'undefined' && window.__LAK_PRIVATE_STORAGE_API_BASE__) ||
+          import.meta?.env?.VITE_PRIVATE_STORAGE_API_BASE ||
+          'https://hosting-store-api.phuchungvang.com/api/private-storage';
+        const bridgeRes = await fetch(`${String(apiBase).replace(/\/$/, '')}/auth/login`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-lak-env': IS_DEVELOPMENT_FIREBASE ? 'dev' : 'prod',
+          },
+          body: JSON.stringify({
+            identifier: rawInput,
+            password: cleanPassword,
+            targetUserId: targetUserId || undefined,
+            env: IS_DEVELOPMENT_FIREBASE ? 'dev' : 'prod',
+          }),
+        });
+        const bridgeJson = await bridgeRes.json().catch(() => null);
+        if (bridgeJson) {
+          if (!bridgeRes.ok && bridgeRes.status >= 400 && bridgeRes.status < 500) {
+            throw new Error(bridgeJson.error || 'Tài khoản hoặc mật khẩu không đúng.');
+          }
+          if (bridgeRes.ok && bridgeJson.data?.requireProfileSelection) {
+            return {
+              requireProfileSelection: true,
+              matchedProfiles: bridgeJson.data.matchedProfiles || [],
+              identifier: rawInput,
+              password: cleanPassword,
+            };
+          }
+          if (bridgeRes.ok && bridgeJson.data?.customToken && bridgeJson.data?.user) {
+            const cred = await signInWithCustomToken(auth, bridgeJson.data.customToken);
+            const resolvedUser = {
+              ...bridgeJson.data.user,
+              uid: cred.user.uid,
+            };
+            await UserAuditService.logAction({
+              actor: resolvedUser,
+              action: AUDIT_ACTIONS.LOGIN_SUCCESS,
+              target: resolvedUser,
+              description: `${resolvedUser.name} (${resolvedUser.code || resolvedUser.id}) đã đăng nhập thành công qua DEV Auth Bridge`,
+            }).catch(() => {});
+            return resolvedUser;
+          }
+        }
+      } catch (bridgeErr) {
+        if (
+          bridgeErr?.message &&
+          (bridgeErr.message.includes('không đúng') ||
+            bridgeErr.message.includes('vô hiệu hóa') ||
+            bridgeErr.message.includes('bị xóa') ||
+            bridgeErr.message.includes('chưa được đăng ký'))
+        ) {
+          throw bridgeErr;
+        }
+      }
+    }
+
+    // 0.1. [DIRECT FIREBASE AUTH FAST-PATH]: Nếu đăng nhập bằng Email và hệ thống dùng Firebase Auth + Firestore Rules chặt,
+    //    đăng nhập Firebase Auth trước để có `request.auth`, sau đó đọc đúng hồ sơ cá nhân `security_profiles/{uid}` -> `users/{userId}`
+    //    (giúp Student / Lesson Planner đăng nhập hợp lệ mà không cần quyền list toàn bộ collection `users`).
+    const isDirectEmail = rawInput.includes('@');
+    if (isDirectEmail && IS_FIREBASE_ENABLED && auth && db) {
+      try {
+        const directEmail = rawInput.toLowerCase();
+        const directCred = await signInWithEmailAndPassword(auth, directEmail, cleanPassword);
+        const fbUser = directCred.user;
+        if (fbUser?.uid) {
+          const secSnap = await getDoc(doc(db, 'security_profiles', fbUser.uid)).catch(() => null);
+          const secData = secSnap?.exists() ? secSnap.data() : null;
+          if (secData?.userId) {
+            if (String(secData.status || '').toLowerCase() === 'deleted' || String(secData.status || '').toLowerCase() === 'disabled' || String(secData.status || '').toLowerCase() === 'locked') {
+              await signOut(auth).catch(() => {});
+              throw new Error('Tài khoản của bạn đã bị vô hiệu hóa hoặc xóa. Vui lòng liên hệ IT Admin.');
+            }
+            const selfUserSnap = await getDoc(doc(db, this.USERS_COLLECTION, String(secData.userId))).catch(() => null);
+            const baseProfile = selfUserSnap?.exists()
+              ? { ...selfUserSnap.data(), firestoreDocId: selfUserSnap.id }
+              : {
+                  id: secData.userId,
+                  code: secData.code || secData.userId,
+                  name: secData.name || secData.userId,
+                  email: secData.email || directEmail,
+                  role: secData.role || 'student',
+                  status: secData.status || 'active',
+                  uid: fbUser.uid,
+                };
+            if (baseProfile.isDeleted || baseProfile.status === USER_STATUS.DELETED || baseProfile.status === USER_STATUS.DISABLED) {
+              await signOut(auth).catch(() => {});
+              throw new Error('Tài khoản của bạn đã bị vô hiệu hóa hoặc xóa. Vui lòng liên hệ IT Admin.');
+            }
+            const nowIso = new Date().toISOString();
+            const docId = baseProfile.firestoreDocId || baseProfile.id || baseProfile.code;
+            setDoc(doc(db, this.USERS_COLLECTION, docId), { lastLoginAt: nowIso, uid: fbUser.uid }, { merge: true }).catch(() => {});
+            const updatedDirect = { ...baseProfile, uid: fbUser.uid, lastLoginAt: nowIso, updatedAt: nowIso };
+            await UserAuditService.logAction({
+              actor: updatedDirect,
+              action: AUDIT_ACTIONS.LOGIN_SUCCESS,
+              target: updatedDirect,
+              description: `${updatedDirect.name} (${updatedDirect.code || updatedDirect.id}) đã đăng nhập thành công bằng Email/Mật khẩu`,
+            });
+            return updatedDirect;
+          }
+        }
+      } catch (directErr) {
+        if (directErr?.message?.includes('vô hiệu hóa') || directErr?.message?.includes('đã bị xóa')) {
+          throw directErr;
+        }
+        // Fallback sang tra cứu Firestore cho các tài khoản cũ chưa provision Auth (Production legacy)
+      }
+    }
+
     // 1. TRA CỨU TẤT CẢ TÀI KHOẢN KHỚP VỚI ĐỊNH DANH (SĐT 1, SĐT 2, Email, Mã ID)
     const matchedProfiles = await this.findRegisteredUsers(rawInput);
 
@@ -513,7 +590,6 @@ export class AuthService {
     // 2.1. NẾU CÓ NHIỀU HỒ SƠ CÙNG MẬT KHẨU HỢP LỆ (ví dụ anh em ruột được phụ huynh cấp chung mật khẩu)
     // Và người dùng chưa bấm chọn 1 hồ sơ cụ thể
     // Lưu ý: Nếu định danh là Email công vụ/cá nhân trực tiếp, ưu tiên đăng nhập thẳng vào tài khoản đó!
-    const isDirectEmail = rawInput.includes('@');
     const exactEmailAccount = isDirectEmail
       ? verifiedProfiles.find((p) => p.email && p.email.trim().toLowerCase() === rawInput.toLowerCase())
       : null;
@@ -600,35 +676,33 @@ export class AuthService {
           try {
             const newCred = await createUserWithEmailAndPassword(auth, userEmail, cleanPassword);
             firebaseUser = newCred.user;
-          } catch (createErr) {
-            firebaseUser = {
-              uid: registeredUser.uid || registeredUser.id || registeredUser.code,
-              email: userEmail,
-              displayName: registeredUser.name,
-            };
+          } catch {
+            if (authError.code !== 'auth/user-not-found') {
+              throw new Error('Không thể xác thực phiên Firebase Auth cho tài khoản này.');
+            }
           }
         } else {
-          firebaseUser = {
-            uid: registeredUser.uid || registeredUser.id || registeredUser.code,
-            email: userEmail,
-            displayName: registeredUser.name,
-          };
+          throw new Error(this.mapAuthErrorMessage(authError.code) || 'Lỗi xác thực Firebase Auth.');
         }
       }
     }
 
-    // 5. CẬP NHẬT THÔNG TIN PHIÊN ĐĂNG NHẬP
+    // 5. CẬP NHẬT THÔNG TIN PHIÊN ĐĂNG NHẬP & ĐỒNG BỘ UID THỰC
     const docId = registeredUser.firestoreDocId || registeredUser.id || registeredUser.code;
     const updatedProfile = {
       ...registeredUser,
-      uid: firebaseUser?.uid || registeredUser.uid || docId,
+      uid: firebaseUser?.uid || registeredUser.uid || '',
       lastLoginAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
-        await setDoc(doc(db, this.USERS_COLLECTION, docId), { lastLoginAt: updatedProfile.lastLoginAt }, { merge: true });
+        const patchData = { lastLoginAt: updatedProfile.lastLoginAt };
+        if (firebaseUser?.uid && firebaseUser.uid !== registeredUser.uid) {
+          patchData.uid = firebaseUser.uid;
+        }
+        await setDoc(doc(db, this.USERS_COLLECTION, docId), patchData, { merge: true });
       } catch (err) {
         console.warn('[AuthService.signInWithEmail] Lỗi cập nhật lastLoginAt:', err.message);
       }

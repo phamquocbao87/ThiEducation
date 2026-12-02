@@ -1,0 +1,288 @@
+{
+  "schemaVersion": "1.0.0",
+  "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
+  "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
+  "updatedAt": "2026-12-02T02:28:57.467Z",
+  "testCases": [
+    {
+      "id": "U01-01",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 1 - Item 1)",
+      "role": "student",
+      "route": "/courses-classes -> ClassRosterDrawer",
+      "title": "Ẩn cột Tuition Status và Parent Contact đối với Học sinh",
+      "assertionSummary": "0 cột Tuition Status / Parent Contact, 0 SĐT phụ huynh lộ trên DOM",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "U01-02",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 1-2 - Item 2)",
+      "role": "student",
+      "route": "/courses-classes",
+      "title": "Ẩn nút Student Management (tránh lỗi 403), ẩn KPI toàn trường & tab Curriculum",
+      "assertionSummary": "Nút Student Management, KPI toàn trường và tab Curriculum Levels bị ẩn 100%",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "U01-03",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 2 - Item 3)",
+      "role": "student",
+      "route": "/courses-classes & ClassRosterDrawer (EN)",
+      "title": "Dịch 100% nhãn lịch sử TKB, ngày lễ và trạng thái lớp sang Tiếng Anh khi bật EN",
+      "assertionSummary": "0 chuỗi tiếng Việt còn sót khi chọn EN; hiện Initial timetable from class start date",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "U01-04",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 2 - Item 4)",
+      "role": "student",
+      "route": "/zoom-schedules",
+      "title": "Hiển thị giờ chuẩn Mỹ 12h (7:20 - 9:20pm) trên lịch tuần Live Class Schedules",
+      "assertionSummary": "Hiển thị 7:20 - 9:20pm đồng nhất với tên lớp, 0 chuỗi giờ hệ 24h (19:20)",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "U01-05",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 2-3 - Item 5)",
+      "role": "student & teacher",
+      "route": "/class-attendance-evaluation",
+      "title": "Chống rớt lẻ chữ 'pm' trên thẻ lớp Attendance & lọc sạch thẻ <p> trong trích dẫn nhận xét",
+      "assertionSummary": "Span nowrap giữ cụm giờ + pm trên 1 dòng (height <= 28px), không lộ thẻ <p>",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "U01-06",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 3 - Item 6)",
+      "role": "teacher",
+      "route": "/class-attendance-evaluation",
+      "title": "Hiển thị giờ chuẩn Mỹ (7:20 - 9:20pm) và trạng thái Tiếng Anh trên ActiveClassCards",
+      "assertionSummary": "Dòng Schedule hiển thị (7:20 - 9:20pm), Operating Status hiển thị Tiếng Anh",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "U01-07",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 3 - Item 7)",
+      "role": "student",
+      "route": "/dashboard",
+      "title": "Hiển thị giờ chuẩn Mỹ ở cả 2 khung Upcoming Session & Enrolled Classes trên Dashboard",
+      "assertionSummary": ">= 2 vị trí hiển thị (7:20 - 9:20pm), 0 chuỗi 24h trên Dashboard Học sinh",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "U01-08",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 4 - Role GV Item 2)",
+      "role": "teacher",
+      "route": "/courses-classes -> ClassRosterDrawer",
+      "title": "Ẩn SĐT phụ huynh, trạng thái học phí và link Zalo đối với Giáo viên bản xứ",
+      "assertionSummary": "0 cột Tuition Status / Parent Contact, 0 SĐT phụ huynh, 0 nhãn Zalo",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "U01-09",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/user-feedback/user-01.pdf (Page 4 - Role GV Item 3)",
+      "role": "teacher vs academic",
+      "route": "/courses-classes?tab=curriculum",
+      "title": "Cô lập Tab Curriculum Levels chỉ hiện đúng các level Giáo viên đang dạy",
+      "assertionSummary": "GV952 chỉ thấy WONDERS-G5 (1), chặn deep-link WONDERS-G1; ACA404 thấy đủ 8 levels",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "WT34-01",
+      "category": "NEW_FEATURE",
+      "sourceRef": "Google Docs Gợi ý điều chỉnh website - Tab 3 Item 13",
+      "role": "teacher & student",
+      "route": "/english-exercises",
+      "title": "Chế độ bài tập ghi chú nhập tay (Manual Homework Note) & tương thích bài 0 items",
+      "assertionSummary": "Hiển thị nhãn Manual Note trên 1 dòng và mở làm bài ghi chú mượt mà",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "WT34-02",
+      "category": "NEW_FEATURE",
+      "sourceRef": "Google Docs Gợi ý điều chỉnh website - Tab 4 Item 1",
+      "role": "student & teacher",
+      "route": "/english-exercises",
+      "title": "Bổ sung cột Ngày Giao Bài (Assigned Date) & sắp xếp bài mới nhất lên đầu Trang 1",
+      "assertionSummary": "Cột Assigned Date hiển thị đầy đủ trên Exercise Bank, Submissions & Student Exercises",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "WT34-03",
+      "category": "NEW_FEATURE",
+      "sourceRef": "Google Docs Gợi ý điều chỉnh website - Tab 4 Item 2",
+      "role": "academic & student",
+      "route": "/english-exercises, /dashboard, /my-profile/edit",
+      "title": "Quản lý & hiển thị thông tin tài khoản IXL của bé (khóa RBAC không cho HV tự sửa)",
+      "assertionSummary": "Input IXL trên /my-profile/edit bị khóa disabled đối với Học sinh",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "WT34-04",
+      "category": "NEW_FEATURE",
+      "sourceRef": "Google Docs Gợi ý điều chỉnh website - Tab 4 Item 3",
+      "role": "academic & student",
+      "route": "/classroom/:id?tab=curriculum",
+      "title": "Tách 2 khối đa dòng Reading Lesson Goals & Writing Lesson Goals chuẩn sách Wonders",
+      "assertionSummary": "Có đủ 2 ô input-reading-lesson-goals & input-writing-lesson-goals trong trình soạn giáo án",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "WT34-05",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "Google Docs Gợi ý điều chỉnh website - Tab 4 Item 4",
+      "role": "academic & student",
+      "route": "/classroom/:id?tab=curriculum",
+      "title": "Hỗ trợ Enter đa dòng cho Text Set & Essential Questions (lessonTitle)",
+      "assertionSummary": "Ô input-lesson-plan-title là textarea đa dòng, giải mã sạch ký tự &",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "WT34-06",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "Bảng Giao Việc & Theo Dõi Tiến Độ Nhân Sự LAK.xlsx (R9 Quốc IT)",
+      "role": "teacher",
+      "route": "/english-exercises (Student Submissions)",
+      "title": "Hiển thị nổi bật Tên Tiếng Anh (englishName) của học sinh trong Student Submissions",
+      "assertionSummary": "Hiển thị Subin, Hannah, Sam nổi bật, đủ 7 cột không tràn ngang trên Desktop 1366px",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "INFRA-01",
+      "category": "INFRA_SECURITY",
+      "sourceRef": ".agents/rules/07_qc_and_it_audit_protocol.md",
+      "role": "system",
+      "route": "verify_deployment_safety.mjs & classroom.model",
+      "title": "Kiểm toán an toàn cách ly Multi-Hosting (Dev vs Backup vs Prod) & Unit Model",
+      "assertionSummary": "10/10 domain mapping PASS, classroom model unit tests PASS",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "INFRA-02",
+      "category": "INFRA_SECURITY",
+      "sourceRef": ".agents/rules/07_qc_and_it_audit_protocol.md",
+      "role": "student & teacher",
+      "route": "5 core routes (Desktop 1366px & Mobile 390px)",
+      "title": "Kiểm toán Responsive Kép Zero Horizontal Overflow (scrollWidth <= innerWidth)",
+      "assertionSummary": "Không tràn ngang dù 1px trên cả 1366x840 và 390x844",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "INFRA-03",
+      "category": "INFRA_SECURITY",
+      "sourceRef": "AGENTS.md (Native Teacher Zalo & Fee Privacy Guard)",
+      "role": "teacher",
+      "route": "/courses-classes, /class-attendance-evaluation, /english-exercises",
+      "title": "Cách ly 100% Zalo, Học phí và SĐT phụ huynh khỏi Giáo viên bản xứ",
+      "assertionSummary": "0 chuỗi Zalo, 0 SĐT phụ huynh, 0 cột học phí trên mọi màn hình của GV952",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "INFRA-04",
+      "category": "INFRA_SECURITY",
+      "sourceRef": "GEMINI.md (Zero Test-Data Residue)",
+      "role": "system",
+      "route": "Firestore DB",
+      "title": "Bảo toàn dữ liệu sạch 100% (Read-only gate / Zero Test-Data Residue)",
+      "assertionSummary": "0 bản ghi rác phát sinh sau khi chạy cổng kiểm thử tổng hợp",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "BG-20261201-01",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/session_evaluation_jsx_recovery.spec.md",
+      "role": "teacher",
+      "route": "/class-attendance-evaluation",
+      "title": "Khôi phục bảng điểm danh buổi học",
+      "assertionSummary": "Mỗi dòng hiển thị một nhãn có mặt và vắng, tối đa một nhãn chưa điểm danh, không lồng thẻ",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "FT-20261201-02",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/lesson_planner_role.spec.md",
+      "role": "academic",
+      "route": "/classroom/LH004",
+      "title": "Bảo toàn bản nháp giáo án khi dừng gõ",
+      "assertionSummary": "Nội dung tiêu đề chưa lưu vẫn nguyên vẹn sau 3,5 giây và hủy không ghi dữ liệu",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "FT-20261201-03",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/lesson_planner_role.spec.md",
+      "role": "admin,academic,lesson_planner",
+      "route": "/user-management/new, /lesson-plans, /contracts-payroll",
+      "title": "Vai trò chuyên viên và truy cập giao diện giáo án",
+      "assertionSummary": "Admin và giáo vụ chọn được role, chuyên viên mở được giáo án và bị chặn giao diện lương",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "BG-20261201-02",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/lesson_planner_role.spec.md",
+      "role": "teacher,lesson_planner",
+      "route": "/lesson-plans, /lesson-qa",
+      "title": "Thông báo định tuyến và cache strict an toàn",
+      "assertionSummary": "Thông báo strict ghi thành công có targetKeys đúng và cache; lỗi ghi bị báo lỗi và không cập nhật cache",
+      "addedAt": "2026-12-01"
+    },
+    {
+      "id": "FT-20261202-01",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/lesson_planner_role.spec.md",
+      "role": "lesson_planner,teacher,student",
+      "route": "/lesson-plans?tab=materials",
+      "title": "Kho tài liệu tham khảo riêng tư (Private Drive Server Auth & Range 206)",
+      "assertionSummary": "Tab Kho Tài Liệu Riêng Tư hiển thị nhãn bảo mật Private, không lộ link công khai anyone, chặn học viên/kế toán truy cập",
+      "addedAt": "2026-12-02"
+    },
+    {
+      "id": "INFRA-20261202-02",
+      "category": "INFRA_SECURITY",
+      "sourceRef": "docs/specs/lesson_planner_dev_security_design.md",
+      "role": "system",
+      "route": "firestore.rules",
+      "title": "Kiểm toán Ma Trận Firestore Rules 7 Vai Trò & Transaction Cạnh Tranh",
+      "assertionSummary": "test_full_firestore_rules.py & test_transaction.mjs PASS 100% trên Emulator",
+      "addedAt": "2026-12-02"
+    },
+    {
+      "id": "FT-20261202-02",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/lesson_planner_role.spec.md",
+      "role": "lesson_planner,academic,director",
+      "route": "/lesson-plans, /lesson-qa",
+      "title": "Bộ lọc giáo án 5 tiêu chí, giờ Mỹ 12h & nhắc tự động trước 24h",
+      "assertionSummary": "Bộ lọc lớp/buổi/ngày/trạng thái hoạt động chuẩn, giờ học chuẩn Mỹ 12h (pm), nhắc 24h idempotent chỉ gửi active LP & Giáo vụ (không spam Giám đốc)",
+      "addedAt": "2026-12-02"
+    },
+    {
+      "id": "INFRA-05",
+      "category": "INFRA_SECURITY",
+      "sourceRef": "docs/specs/lesson_planner_dev_security_design.md",
+      "role": "admin,director,academic,teacher,lesson_planner,accountant,student",
+      "route": "Firestore Rules & 7-Role Impact",
+      "title": "Bảo mật Firestore 7 Roles, tách Lương/PII (staff_directory) & Chống hồi quy",
+      "assertionSummary": "Lesson Planner bị chặn 403 trên payrolls/contracts/tuitions/users khác; đủ 7 Roles hoạt động 0 lỗi Overflow-X trên Desktop 1366px & Mobile 390px",
+      "addedAt": "2026-12-02"
+    },
+    {
+      "id": "BG-20261202-01",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/BUG_20261202_tiptap_eval_session_switch.spec.md",
+      "role": "admin,director,academic,teacher",
+      "route": "/classroom/LH002?tab=evaluation",
+      "title": "TipTap v3 bảo toàn nhận xét & trạng thái Online khi chuyển nhiều buổi đánh giá liên tiếp",
+      "assertionSummary": "Đổi liên tiếp các buổi trong Chọn Buổi Học Cần Đánh Giá giữ nguyên 100% số lượng và nội dung nhận xét, hợp nhất Online từ scheduleHistory, 0 cảnh báo duplicate Underline",
+      "addedAt": "2026-12-02"
+    }
+  ]
+}

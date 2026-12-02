@@ -62,7 +62,7 @@ export const LessonQaPage = () => {
   const userRole = String(currentUser?.role || '').toLowerCase();
   const studentId = String(currentUser?.id || currentUser?.code || '');
   const isStudent = userRole === 'student';
-  const canAnswer = ['teacher', 'academic', 'admin'].includes(userRole);
+  const canAnswer = ['teacher', 'academic', 'director', 'admin', 'lesson_planner'].includes(userRole);
   const canRemindTeacher = ['academic', 'director', 'admin'].includes(userRole);
   const canFilterTeacher = ['academic', 'director', 'admin'].includes(userRole);
 

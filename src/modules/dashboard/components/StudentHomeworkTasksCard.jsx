@@ -248,14 +248,22 @@ export const StudentHomeworkTasksCard = ({ homeworks = [], onHomeworkSubmitted }
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: 4,
+                            flexWrap: 'wrap',
+                            gap: 10,
                             fontSize: 12,
                             color: hw.isExercise ? '#7c3aed' : '#ea580c',
                             fontWeight: 600,
                           }}
                         >
-                          <ClockCircleOutlined />
-                          <span>{isEnglish ? (hw.dueDateEn || hw.dueDate) : hw.dueDate}</span>
+                          {(hw.assignedDate || hw.assignedDateEn) && (
+                            <span style={{ color: '#475569', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                              📅 {isEnglish ? `Assigned: ${hw.assignedDateEn || hw.assignedDate}` : `Ngày giao: ${hw.assignedDate}`}
+                            </span>
+                          )}
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                            <ClockCircleOutlined />
+                            <span>{isEnglish ? `Due: ${hw.dueDateEn || hw.dueDate}` : `Hạn nộp: ${hw.dueDate}`}</span>
+                          </span>
                         </div>
                       </div>
                     ))

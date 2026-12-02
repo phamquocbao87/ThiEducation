@@ -46,3 +46,21 @@ export const CLASS_STATUS_COLORS = {
   'Chuẩn bị khai giảng': 'cyan',
 };
 
+export const CLASS_STATUS_EN_LABELS = {
+  'Đang học ổn định': 'Active & Ongoing',
+  'Chuẩn bị khai giảng': 'Upcoming Start',
+  'Cần trợ giảng hỗ trợ': 'TA Support Needed',
+  'Tuần ôn tập & Thi thử': 'Review & Mock Exam Week',
+  'Tạm ngưng': 'Paused',
+  'Tạm dừng': 'Paused',
+  'Đã kết thúc': 'Completed',
+};
+
+export const translateClassOperationStatus = (status = '', isEnglish = false) => {
+  const raw = String(status || '').trim();
+  if (!raw) return isEnglish ? 'Active & Ongoing' : 'Đang học ổn định';
+  if (!isEnglish) return raw;
+  return CLASS_STATUS_EN_LABELS[raw] || raw;
+};
+
+

@@ -205,7 +205,9 @@ export function evaluateMaterialCompletion({
  * Tổng hợp tiến độ xem toàn bộ tài liệu đính kèm của 1 buổi học
  */
 export function summarizeMaterialsProgress(attachedMaterials = [], materialLogs = {}) {
-  const list = Array.isArray(attachedMaterials) ? attachedMaterials.filter((m) => m && m.id) : [];
+  const list = Array.isArray(attachedMaterials)
+    ? attachedMaterials.filter((m) => m && m.id && m.matchScope !== 'PRIVATE_VAULT')
+    : [];
   const logsObj = materialLogs && typeof materialLogs === 'object' ? materialLogs : {};
 
   let materialActiveSeconds = 0;

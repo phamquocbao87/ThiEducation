@@ -33,6 +33,7 @@ import { useNotifications } from '../hooks/useNotifications';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { NOTIFICATION_TYPES } from '../services/NotificationService';
+import { PermissionService } from '../services/PermissionService';
 
 const { Text, Paragraph } = Typography;
 
@@ -113,6 +114,18 @@ export const NotificationBellPopover = ({ isMobile = false }) => {
     setOpen(false);
 
     if (item.actionUrl) {
+      try {
+        const parsed = new URL(item.actionUrl, window.location.origin);
+        const check = PermissionService.canAccessRoutePath(
+          currentUser?.role,
+          parsed.pathname,
+          parsed.search
+        );
+        if (!check.allowed) {
+          navigate('/dashboard');
+          return;
+        }
+      } catch (_) {}
       navigate(item.actionUrl);
     }
   };

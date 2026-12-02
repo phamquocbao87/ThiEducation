@@ -33,5 +33,9 @@ test-results
 playwright-report
 data/production_snapshot
 docs/user-feedback
+docs/quality/.deploy_gate_stamp.json
+*service-account*.json
+
+
 
 

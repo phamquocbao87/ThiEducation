@@ -21,6 +21,7 @@ export const MODULE_SLUGS = {
   materials: 'learning-materials',
   exercises: 'english-exercises',
   lessonQa: 'lesson-qa',
+  lessonPlans: 'lesson-plans',
   preClassPrep: 'pre-class-prep',
   curriculum: 'curriculum-levels',
   schedules: 'zoom-schedules',

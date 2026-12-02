@@ -16,6 +16,7 @@ import StudentsModule from './modules/students';
 import MaterialsModule from './modules/materials';
 import ExercisesModule from './modules/exercises';
 import LessonQaModule from './modules/lesson-qa';
+import LessonPlansModule from './modules/lesson-plans';
 import PreClassPrepModule from './modules/pre-class-prep';
 import CurriculumModule from './modules/curriculum';
 import ContractsModule from './modules/contracts';
@@ -104,6 +105,7 @@ function AppRoutes() {
             path={`/${MODULE_SLUGS.lessonQa}`}
             element={<ProtectedRoute moduleKey="lessonQa"><LessonQaModule /></ProtectedRoute>}
           />
+          <Route path={`/${MODULE_SLUGS.lessonPlans}`} element={<ProtectedRoute moduleKey="lessonPlans"><LessonPlansModule /></ProtectedRoute>} />
           <Route
             path={`/${MODULE_SLUGS.preClassPrep}`}
             element={<ProtectedRoute moduleKey="preClassPrep"><PreClassPrepModule /></ProtectedRoute>}

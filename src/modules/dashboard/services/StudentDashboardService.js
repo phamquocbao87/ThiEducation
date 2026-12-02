@@ -112,10 +112,14 @@ export class StudentDashboardService extends BaseModuleService {
       objectives: rawObjectives,
       studentPrep: realPlan.studentPrep || '',
       homework: realPlan.homework || '',
+      readingLessonGoals: realPlan.readingLessonGoals || '',
+      writingLessonGoals: realPlan.writingLessonGoals || '',
       readingDailyTime: realPlan.readingDailyTime || '60+ mins',
       writingDailyTime: realPlan.writingDailyTime || '30+ mins',
       slideLink: realPlan.slideLink || '',
-      attachedMaterials: Array.isArray(realPlan.attachedMaterials) ? realPlan.attachedMaterials : [],
+      attachedMaterials: Array.isArray(realPlan.attachedMaterials)
+        ? realPlan.attachedMaterials.filter((m) => m && m.matchScope !== 'PRIVATE_VAULT')
+        : [],
       updatedAt: realPlan.updatedAt || '',
     };
   }
@@ -126,7 +130,12 @@ export class StudentDashboardService extends BaseModuleService {
   static getReadyLessonPlans(classItem) {
     const plans = classItem?.lessonPlans || {};
     return Object.values(plans)
-      .filter((p) => p && p.status !== 'DRAFT' && (p.lessonTitle || p.unitWeek || p.studentPrep || p.objectives))
+      .filter(
+        (p) =>
+          p &&
+          p.status !== 'DRAFT' &&
+          (p.lessonTitle || p.unitWeek || p.studentPrep || p.objectives || p.readingLessonGoals || p.writingLessonGoals)
+      )
       .sort((a, b) => (Number(a.sessionIndex) || 0) - (Number(b.sessionIndex) || 0))
       .map((p) => this._formatReadyPlan(p, classItem));
   }
@@ -257,8 +266,10 @@ export class StudentDashboardService extends BaseModuleService {
           classId: a.classId || '',
           skill: 'Online ELA Challenge',
           priority: 'normal',
-          dueDate: a.dueAt ? new Date(a.dueAt).toLocaleDateString('vi-VN') : 'Không giới hạn',
-          dueDateEn: a.dueAt ? new Date(a.dueAt).toLocaleDateString('en-US') : 'No deadline',
+          assignedDate: a.createdAt ? new Date(a.createdAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '',
+          assignedDateEn: a.createdAt ? new Date(a.createdAt).toLocaleDateString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }) : '',
+          dueDate: a.dueAt ? new Date(a.dueAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Không giới hạn',
+          dueDateEn: a.dueAt ? new Date(a.dueAt).toLocaleDateString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'No deadline',
           instructions: a.notes || 'Bài tập tương tác ELA trực tuyến. Làm và nộp trực tiếp trên hệ thống.',
           isExercise: true,
           attemptsAllowed: a.attemptsAllowed || 1,

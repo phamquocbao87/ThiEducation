@@ -1,0 +1,93 @@
+---
+name: lak-dev-lifecycle
+description: Quy trình chuẩn 7 cổng (BA Spec -> Clean 5-Layer Architecture -> 7-Role RBAC & Firestore Rules -> Bilingual/Mobile-First UI -> Real Binary & Impact E2E Testing -> qc-test-integrator Master Deploy Gate -> Evidence Report) bắt buộc cho mọi AI Agent khi phát triển Tính năng mới (NEW_FEATURE), Sửa lỗi (BUG_FIX) hoặc Xử lý phản hồi người dùng (USER_FEEDBACK) trên dự án LAK EDUCATION. Kích hoạt ngay lập tức trước khi bắt đầu bất kỳ task code/fix nào trong ThiEducation.
+---
+
+# LAK EDUCATION — Standard Development Lifecycle Skill (`NEW_FEATURE` / `BUG_FIX` / `USER_FEEDBACK`)
+
+Bất kỳ khi nào bạn (AI Agent hoặc Subagent) nhận yêu cầu **(1) Làm tính năng mới (`NEW_FEATURE`)**, **(2) Sửa lỗi (`BUG_FIX`)**, hoặc **(3) Chỉnh sửa theo phản hồi người dùng (`USER_FEEDBACK`)** trên dự án **LAK EDUCATION** (`/Volumes/DATA/projects/ThiEducation`), bạn **BẮT BUỘC** đọc và thực thi tuần tự 7 bước dưới đây.
+
+> 📖 **Tài liệu quy chuẩn gốc đầy đủ:** [`.agents/rules/08_feature_bug_feedback_lifecycle.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/rules/08_feature_bug_feedback_lifecycle.md)
+
+---
+
+## Bước 1: Phân Loại Task, Đánh Giá Tác Động (`Rule 02`) & Viết Đặc Tả BA (`Spec-First`)
+1. Xác định đúng loại công việc:
+   - **`NEW_FEATURE`:** Chức năng, màn hình, API hoặc vai trò người dùng mới.
+   - **`BUG_FIX`:** Lỗi logic, lỗi runtime, lỗi mất chữ khi gõ, lỗi `403`/rò rỉ quyền, lỗi lệch lịch. (Bắt buộc xác định Root-Cause và viết test tái hiện lỗi trước khi sửa).
+   - **`USER_FEEDBACK`:** Góp ý giao diện/nghiệp vụ từ người dùng hoặc file PDF/ảnh (như `user-01.pdf`). (Bắt buộc bóc tách bảng 1-to-1 từng điểm để không sót bất kỳ chi tiết nào).
+2. Kiểm tra phạm vi ảnh hưởng theo [`.agents/rules/02_module_isolation_rules.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/rules/02_module_isolation_rules.md):
+   - Không tự ý sửa sang Module khác ngoài yêu cầu.
+   - Nếu cần chạm vào `src/core/`, `src/shared/`, `firestore.rules` hoặc `../hosting-store/functions/`, phải liệt kê rõ rủi ro hồi quy và giữ tương thích ngược 100%.
+3. Phát hành file đặc tả **`docs/specs/<ten_task>.spec.md`** kèm **Ma trận Test Case 5 Trục** trước khi sửa code.
+
+---
+
+## Bước 2: Thiết Kế & Code Đúng Kiến Trúc 5 Lớp Tách Biệt (`Rule 01`)
+Tuân thủ nghiêm ngặt [`.agents/rules/01_architecture_rules.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/rules/01_architecture_rules.md):
+- Mỗi phân hệ tại `src/modules/<module_name>/` bắt buộc tách thành:
+  1. `index.jsx` — Public Entry Point duy nhất.
+  2. `<Module>Page.jsx` — Khung bố cục mỏng ghép các Sub-features (**cấm** nhồi nhét toàn bộ state, filter, bảng và modal vào 1 file dài hàng nghìn dòng).
+  3. `models/<module>.model.js` — Enum trạng thái, hằng số, cấu hình lọc, hàm chuẩn hóa dữ liệu.
+  4. `hooks/use<Module>Controller.js` — Quản lý state, bất đồng bộ, chống mất dữ liệu đang gõ (`localEditsRef` $\ge 3.5\text{s}$).
+  5. `services/<SubFeature>Service.js` — Mỗi tính năng con 1 Class riêng `extends BaseModuleService` (dùng Firestore `runTransaction` cho các thao tác đồng thời như cấp mã `LP001` hoặc lưu giáo án có kiểm tra xung đột `expectedUpdatedAt`).
+  6. `components/<SubFeature>.jsx` — Mỗi tính năng con (Tab, FilterBar, Table, Modal, Drawer) là 1 Component riêng biệt.
+
+---
+
+## Bước 3: Khóa Cứng Phân Quyền 7 Roles & Cô Lập Dữ Liệu Nhạy Cảm (`Rule 04`)
+Kiểm tra cả giao diện (`PermissionService.js`) **LẪN** tầng máy chủ (`firestore.rules` + Backend Token Check):
+- **7 Roles hệ thống:** `admin`, `director`, `academic`, `teacher`, `lesson_planner`, `accountant`, `student`.
+- **Các chốt bảo mật bất biến:**
+  - `teacher` (GV bản xứ): Ẩn 100% học phí, ẩn 100% Zalo, ẩn SĐT phụ huynh; Tab `Curriculum Levels` chỉ hiện cấp độ đang dạy.
+  - `student`: Chỉ thấy lớp mình học; ẩn Tab `Curriculum Levels` & KPI toàn trường; ẩn SĐT phụ huynh khác; khóa chỉnh sửa lớp ghi danh.
+  - `lesson_planner`: Đọc/soạn giáo án mọi lớp, dùng kho tài liệu riêng tư (cấm Drive `anyone`) & trả lời Q&A; **cấm tuyệt đối** truy cập lương (`payrolls`), hợp đồng (`contracts`), học phí (`tuitions`) và PII trong `users` (chỉ tra tên hiển thị qua `staff_directory`).
+  - `firestore.rules`: Đảm bảo mọi collection đang dùng trong toàn bộ ERP đều được khai báo quyền đúng cho 7 Roles để không gây lỗi hồi quy `403 PERMISSION_DENIED` trên các module cũ!
+
+---
+
+## Bước 4: Chuẩn Hóa UI/UX Song Ngữ VI-EN, Giờ Mỹ 12h & Mobile-First (`Rule 03` & `Rule 07`)
+- **Song ngữ 100% (`useLanguage`):** Khi chuyển sang `EN`, không được sót bất kỳ nhãn tiếng Việt cứng nào.
+- **Định dạng giờ chuẩn Mỹ 12h:** Luôn dùng `formatTimeRange12h` / `formatScheduleForViewer` (`7:00 - 9:10pm`) kèm `whiteSpace: 'nowrap'` chống rớt dòng chữ `pm`.
+- **Responsive Kép:** Desktop (`1366×850`) và Mobile (`390×844`) đạt `scrollWidth <= innerWidth` (`Zero Overflow-X`), nút bấm trên Mobile cao $\ge 40\text{px}$, Modal/Drawer co giãn `width={isMobile ? 'calc(100vw - 24px)' : ...}`.
+
+---
+
+## Bước 5: Kiểm Thử Toàn Diện Chức Năng + Kiểm Thử Tác Động (`Impact Regression`)
+1. **Emulator Security & Transaction Tests:** Chạy `firebase emulators:exec --only auth,firestore ...` chứng minh ma trận quyền 7 Roles, khóa tài khoản thu hồi quyền ngay và chống ghi đè đồng thời.
+2. **Real Binary Payload Tests:** Mọi chức năng tải/xem tệp phải test bằng tệp nhị phân thật (`.pdf`, `.xlsx`, `.png`, `.mp3`, `.mp4`), cấm chỉ điền chuỗi URL giả.
+3. **Playwright E2E & Impact Suite:**
+   - Mặc định 100% chạy ngầm: `headless=True`, `args=['--headless=new']`, `wait_until='domcontentloaded'` (tuyệt đối cấm `networkidle`).
+   - Kiểm tra cả chức năng vừa làm **LẪN** các module lân cận trên cả 7 Roles để chứng minh **Zero Impact Regression**.
+4. **Zero-Residue Teardown:** Luôn bọc trong `try ... finally` để xóa 100% dữ liệu test trên Firestore và tệp test trên Google Drive.
+
+---
+
+## Bước 6: Bàn Giao Cho `qc-test-integrator` & Đóng Dấu Cổng Deploy
+Đọc và thực thi [`.agents/skills/qc-test-integrator/SKILL.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/skills/qc-test-integrator/SKILL.md):
+1. Đăng ký Test Case mới:
+   ```bash
+   node scripts/register_test_case.mjs \
+     --id "<FT|BG|UF>-YYYYMMDD-NN" \
+     --category "<NEW_FEATURE|BUG_FIX|USER_FEEDBACK>" \
+     --module "<module_name>" \
+     --title "<Tiêu đề kiểm thử>" \
+     --roles "admin,director,academic,teacher,lesson_planner,accountant,student" \
+     --spec "docs/specs/<spec_file>.spec.md" \
+     --steps "Bước 1 | Bước 2 | Bước 3" \
+     --expected "Kết quả kỳ vọng rõ ràng" \
+     --assertion "assert_<ten_ham_kiem_thu>"
+   ```
+2. Bổ sung hàm `assert_<ten_ham_kiem_thu>` vào [`scripts/qc_master_pre_post_deploy_suite.py`](file:///Volumes/DATA/projects/ThiEducation/scripts/qc_master_pre_post_deploy_suite.py).
+3. Chạy kiểm tra biên dịch & cổng khóa Deploy:
+   ```bash
+   npm run build:ci
+   npm run test:deploy-gate
+   ```
+   *(Phải đạt `100% PASS` và đóng dấu SHA-256 vào `docs/quality/.deploy_gate_stamp.json`).*
+
+---
+
+## Bước 7: Báo Cáo Nghiệm Thu Kèm Bằng Chứng & Kỷ Luật Git/Deploy
+- Xuất trình Biên bản nghiệm thu rõ ràng kèm ảnh chụp màn hình Desktop & Mobile và bảng kết quả từng Test Case.
+- **TUYỆT ĐỐI CẤM** tự ý chạy `git commit`, `git push`, hoặc `firebase deploy` lên Production (`lakeducation`, `lakeducation-backup`) khi Sếp Bảo chưa ra lệnh trực tiếp.

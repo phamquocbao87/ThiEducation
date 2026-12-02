@@ -13,7 +13,7 @@ import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 import { ClassLiveCard } from './ClassLiveCard';
 import { useNavigate } from 'react-router-dom';
-import { sortClassesSmartly } from '../../../shared/utils/scheduleUtils';
+import { sortClassesSmartly, formatScheduleForViewer } from '../../../shared/utils/scheduleUtils';
 import { PendingEvaluationTaskService } from '../services/PendingEvaluationTaskService';
 import { TeacherEvaluationTasksCard } from './TeacherEvaluationTasksCard';
 import { LessonPlanAlertService } from '../services/LessonPlanAlertService';
@@ -251,7 +251,12 @@ export const TeacherWorkspacePanel = ({ workspaceData = {} }) => {
                 </Text>
                 <div style={{ marginTop: 4, color: '#475569', fontSize: 12 }}>
                   <ClockCircleOutlined style={{ marginRight: 4 }} />
-                  {isEnglish ? 'Schedule:' : 'Lịch:'} <Text strong>{nextClass.schedule || 'Regular Class Schedule'}</Text>
+                  {isEnglish ? 'Schedule:' : 'Lịch:'}{' '}
+                  <Text strong>
+                    {nextClass.scheduleData || nextClass.schedule
+                      ? formatScheduleForViewer(nextClass.scheduleData || nextClass.schedule, isEnglish, currentUser)
+                      : 'Regular Class Schedule'}
+                  </Text>
                   {' • '}
                   <BookOutlined style={{ marginLeft: 6, marginRight: 4 }} />
                   <Text strong>{nextClass.courseLevel || 'McGraw-Hill Wonders'}</Text>

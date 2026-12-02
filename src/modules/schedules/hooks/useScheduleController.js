@@ -107,7 +107,7 @@ export const useScheduleController = () => {
       isMounted = false;
       if (unsubRecordings) unsubRecordings();
     };
-  }, []);
+  }, [currentUser?.id, currentUser?.uid]);
 
   const [selectedDayFilter, setSelectedDayFilter] = useState('ALL');
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);

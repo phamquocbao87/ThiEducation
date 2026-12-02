@@ -27,6 +27,8 @@ import {
 } from '@ant-design/icons';
 import { useAuth } from '../../core/context/AuthContext';
 import { useLanguage } from '../../core/context/LanguageContext';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '../../core/services/firebase';
 import { formatLocalizedAgeRange, formatLocalizedDuration } from '../../shared/utils/taxonomyUtils';
 import { PermissionService } from '../../core/services/PermissionService';
 import { CurriculumLevelService } from './services/CurriculumLevelService';
@@ -51,20 +53,58 @@ export const CurriculumLevelViewPage = () => {
   const canManage = PermissionService.canManageCurriculum(currentUser?.role || '');
 
   useEffect(() => {
-    if (!levelId) {
-      navigate('/courses-classes?tab=curriculum');
-      return;
-    }
+    let isMounted = true;
+    const loadAndVerify = async () => {
+      if (!levelId) {
+        navigate('/courses-classes?tab=curriculum');
+        return;
+      }
 
-    const found = CurriculumLevelService.getLevelById(levelId);
-    if (found) {
-      setLevel(found);
-    } else {
-      message.error(isEnglish ? 'Curriculum level not found' : 'Không tìm thấy cấp độ giáo trình');
-      navigate('/courses-classes?tab=curriculum');
-    }
-    setLoading(false);
-  }, [levelId, navigate, isEnglish]);
+      const found = CurriculumLevelService.getLevelById(levelId);
+      if (!found) {
+        message.error(isEnglish ? 'Curriculum level not found' : 'Không tìm thấy cấp độ giáo trình');
+        navigate('/courses-classes?tab=curriculum');
+        return;
+      }
+
+      // Cô lập cấp độ giáo trình đối với Giáo viên bản xứ (chỉ được xem cấp độ mình đang dạy)
+      if (String(currentUser?.role || '').toLowerCase() === 'teacher') {
+        try {
+          const [clsSnap, crsSnap] = await Promise.all([
+            getDocs(collection(db, 'classes')),
+            getDocs(collection(db, 'courses')),
+          ]);
+          const clsList = clsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const crsList = crsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const allowed = CurriculumLevelService.extractTeacherAllowedLevelCodes(currentUser, clsList, crsList);
+          const targetCode = String(found.code || found.id || '').toUpperCase();
+          if (allowed && !allowed.has(targetCode)) {
+            if (isMounted) {
+              message.warning(
+                isEnglish
+                  ? 'You can only view curriculum levels assigned to your classes.'
+                  : 'Bạn chỉ được xem cấp độ giáo trình của lớp mình phụ trách.'
+              );
+              navigate('/courses-classes?tab=curriculum', { replace: true });
+            }
+            return;
+          }
+        } catch {
+          // ignore network check fallback
+        }
+      }
+
+      if (isMounted) {
+        setLevel(found);
+        setLoading(false);
+      }
+    };
+
+    loadAndVerify();
+    return () => {
+      isMounted = false;
+    };
+  }, [levelId, navigate, isEnglish, currentUser]);
 
   if (loading || !level) {
     return null;

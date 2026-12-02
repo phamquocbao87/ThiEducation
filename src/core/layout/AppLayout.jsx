@@ -127,6 +127,11 @@ export const AppLayout = ({ activeTab, setActiveTab, children }) => {
         label: isEnglish ? 'Lesson Q&A' : 'Hỏi & Đáp Bài Học',
       },
       {
+        key: 'lessonPlans',
+        icon: <BookOutlined />,
+        label: isEnglish ? 'Lesson Plans' : 'Quản Lý Giáo Án',
+      },
+      {
         key: 'preClassPrep',
         icon: <ReadOutlined />,
         label: isEnglish ? 'Pre-Class Prep' : 'Chuẩn Bị Bài Trước Giờ',

@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
-import { Button, Space, Tooltip, Divider } from 'antd';
+import { Button, Tooltip, Divider } from 'antd';
 import {
   BoldOutlined,
   ItalicOutlined,
@@ -12,6 +11,7 @@ import {
   ClearOutlined,
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { useTipTapUpdateHandler, useTipTapPropSync } from '../../../shared/hooks/useTipTapValueSync';
 
 /**
  * normalizeEvaluationToHtml
@@ -55,6 +55,13 @@ export const SimpleEvaluationEditor = React.memo(({
   const { isEnglish } = useLanguage();
   const [isFocused, setIsFocused] = useState(false);
 
+  const {
+    handleEditorUpdate,
+    markCleared,
+    lastEmittedHtmlRef,
+    normalizeRef,
+  } = useTipTapUpdateHandler(onChange, normalizeEvaluationToHtml);
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -62,7 +69,6 @@ export const SimpleEvaluationEditor = React.memo(({
         codeBlock: false,
         blockquote: false,
       }),
-      Underline,
     ],
     content: normalizeEvaluationToHtml(value),
     editable: !disabled,
@@ -75,30 +81,16 @@ export const SimpleEvaluationEditor = React.memo(({
     },
     onFocus: () => setIsFocused(true),
     onBlur: () => setIsFocused(false),
-    onUpdate: ({ editor: ed }) => {
-      const html = ed.getHTML();
-      const cleanHtml = ed.isEmpty ? '' : html;
-      onChange?.(cleanHtml);
-    },
+    onUpdate: handleEditorUpdate,
   });
 
-  // Đồng bộ nội dung khi `value` từ bên ngoài thay đổi (ví dụ khi reset form hoặc chọn học viên khác)
-  useEffect(() => {
-    if (editor && value !== undefined) {
-      const currentHtml = editor.getHTML();
-      const normalized = normalizeEvaluationToHtml(value);
-      if (normalized !== currentHtml && (normalized !== '' || !editor.isEmpty)) {
-        editor.commands.setContent(normalized, false);
-      }
-    }
-  }, [value, editor]);
-
-  // Đồng bộ trạng thái editable khi `disabled` thay đổi
-  useEffect(() => {
-    if (editor) {
-      editor.setEditable(!disabled);
-    }
-  }, [disabled, editor]);
+  useTipTapPropSync({
+    editor,
+    value,
+    disabled,
+    lastEmittedHtmlRef,
+    normalizeRef,
+  });
 
   const handleInsertSnippet = (snippet) => {
     if (!editor || disabled) return;
@@ -107,8 +99,8 @@ export const SimpleEvaluationEditor = React.memo(({
 
   const handleClear = () => {
     if (!editor || disabled) return;
-    editor.commands.clearContent();
-    onChange?.('');
+    editor.commands.clearContent(false);
+    markCleared();
   };
 
   const textContent = editor ? editor.getText() : '';
@@ -132,6 +124,7 @@ export const SimpleEvaluationEditor = React.memo(({
     >
       {/* 1. Thanh Công Cụ Soạn Thảo (Toolbar) */}
       <div
+        onMouseDown={(e) => e.preventDefault()}
         style={{
           background: '#f8fafc',
           borderBottom: '1px solid #e2e8f0',
@@ -144,7 +137,17 @@ export const SimpleEvaluationEditor = React.memo(({
           minHeight: 34,
         }}
       >
-        <Space size={2} wrap={false} style={{ overflowX: 'auto', maxWidth: 'calc(100% - 30px)' }}>
+        <div
+          className="eval-toolbar-scroll"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            overflowX: 'auto',
+            maxWidth: 'calc(100% - 30px)',
+            flexWrap: 'nowrap',
+          }}
+        >
           {/* Bold */}
           <Tooltip title={isEnglish ? 'Bold (Ctrl+B)' : 'In đậm (Ctrl+B)'}>
             <Button
@@ -218,7 +221,7 @@ export const SimpleEvaluationEditor = React.memo(({
             type="dashed"
             disabled={disabled}
             onClick={() => handleInsertSnippet(isEnglish ? '• Praise: Fluent pronunciation, active interaction.' : '• Khen ngợi: Phát âm chuẩn, tự tin tương tác.')}
-            style={{ fontSize: 11, height: 24, padding: '0 6px', borderRadius: 4 }}
+            style={{ fontSize: 11, height: 24, padding: '0 6px', borderRadius: 4, whiteSpace: 'nowrap', flexShrink: 0 }}
             data-testid="btn-eval-snippet-praise"
           >
             🌟 {isEnglish ? 'Praise' : 'Khen ngợi'}
@@ -229,7 +232,7 @@ export const SimpleEvaluationEditor = React.memo(({
             type="dashed"
             disabled={disabled}
             onClick={() => handleInsertSnippet(isEnglish ? '• Focus: Practice word endings and blending.' : '• Cần rèn: Chú ý phát âm âm đuôi và nối từ.')}
-            style={{ fontSize: 11, height: 24, padding: '0 6px', borderRadius: 4 }}
+            style={{ fontSize: 11, height: 24, padding: '0 6px', borderRadius: 4, whiteSpace: 'nowrap', flexShrink: 0 }}
             data-testid="btn-eval-snippet-phonics"
           >
             🔤 {isEnglish ? 'Phonics' : 'Phonics'}
@@ -240,7 +243,7 @@ export const SimpleEvaluationEditor = React.memo(({
             type="dashed"
             disabled={disabled}
             onClick={() => handleInsertSnippet(isEnglish ? '• Interaction: Actively engaged in class activities.' : '• Tương tác: Tích cực tham gia hoạt động.')}
-            style={{ fontSize: 11, height: 24, padding: '0 6px', borderRadius: 4 }}
+            style={{ fontSize: 11, height: 24, padding: '0 6px', borderRadius: 4, whiteSpace: 'nowrap', flexShrink: 0 }}
             data-testid="btn-eval-snippet-active"
           >
             🗣️ {isEnglish ? 'Active' : 'Tương tác'}
@@ -251,12 +254,12 @@ export const SimpleEvaluationEditor = React.memo(({
             type="dashed"
             disabled={disabled}
             onClick={() => handleInsertSnippet(isEnglish ? '• Homework: Complete Practice Book exercises.' : '• BTVN: Hoàn thành bài tập Practice Book.')}
-            style={{ fontSize: 11, height: 24, padding: '0 6px', borderRadius: 4 }}
+            style={{ fontSize: 11, height: 24, padding: '0 6px', borderRadius: 4, whiteSpace: 'nowrap', flexShrink: 0 }}
             data-testid="btn-eval-snippet-hw"
           >
             📚 {isEnglish ? 'Homework' : 'BTVN'}
           </Button>
-        </Space>
+        </div>
 
         <Tooltip title={isEnglish ? 'Clear text' : 'Xóa nhận xét'}>
           <Button
@@ -307,6 +310,9 @@ export const SimpleEvaluationEditor = React.memo(({
       </div>
 
       <style>{`
+        .simple-evaluation-editor .eval-toolbar-scroll > * {
+          flex-shrink: 0;
+        }
         .tiptap-eval-content p {
           margin: 0 0 4px 0;
           line-height: 20px;

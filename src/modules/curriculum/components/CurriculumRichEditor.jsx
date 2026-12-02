@@ -1,7 +1,6 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
 import { Button, Space, Tooltip, Divider } from 'antd';
 import {
   BoldOutlined,
@@ -15,9 +14,16 @@ import {
   ClearOutlined,
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { useTipTapUpdateHandler, useTipTapPropSync } from '../../../shared/hooks/useTipTapValueSync';
 
 export const CurriculumRichEditor = ({ value, onChange, placeholder }) => {
   const { isEnglish } = useLanguage();
+
+  const {
+    handleEditorUpdate,
+    lastEmittedHtmlRef,
+    normalizeRef,
+  } = useTipTapUpdateHandler(onChange, (val) => val || '');
 
   const editor = useEditor({
     extensions: [
@@ -26,28 +32,17 @@ export const CurriculumRichEditor = ({ value, onChange, placeholder }) => {
           levels: [2, 3],
         },
       }),
-      Underline,
     ],
     content: value || '',
-    onUpdate: ({ editor: ed }) => {
-      const html = ed.getHTML();
-      // Nếu rỗng thì trả về chuỗi rỗng
-      const cleanHtml = ed.isEmpty ? '' : html;
-      if (typeof onChange === 'function') {
-        onChange(cleanHtml);
-      }
-    },
+    onUpdate: handleEditorUpdate,
   });
 
-  // Đồng bộ nội dung khi `value` từ bên ngoài thay đổi (ví dụ khi mở modal edit)
-  useEffect(() => {
-    if (editor && value !== undefined) {
-      const currentHtml = editor.getHTML();
-      if (value !== currentHtml && (value !== '' || !editor.isEmpty)) {
-        editor.commands.setContent(value || '', false);
-      }
-    }
-  }, [value, editor]);
+  useTipTapPropSync({
+    editor,
+    value,
+    lastEmittedHtmlRef,
+    normalizeRef,
+  });
 
   if (!editor) {
     return null;
@@ -70,6 +65,7 @@ export const CurriculumRichEditor = ({ value, onChange, placeholder }) => {
     >
       {/* 1. Thanh Công Cụ Soạn Thảo (Formatting Toolbar) */}
       <div
+        onMouseDown={(e) => e.preventDefault()}
         style={{
           background: '#f8fafc',
           padding: '8px 10px',

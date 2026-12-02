@@ -55,7 +55,16 @@ export const CurriculumLevelTable = ({
             >
               <Tag
                 color={record.coverColor || '#1890ff'}
-                style={{ fontWeight: 700, fontSize: 12, padding: '2px 8px', borderRadius: 4, cursor: 'pointer' }}
+                style={{
+                  fontWeight: 700,
+                  fontSize: 12,
+                  padding: '2px 8px',
+                  borderRadius: 4,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  margin: 0,
+                }}
               >
                 {record.code}
               </Tag>
@@ -168,8 +177,8 @@ export const CurriculumLevelTable = ({
                 !canManage
                   ? t('curriculum.table.noPermissionStatus')
                   : isActive
-                  ? t('curriculum.table.toggleDeactivate')
-                  : t('curriculum.table.toggleActivate')
+                    ? t('curriculum.table.toggleDeactivate')
+                    : t('curriculum.table.toggleActivate')
               }
             >
               <Switch
@@ -186,15 +195,15 @@ export const CurriculumLevelTable = ({
       },
       ...(currentUser?.role === 'admin'
         ? [
-            {
-              title: isEnglish ? 'Audit Trail' : 'Người Tạo / Cập Nhật',
-              key: 'auditTrail',
-              width: 190,
-              render: (_, record) => (
-                <AdminAuditInfo record={record} currentUser={currentUser} mode="table" />
-              ),
-            },
-          ]
+          {
+            title: isEnglish ? 'Audit Trail' : 'Người Tạo / Cập Nhật',
+            key: 'auditTrail',
+            width: 190,
+            render: (_, record) => (
+              <AdminAuditInfo record={record} currentUser={currentUser} mode="table" />
+            ),
+          },
+        ]
         : []),
       {
         title: t('curriculum.table.colActions'),

@@ -16,6 +16,7 @@ import { SESSION_STATUS } from '../models/schedules.model';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useAuth } from '../../../core/context/AuthContext';
 import { detectMeetingPlatform } from '../../../shared/utils/meetingPlatformUtils';
+import { formatTimeRange12h } from '../../../shared/utils/scheduleUtils';
 import { TimetableSlotService } from '../services/TimetableSlotService';
 import { useZoomSyncJobs } from '../../../shared/hooks/useZoomSyncJobs';
 import { ZoomRoomLiveSection } from '../../../shared/components/ZoomRoomLiveSection';
@@ -398,7 +399,9 @@ export const ScheduleWeeklyCalendar = ({
                               }}
                             >
                               <ClockCircleOutlined style={{ marginRight: 4 }} />
-                              {item.timeSlot}
+                              {item.startTime && item.endTime
+                                ? formatTimeRange12h(item.startTime, item.endTime)
+                                : formatTimeRange12h(item.timeSlot)}
                             </Tag>
                             {day.isToday && (
                               <Tag

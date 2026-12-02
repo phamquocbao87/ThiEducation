@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
 import { Button, Divider, Space, Tooltip } from 'antd';
 import {
   BoldOutlined,
@@ -12,6 +11,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { useTipTapUpdateHandler, useTipTapPropSync } from '../../../shared/hooks/useTipTapValueSync';
 
 /**
  * normalizeToHtml
@@ -77,7 +77,12 @@ export const parseObjectivesList = (raw) => {
     while ((match = blockRegex.exec(text)) !== null) {
       let content = match[1].trim();
       content = content.replace(/^(<br\s*\/?>)+|(<br\s*\/?>)+$/gi, '').trim();
-      content = content.replace(/<br\s*\/?>/gi, '\n');
+      content = content
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;|&apos;/gi, "'")
+        .replace(/&amp;/gi, '&');
       if (content && content !== '<br>' && content !== '<br/>') {
         matches.push(content);
       }
@@ -108,6 +113,13 @@ export const SimpleObjectivesEditor = React.memo(({
   const { isEnglish } = useLanguage();
   const [isFocused, setIsFocused] = useState(false);
 
+  const {
+    handleEditorUpdate,
+    markCleared,
+    lastEmittedHtmlRef,
+    normalizeRef,
+  } = useTipTapUpdateHandler(onChange, normalizeToHtml);
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -115,7 +127,6 @@ export const SimpleObjectivesEditor = React.memo(({
         codeBlock: false,
         blockquote: false,
       }),
-      Underline,
     ],
     content: normalizeToHtml(value),
     editable: !disabled,
@@ -128,30 +139,16 @@ export const SimpleObjectivesEditor = React.memo(({
     },
     onFocus: () => setIsFocused(true),
     onBlur: () => setIsFocused(false),
-    onUpdate: ({ editor: ed }) => {
-      const html = ed.getHTML();
-      const cleanHtml = ed.isEmpty ? '' : html;
-      onChange?.(cleanHtml);
-    },
+    onUpdate: handleEditorUpdate,
   });
 
-  // Đồng bộ nội dung khi `value` từ bên ngoài thay đổi (ví dụ khi chọn template hoặc chuyển session)
-  useEffect(() => {
-    if (editor && value !== undefined) {
-      const currentHtml = editor.getHTML();
-      const normalized = normalizeToHtml(value);
-      if (normalized !== currentHtml && (normalized !== '' || !editor.isEmpty)) {
-        editor.commands.setContent(normalized, false);
-      }
-    }
-  }, [value, editor]);
-
-  // Cập nhật trạng thái editable khi `disabled` thay đổi
-  useEffect(() => {
-    if (editor) {
-      editor.setEditable(!disabled);
-    }
-  }, [disabled, editor]);
+  useTipTapPropSync({
+    editor,
+    value,
+    disabled,
+    lastEmittedHtmlRef,
+    normalizeRef,
+  });
 
   const handleInsertSnippet = (snippet) => {
     if (!editor || disabled) return;
@@ -160,8 +157,8 @@ export const SimpleObjectivesEditor = React.memo(({
 
   const handleClear = () => {
     if (!editor || disabled) return;
-    editor.commands.clearContent();
-    onChange?.('');
+    editor.commands.clearContent(false);
+    markCleared();
   };
 
   const textContent = editor ? editor.getText() : '';
@@ -184,6 +181,7 @@ export const SimpleObjectivesEditor = React.memo(({
     >
       {/* 1. Thanh Công Cụ Soạn Thảo (Toolbar) */}
       <div
+        onMouseDown={(e) => e.preventDefault()}
         style={{
           display: 'flex',
           flexWrap: 'wrap',

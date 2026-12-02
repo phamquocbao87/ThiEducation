@@ -48,6 +48,7 @@ import { useClassTimer } from '../hooks/useClassTimer';
 import { ClassSessionTimer } from './ClassSessionTimer';
 import { ZoomRoomLiveSection } from '../../../shared/components/ZoomRoomLiveSection';
 import { findClassSession, getSessionTimer } from '../../../shared/utils/classSessionUtils';
+import { formatScheduleForViewer } from '../../../shared/utils/scheduleUtils';
 import {
   detectMeetingPlatform,
   MeetingPlatformBadge,
@@ -368,7 +369,12 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
                 </div>
                 <div style={{ marginTop: 4, color: '#4b5563', fontSize: isMobile ? 12 : 13 }}>
                   <ClockCircleOutlined style={{ marginRight: 4, color: '#0284c7' }} />
-                  {isEnglish ? 'Schedule:' : 'Lịch:'} <Text strong>{upcomingClass.schedule || 'Regular Schedule'}</Text>
+                  {isEnglish ? 'Schedule:' : 'Lịch:'}{' '}
+                  <Text strong>
+                    {upcomingClass.scheduleData || upcomingClass.schedule
+                      ? formatScheduleForViewer(upcomingClass.scheduleData || upcomingClass.schedule, isEnglish, currentUser)
+                      : 'Regular Schedule'}
+                  </Text>
                   {' • '}
                   <GlobalOutlined style={{ marginLeft: 6, marginRight: 4, color: '#7c3aed' }} />
                   <Text strong>{upcomingClass.teacherName || 'Teacher Maj'}</Text>
@@ -564,7 +570,14 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
                         )}
                       </div>
                       <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                        <span>📅 {cls.schedule || 'Chưa xếp lịch'}</span>
+                        <span>
+                          📅{' '}
+                          {cls.scheduleData || cls.schedule
+                            ? formatScheduleForViewer(cls.scheduleData || cls.schedule, isEnglish, currentUser)
+                            : isEnglish
+                            ? 'Unscheduled'
+                            : 'Chưa xếp lịch'}
+                        </span>
                         <span style={{ marginLeft: 10 }}>👨‍🏫 {cls.teacherName || 'Teacher Maj'}</span>
                       </div>
                       <ZoomRoomLiveSection cls={cls} role="student" compact />
@@ -720,7 +733,11 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            {cls.schedule || 'Lịch học'}
+                            {cls.scheduleData || cls.schedule
+                              ? formatScheduleForViewer(cls.scheduleData || cls.schedule, isEnglish, currentUser)
+                              : isEnglish
+                              ? 'Schedule'
+                              : 'Lịch học'}
                           </div>
                         </div>
                       ),

@@ -13,11 +13,23 @@ export class ExerciseAuthoringService extends BaseModuleService {
 
   static async save(data, actor) {
     const id = data.id || `ex_${Date.now()}`;
-    const payload = {
-      ...data, id, questions: data.questions || [], isDeleted: false,
-      createdBy: data.createdBy || actor?.id || '', createdByName: data.createdByName || actor?.name || '',
-      createdAt: data.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(),
+    const rawPayload = {
+      ...data,
+      id,
+      dueAt: data.dueAt || '',
+      description: data.description || '',
+      externalUrl: data.externalUrl || '',
+      manualContent: data.manualContent || '',
+      questions: data.questions || [],
+      isDeleted: false,
+      createdBy: data.createdBy || actor?.id || '',
+      createdByName: data.createdByName || actor?.name || '',
+      createdAt: data.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
+    const payload = Object.fromEntries(
+      Object.entries(rawPayload).filter(([, v]) => v !== undefined)
+    );
     if (IS_FIREBASE_ENABLED && db) await setDoc(doc(db, this.COLLECTION_NAME, id), payload, { merge: true });
     return payload;
   }

@@ -3,6 +3,7 @@ import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   deleteDoc,
@@ -132,7 +133,39 @@ export class LessonQuestionService extends BaseModuleService {
   }
 
   /**
-   * Đọc toàn bộ câu hỏi toàn trường (cho Giáo vụ / Giám đốc / Admin giám sát SLA)
+   * Đọc câu hỏi phù hợp theo vai trò tuân thủ Firestore Security Rules
+   * (Học viên chỉ query câu của chính mình + câu đã CLASS_SHARED, tránh full scan bị chặn)
+   */
+  static async getScopedQuestionsForRole({ role, userId } = {}) {
+    const cleanRole = String(role || '').toLowerCase();
+    const uid = String(userId || '').trim();
+    if (cleanRole !== 'student') {
+      return this.getAllQuestions();
+    }
+    if (!uid) return [];
+    const seen = new Map();
+    if (IS_FIREBASE_ENABLED && db) {
+      try {
+        const [ownSnap, sharedSnap] = await Promise.all([
+          getDocs(query(collection(db, this.COLLECTION_NAME), where('studentId', '==', uid))),
+          getDocs(query(collection(db, this.COLLECTION_NAME), where('visibility', '==', QUESTION_VISIBILITY.CLASS_SHARED))),
+        ]);
+        ownSnap.forEach((d) => seen.set(d.id, { id: d.id, ...d.data() }));
+        sharedSnap.forEach((d) => seen.set(d.id, { id: d.id, ...d.data() }));
+      } catch (err) {
+        console.warn('[LessonQuestionService] Lỗi đọc câu hỏi theo quyền học viên:', err.message);
+        this.getLocalCache().forEach((i) => seen.set(i.id, i));
+      }
+    } else {
+      this.getLocalCache().forEach((i) => seen.set(i.id, i));
+    }
+    return Array.from(seen.values())
+      .filter((i) => !i.isDeleted)
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  }
+
+  /**
+   * Đọc toàn bộ câu hỏi toàn trường (cho Giáo vụ / Giám đốc / Admin / Giáo viên / Chuyên viên)
    */
   static async getAllQuestions() {
     let items = [];
@@ -205,10 +238,12 @@ export class LessonQuestionService extends BaseModuleService {
     };
 
     this.upsertLocalCache(record);
+    let questionPersisted = !IS_FIREBASE_ENABLED || !db;
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
         await setDoc(doc(db, this.COLLECTION_NAME, id), record);
+        questionPersisted = true;
 
         // Cập nhật đếm questionsCount trên lesson_reading_logs (non-blocking)
         const logId = LessonReadingTrackerService.buildLogId(classId, sessionIndex, studentId);
@@ -232,6 +267,22 @@ export class LessonQuestionService extends BaseModuleService {
       ? `${studentUser.name} (${studentUser.englishName})`
       : studentUser?.name || studentId;
 
+    if (questionPersisted) {
+      NotificationService.sendNotification({
+        recipientRole: 'lesson_planner',
+        targetKeys: ['ROLE:lesson_planner', 'ROLE:academic'],
+        requirePersistence: true,
+        type: NOTIFICATION_TYPES.STUDENT_LESSON_QUESTION,
+        title: `Câu hỏi mới về giáo án (${record.className} • Buổi ${sessionIndex})`,
+        message: 'Có câu hỏi học viên cần giải đáp.',
+        actionUrl: `/lesson-qa?qaId=${encodeURIComponent(id)}`,
+        metadata: { questionId: id, classId, sessionIndex },
+        createdBy: studentId,
+        createdByName: displayStudent,
+        createdByRole: 'student',
+      }).catch((err) => console.warn('[LessonQuestionService] Không thể thông báo chuyên viên:', err.message));
+    }
+
     if (record.teacherId) {
       NotificationService.sendNotification({
         recipientId: record.teacherId,
@@ -252,14 +303,15 @@ export class LessonQuestionService extends BaseModuleService {
       }).catch((err) => console.warn('[LessonQuestionService] Lỗi gửi notification cho GV:', err?.message));
     }
 
-    // Đồng thời thông báo cho Giáo vụ theo dõi chất lượng phản hồi
+    // Đồng thời thông báo cho Giáo vụ theo dõi chất lượng phản hồi (dùng targetKeys explicit để không spam Giám đốc)
     NotificationService.sendNotification({
       recipientId: null,
       recipientRole: 'academic',
+      targetKeys: ['ROLE:academic'],
       type: NOTIFICATION_TYPES.STUDENT_LESSON_QUESTION,
       title: `🙋 Câu hỏi mới từ học viên (${record.className} • Buổi ${sessionIndex})`,
       message: `${displayStudent} hỏi GV ${record.teacherName}: "${trimmed.slice(0, 120)}${trimmed.length > 120 ? '...' : ''}"`,
-      actionUrl: `/dashboard?qaId=${encodeURIComponent(id)}`,
+      actionUrl: `/lesson-qa?qaId=${encodeURIComponent(id)}`,
       metadata: {
         questionId: id,
         classId,
@@ -288,6 +340,9 @@ export class LessonQuestionService extends BaseModuleService {
     if (!question?.id || !trimmed) {
       throw new Error('Nội dung câu trả lời không được để trống.');
     }
+    if (!['teacher', 'academic', 'director', 'admin', 'lesson_planner'].includes(teacherUser?.role)) {
+      throw new Error('Bạn không có quyền trả lời câu hỏi này.');
+    }
 
     const nowIso = new Date().toISOString();
     const visibility = shareWithClass
@@ -301,19 +356,34 @@ export class LessonQuestionService extends BaseModuleService {
       answerText: trimmed,
       answeredBy: teacherUser?.id || teacherUser?.code || question.teacherId || 'teacher',
       answeredByName: teacherUser?.name || question.teacherName || 'Teacher',
+      answeredByRole: teacherUser?.role,
       answeredAt: nowIso,
       updatedAt: nowIso,
     };
 
-    this.upsertLocalCache(updated);
-
     if (IS_FIREBASE_ENABLED && db) {
+      await setDoc(doc(db, this.COLLECTION_NAME, question.id), updated, { merge: true });
+      // Tự động đóng reminder QA_24H nếu đang tồn tại (dùng getDoc -> setDoc merge chỉ khi doc tồn tại để không chạm quyền create)
       try {
-        await setDoc(doc(db, this.COLLECTION_NAME, question.id), updated, { merge: true });
-      } catch (err) {
-        console.warn('[LessonQuestionService] Lỗi lưu câu trả lời lên Firestore:', err.message);
+        const jobRef = doc(db, 'reminder_jobs', `QA_24H_${question.id}`);
+        const jobSnap = await getDoc(jobRef);
+        if (jobSnap.exists() && jobSnap.data()?.status === 'SENT') {
+          await setDoc(
+            jobRef,
+            {
+              status: 'RESOLVED',
+              resolvedReason: 'QUESTION_ANSWERED',
+              resolvedAt: nowIso,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      } catch {
+        // Non-blocking reminder resolution
       }
     }
+    this.upsertLocalCache(updated);
 
     // Bắn Realtime Notification ngược lại cho Học Viên
     if (question.studentId) {

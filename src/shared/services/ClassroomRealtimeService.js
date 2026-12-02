@@ -13,7 +13,11 @@ import {
   buildStudentEvaluation,
   classroomSessionId,
 } from '../models/classroom.model';
-import { findClassSession } from '../utils/classSessionUtils';
+import {
+  findClassSession,
+  mergeSessionEvaluationDocs,
+  normalizeSessionDateKey,
+} from '../utils/classSessionUtils';
 import { sortClassesSmartly } from '../utils/scheduleUtils';
 
 /** Shared read/write boundary for classroom details and Dashboard monitoring. */
@@ -32,6 +36,61 @@ export class ClassroomRealtimeService extends BaseModuleService {
 
   static subscribeSession(id, next, error) {
     return onSnapshot(doc(db, 'session_evaluations', id), (snap) => next(snap.exists() ? snap.data() : null), error);
+  }
+
+  /**
+   * Lắng nghe realtime buổi học kèm hợp nhất các document cũ cùng ngày/sessionStart
+   * (xử lý các lớp từng đổi giờ học trong `scheduleHistory`, VD: 19:00 -> 19:20).
+   */
+  static subscribeSessionWithHistoryMerge(classId, expectedSessionId, sessionMeta, next, error) {
+    if (!classId || !expectedSessionId) {
+      next(null);
+      return () => {};
+    }
+    const targetStart = Number(sessionMeta?.start || sessionMeta?.sessionStart || 0) || null;
+    const targetDateKey = normalizeSessionDateKey(sessionMeta?.date || targetStart);
+    const ref = query(collection(db, 'session_evaluations'), where('classId', '==', classId));
+
+    return onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.empty) {
+          next(null);
+          return;
+        }
+        const docs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+        const matched = docs.filter((d) => {
+          if (d.id === expectedSessionId) return true;
+          if (targetStart && Number(d.sessionStart) === targetStart) return true;
+          if (targetDateKey && normalizeSessionDateKey(d.date) === targetDateKey) return true;
+          return false;
+        });
+        if (!matched.length) {
+          next(null);
+          return;
+        }
+        matched.sort((a, b) => {
+          const aExact = a.id === expectedSessionId ? 1 : 0;
+          const bExact = b.id === expectedSessionId ? 1 : 0;
+          if (aExact !== bExact) return aExact - bExact;
+          return String(a.updatedAt || a.createdAt || '').localeCompare(String(b.updatedAt || b.createdAt || ''));
+        });
+        let merged = null;
+        matched.forEach((d) => {
+          merged = mergeSessionEvaluationDocs(merged, d);
+        });
+        const exactDoc = matched.find((d) => d.id === expectedSessionId);
+        if (merged) {
+          merged = {
+            ...merged,
+            id: exactDoc?.id || merged.id || expectedSessionId,
+            sessionId: exactDoc?.sessionId || merged.sessionId || expectedSessionId,
+          };
+        }
+        next(merged);
+      },
+      error
+    );
   }
 
   /**
@@ -520,31 +579,72 @@ export class ClassroomRealtimeService extends BaseModuleService {
    * Lưu trực tiếp vào doc classes/{classId} (map lessonPlans) và sub-collection lesson_plans
    */
   static async saveLessonPlan(classId, sessionIndex, planData, user) {
-    if (!user?.id || !PermissionService.canAccessModule(user.role, 'classroom')) throw new Error('FORBIDDEN');
+    if (!user?.id || !(PermissionService.canAccessModule(user.role, 'classroom') || PermissionService.canAccessModule(user.role, 'lessonPlans'))) throw new Error('FORBIDDEN');
     const classRef = doc(db, 'classes', classId);
-    const snapshot = await getDoc(classRef);
-    if (!snapshot.exists()) throw new Error('CLASS_NOT_FOUND');
-    const cls = { ...snapshot.data(), id: snapshot.id };
-
-    const isTeacher = user.role === 'teacher' && cls.teacherId === user.id;
-    const isAcademicOrAdmin = ['admin', 'director', 'academic'].includes(user.role);
-    if (!isTeacher && !isAcademicOrAdmin) throw new Error('FORBIDDEN');
-
-    const now = Date.now();
-    const plan = buildLessonPlan(cls, { ...planData, sessionIndex }, user, now);
-
-    // 1. Lưu vào doc classes/{classId} map lessonPlans để realtime không tốn read
-    await setDoc(classRef, {
-      lessonPlans: {
-        [sessionIndex]: plan,
-      },
-      updatedAt: new Date(now).toISOString(),
-    }, { merge: true });
-
-    // 2. Lưu vào sub-collection classes/{classId}/lesson_plans/SESSION_{sessionIndex}
     const subColRef = doc(db, 'classes', classId, 'lesson_plans', `SESSION_${sessionIndex}`);
-    await setDoc(subColRef, plan, { merge: true });
+    const savedPlan = await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(classRef);
+      if (!snapshot.exists()) throw new Error('CLASS_NOT_FOUND');
+      const cls = { ...snapshot.data(), id: snapshot.id };
+      const isTeacher = user.role === 'teacher' && cls.teacherId === user.id;
+      const isAcademicOrAdmin = ['admin', 'director', 'academic', 'lesson_planner'].includes(user.role);
+      if (!isTeacher && !isAcademicOrAdmin) throw new Error('FORBIDDEN');
+      const previous = cls.lessonPlans?.[sessionIndex] || null;
+      if (Object.prototype.hasOwnProperty.call(planData, 'expectedUpdatedAt') &&
+          (previous?.updatedAt || null) !== planData.expectedUpdatedAt) {
+        throw new Error('Giáo án đã được người khác cập nhật. Vui lòng sao chép nội dung đang nhập và mở lại giáo án.');
+      }
+      // A version timestamp must advance even if two saves land in the same millisecond.
+      const previousMs = Date.parse(previous?.updatedAt || '') || 0;
+      const now = Math.max(Date.now(), previousMs + 1);
+      const plan = buildLessonPlan(cls, { ...planData, sessionIndex }, user, now);
+      transaction.set(classRef, { lessonPlans: { [sessionIndex]: plan }, updatedAt: new Date(now).toISOString() }, { merge: true });
+      transaction.set(subColRef, plan, { merge: true });
+      return plan;
+    });
 
-    return plan;
+    // Tự động hủy/đóng mọi reminder_jobs nhắc soạn giáo án cho buổi này
+    try {
+      const remSnap = await getDocs(
+        query(
+          collection(db, 'reminder_jobs'),
+          where('classId', '==', classId),
+          where('kind', 'in', ['PLAN_24H', 'LESSON_PLAN_24H'])
+        )
+      );
+      const nowIso = new Date().toISOString();
+      await Promise.all(
+        remSnap.docs
+          .filter((d) => Number(d.data()?.sessionIndex) === Number(sessionIndex) && (d.data()?.status === 'SENT' || d.data()?.status === 'RETRY_PENDING'))
+          .map((d) =>
+            setDoc(
+              d.ref,
+              { status: 'RESOLVED', resolvedReason: 'PLAN_SAVED', resolvedAt: nowIso, updatedAt: nowIso },
+              { merge: true }
+            )
+          )
+      );
+    } catch {
+      // Non-blocking cleanup
+    }
+
+    // Khi Giáo viên tự cập nhật giáo án tại Classroom -> thông báo cho Lesson Planner & Giáo vụ (không spam Giám đốc theo FR-05)
+    if (user?.role === 'teacher' && savedPlan?.lessonTitle) {
+      NotificationService.sendNotification({
+        recipientId: null,
+        recipientRole: 'lesson_planner',
+        targetKeys: ['ROLE:lesson_planner', 'ROLE:academic'],
+        type: NOTIFICATION_TYPES.LESSON_PLAN_DUE_REMINDER,
+        title: `📘 Giáo viên đã cập nhật giáo án (${classId} • Buổi ${sessionIndex})`,
+        message: `${user.englishName || user.name || user.id} vừa cập nhật: "${String(savedPlan.lessonTitle).slice(0, 100)}"`,
+        actionUrl: `/lesson-plans?classId=${encodeURIComponent(classId)}&session=${sessionIndex}`,
+        metadata: { classId, sessionIndex, updatedByTeacherId: user.id },
+        createdBy: user.id,
+        createdByName: user.englishName || user.name || user.id,
+        createdByRole: 'teacher',
+      }).catch(() => {});
+    }
+
+    return savedPlan;
   }
 }

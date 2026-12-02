@@ -4,14 +4,17 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { message } from 'antd';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '../../../core/services/firebase';
 import { CurriculumLevelService } from '../services/CurriculumLevelService';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useAuth } from '../../../core/context/AuthContext';
 import { matchesMultiFields } from '../../../shared/utils/searchUtils';
 
-export const useCurriculumLevelController = () => {
+export const useCurriculumLevelController = ({ scopedLevelsOverride = null } = {}) => {
   const { isEnglish } = useLanguage();
   const { currentUser } = useAuth();
+  const isTeacherRole = String(currentUser?.role || '').toLowerCase() === 'teacher';
 
   const [levels, setLevels] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -29,18 +32,37 @@ export const useCurriculumLevelController = () => {
   const [deletingLevel, setDeletingLevel] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  // Tải danh sách
-  const refreshLevels = useCallback(() => {
+  // Tải danh sách (Nếu là Giáo viên: chỉ hiển thị các cấp độ đang dạy theo user-01.pdf Role GV Mục 3)
+  const refreshLevels = useCallback(async () => {
+    if (Array.isArray(scopedLevelsOverride)) {
+      setLevels(scopedLevelsOverride);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const data = CurriculumLevelService.getAllLevels();
-      setLevels(data);
+      if (isTeacherRole) {
+        const [clsSnap, crsSnap] = await Promise.all([
+          getDocs(collection(db, 'classes')),
+          getDocs(collection(db, 'courses')),
+        ]);
+        const clsList = clsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const crsList = crsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const scoped = CurriculumLevelService.getLevelsForUser(currentUser, {
+          classes: clsList,
+          courses: crsList,
+        });
+        setLevels(scoped);
+      } else {
+        const data = CurriculumLevelService.getAllLevels();
+        setLevels(data);
+      }
     } catch (err) {
       message.error(err.message || 'Lỗi tải danh mục cấp độ giáo trình');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [scopedLevelsOverride, isTeacherRole, currentUser]);
 
   useEffect(() => {
     refreshLevels();

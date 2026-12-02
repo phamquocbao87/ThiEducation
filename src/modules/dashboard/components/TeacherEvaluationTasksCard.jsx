@@ -108,31 +108,31 @@ export const TeacherEvaluationTasksCard = ({ tasks = [] }) => {
                   {task.missedSessions.slice(0, 5).map((s) => {
                     const missingRatio = s.requiredCount > 0
                       ? (s.missingCount > 0
-                          ? (isEnglish ? `Missing ${s.missingCount}/${s.requiredCount}` : `Thiếu ${s.missingCount}/${s.requiredCount} HS`)
-                          : (isEnglish ? `Re-eval` : `Đánh giá lại`))
+                        ? (isEnglish ? `Missing ${s.missingCount}/${s.requiredCount}` : `Thiếu ${s.missingCount}/${s.requiredCount} HS`)
+                        : (isEnglish ? `Re-eval` : `Đánh giá lại`))
                       : (isEnglish ? 'Pending' : 'Chưa ĐG');
                     const pillColor = s.isTemporarilyUnlocked
                       ? 'success'
                       : s.isUnlockRequested
-                      ? 'purple'
-                      : s.isLockedAfter18h
-                      ? 'error'
-                      : 'orange';
+                        ? 'purple'
+                        : s.isLockedAfter18h
+                          ? 'error'
+                          : 'orange';
                     const pillLabel = s.isTemporarilyUnlocked
                       ? (isEnglish
-                          ? `🔓 S${s.sessionIndex} (${s.date}) • ${s.unlockCountdownText} left • ${missingRatio}`
-                          : `🔓 Buổi ${s.sessionIndex} (${s.date}) • Còn ${s.unlockCountdownText} • ${missingRatio}`)
+                        ? `🔓 S${s.sessionIndex} (${s.date}) • ${s.unlockCountdownText} left • ${missingRatio}`
+                        : `🔓 Buổi ${s.sessionIndex} (${s.date}) • Còn ${s.unlockCountdownText} • ${missingRatio}`)
                       : s.isUnlockRequested
-                      ? (isEnglish
+                        ? (isEnglish
                           ? `📨 S${s.sessionIndex} (${s.date}) • Pending Approval • ${missingRatio}`
                           : `📨 Buổi ${s.sessionIndex} (${s.date}) • Chờ duyệt mở khóa • ${missingRatio}`)
-                      : s.isLockedAfter18h
-                      ? (isEnglish
-                          ? `🔒 S${s.sessionIndex} (${s.date}) • Locked >18h • ${missingRatio}`
-                          : `🔒 Buổi ${s.sessionIndex} (${s.date}) • Đã khóa >18h • ${missingRatio}`)
-                      : (isEnglish
-                        ? `⏳ S${s.sessionIndex} (${s.date}) • ${s.countdownText} left • ${missingRatio}`
-                        : `⏳ Buổi ${s.sessionIndex} (${s.date}) • Còn ${s.countdownText} • ${missingRatio}`);
+                        : s.isLockedAfter18h
+                          ? (isEnglish
+                            ? `🔒 S${s.sessionIndex} (${s.date}) • Locked >18h • ${missingRatio}`
+                            : `🔒 Buổi ${s.sessionIndex} (${s.date}) • Đã khóa >18h • ${missingRatio}`)
+                          : (isEnglish
+                            ? `⏳ S${s.sessionIndex} (${s.date}) • ${s.countdownText} left • ${missingRatio}`
+                            : `⏳ Buổi ${s.sessionIndex} (${s.date}) • Còn ${s.countdownText} • ${missingRatio}`);
                     return (
                       <Tag
                         key={s.dateMs}

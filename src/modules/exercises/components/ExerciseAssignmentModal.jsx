@@ -628,7 +628,10 @@ export const ExerciseAssignmentModal = ({
                             <div style={{ fontSize: 12, color: '#64748b' }}>
                               <span>✍️ {a.assignedBy || 'Teacher'}</span>
                               <span style={{ margin: '0 6px' }}>•</span>
-                              <span>📅 {a.createdAt ? new Date(a.createdAt).toLocaleDateString('vi-VN') : '—'}</span>
+                              <span>
+                                📅 <strong>{isEnglish ? 'Assigned:' : 'Ngày giao:'}</strong>{' '}
+                                {a.createdAt ? new Date(a.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—'}
+                              </span>
                             </div>
                           </div>
 

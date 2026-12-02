@@ -20,6 +20,17 @@ import { HomeworkAssignmentPanel } from './HomeworkAssignmentPanel';
 
 const { Title, Text, Paragraph } = Typography;
 
+const stripHtmlPreview = (raw = '') =>
+  String(raw || '')
+    .replace(/<\/(p|div|li|br)>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export const StudentAttendancePersonalView = ({
   currentUser,
   myClass,
@@ -132,7 +143,8 @@ export const StudentAttendancePersonalView = ({
             );
           }
 
-          const isLong = feedback.length > 90;
+          const cleanFeedback = stripHtmlPreview(feedback);
+          const isLong = cleanFeedback.length > 90;
           return (
             <div
               style={{
@@ -157,7 +169,7 @@ export const StudentAttendancePersonalView = ({
                 </Tag>
               </div>
               <div style={{ color: '#1f1f1f', fontSize: 12.5, lineHeight: '19px', fontStyle: 'italic' }}>
-                "{isLong ? `${feedback.slice(0, 85)}...` : feedback}"
+                "{isLong ? `${cleanFeedback.slice(0, 85)}...` : cleanFeedback}"
               </div>
               {isLong && (
                 <div style={{ marginTop: 4, textAlign: 'right' }}>

@@ -1,7 +1,7 @@
 {
   "name": "lakeducation",
   "private": true,
-  "version": "1.2.218",
+  "version": "1.2.219",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -20,14 +20,15 @@
     "test:emulator:seed": "LAK_USE_FIREBASE_EMULATOR=true node scripts/seed_local_emulator.js",
     "test:emulator:cleanup": "LAK_USE_FIREBASE_EMULATOR=true node scripts/cleanup_local_emulator.js",
     "clone:doc": "node scripts/sync_target_doc.js",
-    "deploy": "npm run build && firebase deploy --project prod --only hosting",
-    "deploy:prod": "npm run build && firebase deploy --project prod --only hosting",
-    "deploy:backup": "npm run build && firebase deploy --project backup --only hosting",
-    "deploy:backup:landing": "npm run build:landing && firebase deploy --project backup --only hosting:landing",
-    "deploy:backup:erp": "npm run build:erp && firebase deploy --project backup --only hosting:erp",
-    "deploy:dev": "npm run build && firebase deploy --project dev --only hosting",
-    "deploy:dev:landing": "npm run build:landing && firebase deploy --project dev --only hosting:landing",
-    "deploy:dev:erp": "npm run build:erp && firebase deploy --project dev --only hosting:erp",
+    "test:deploy-gate": "node scripts/run_master_deploy_gate.mjs",
+    "deploy": "npm run test:deploy-gate && npm run build && firebase deploy --project prod --only hosting",
+    "deploy:prod": "npm run test:deploy-gate && npm run build && firebase deploy --project prod --only hosting",
+    "deploy:backup": "npm run test:deploy-gate && npm run build && firebase deploy --project backup --only hosting",
+    "deploy:backup:landing": "npm run test:deploy-gate && npm run build:landing && firebase deploy --project backup --only hosting:landing",
+    "deploy:backup:erp": "npm run test:deploy-gate && npm run build:erp && firebase deploy --project backup --only hosting:erp",
+    "deploy:dev": "npm run test:deploy-gate && npm run build && firebase deploy --project dev --only hosting",
+    "deploy:dev:landing": "npm run test:deploy-gate && npm run build:landing && firebase deploy --project dev --only hosting:landing",
+    "deploy:dev:erp": "npm run test:deploy-gate && npm run build:erp && firebase deploy --project dev --only hosting:erp",
     "lint": "oxlint"
   },
   "dependencies": {
@@ -56,9 +57,9 @@
     "vite": "^8.2.2"
   },
   "buildMeta": {
-    "date": "20261126",
-    "dailySeq": 2,
-    "buildId": "2026112602v",
-    "updatedAt": "2026-11-26T15:31:21.376Z"
+    "date": "20261202",
+    "dailySeq": 1,
+    "buildId": "2026120201v",
+    "updatedAt": "2026-12-02T06:01:27.803Z"
   }
 }

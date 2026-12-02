@@ -1,7 +1,6 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
 import { Button, Space, Tooltip, Divider } from 'antd';
 import {
   BoldOutlined,
@@ -15,6 +14,7 @@ import {
   ClearOutlined,
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { useTipTapUpdateHandler, useTipTapPropSync } from '../../hooks/useTipTapValueSync';
 
 /**
  * Utility function to strip HTML tags safely for table/card summary previews
@@ -38,6 +38,12 @@ export const BaseRichTextEditor = ({
 }) => {
   const { isEnglish } = useLanguage();
 
+  const {
+    handleEditorUpdate,
+    lastEmittedHtmlRef,
+    normalizeRef,
+  } = useTipTapUpdateHandler(onChange, (val) => val || '');
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -45,26 +51,17 @@ export const BaseRichTextEditor = ({
           levels: [2, 3],
         },
       }),
-      Underline,
     ],
     content: value || '',
-    onUpdate: ({ editor: ed }) => {
-      const html = ed.getHTML();
-      const cleanHtml = ed.isEmpty ? '' : html;
-      if (typeof onChange === 'function') {
-        onChange(cleanHtml);
-      }
-    },
+    onUpdate: handleEditorUpdate,
   });
 
-  useEffect(() => {
-    if (editor && value !== undefined) {
-      const currentHtml = editor.getHTML();
-      if (value !== currentHtml && (value !== '' || !editor.isEmpty)) {
-        editor.commands.setContent(value || '', false);
-      }
-    }
-  }, [value, editor]);
+  useTipTapPropSync({
+    editor,
+    value,
+    lastEmittedHtmlRef,
+    normalizeRef,
+  });
 
   if (!editor) {
     return null;
@@ -89,6 +86,7 @@ export const BaseRichTextEditor = ({
     >
       {/* 1. Thanh Công Cụ Toolbar */}
       <div
+        onMouseDown={(e) => e.preventDefault()}
         style={{
           background: '#f8fafc',
           borderBottom: '1px solid #e2e8f0',

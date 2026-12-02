@@ -1,0 +1,14 @@
+rules_version = '2';
+// Isolated emulator fixture only; do not deploy this file.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /classes/{id} {
+      allow list: if true;
+      allow get, write: if id.matches('QC_LESSON_TX_.*');
+      match /lesson_plans/{session} { allow read, write: if id.matches('QC_LESSON_TX_.*'); }
+    }
+    match /lesson_questions/{id} { allow read, write: if id.matches('QA_QC_LESSON_TX_.*'); }
+    match /lesson_reading_logs/{id} { allow read, write: if id.matches('.*QC_LESSON_TX_.*'); }
+    match /notifications/{id} { allow read, write: if id.matches('QC_PERSIST_.*'); }
+  }
+}

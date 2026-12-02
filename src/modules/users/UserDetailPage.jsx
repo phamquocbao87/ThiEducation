@@ -66,6 +66,7 @@ import { DriveStorageService } from '../../core/services/DriveStorageService';
 import { formatScheduleForViewer, findScheduleConflictsInClassList } from '../../shared/utils/scheduleUtils';
 import { localizePosition, localizeDepartment } from '../../shared/utils/taxonomyUtils';
 import { AdminAuditInfo } from '../../shared/components/AdminAuditInfo';
+import { StudentIxlAccountBanner } from '../../shared/components/StudentIxlAccountBanner';
 import { ClassService } from '../courses/services/ClassService';
 import { DEFAULT_ACTIVE_CLASSES } from './UserRegistrationPage';
 import {
@@ -229,7 +230,7 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
           setLinkedClasses(actualClasses.filter((c) => c.teacherId === targetCode));
         } else if (data.role === 'student') {
           const studentClassIds = Array.isArray(data.enrolledClassIds) ? data.enrolledClassIds : [];
-          setLinkedClasses(actualClasses.filter((c) => 
+          setLinkedClasses(actualClasses.filter((c) =>
             (Array.isArray(c.studentIds) && c.studentIds.includes(targetCode)) ||
             studentClassIds.includes(c.id) ||
             studentClassIds.includes(c.classId)
@@ -292,6 +293,9 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
         level: data.level || 'G1',
         parentName: data.parentName || '',
         parentPhone: data.parentPhone || data.phoneNumber || '',
+        ixlUsername: data.ixlUsername || '',
+        ixlPassword: data.ixlPassword || '',
+        ixlSigninUrl: data.ixlSigninUrl || '',
         attendanceRate: data.attendanceRate !== undefined ? data.attendanceRate : 96,
         tuitionStatus: data.tuitionStatus || 'Chờ đối soát',
         academicNotes: data.academicNotes || '',
@@ -621,6 +625,15 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
         updatePayload.level = editDerivedLevels.join(', ') || user?.level || 'Wonders ELA';
         updatePayload.tuitionStatus = user?.tuitionStatus || 'Chờ đối soát';
         updatePayload.parentPhone = values.parentPhone || values.phoneNumber || user?.parentPhone || '';
+        updatePayload.ixlUsername = canModifyStudentClasses
+          ? String(values.ixlUsername ?? user?.ixlUsername ?? '').trim()
+          : (user?.ixlUsername || '');
+        updatePayload.ixlPassword = canModifyStudentClasses
+          ? String(values.ixlPassword ?? user?.ixlPassword ?? '').trim()
+          : (user?.ixlPassword || '');
+        updatePayload.ixlSigninUrl = canModifyStudentClasses
+          ? String(values.ixlSigninUrl ?? user?.ixlSigninUrl ?? '').trim()
+          : (user?.ixlSigninUrl || '');
       }
 
       if (values.newPassword && values.newPassword.trim()) {
@@ -728,8 +741,8 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
             {isEditMode
               ? t('userDetail.cancelReturn')
               : isSelfProfile
-              ? t('userDetail.backToDashboard')
-              : t('userDetail.backToList')}
+                ? t('userDetail.backToDashboard')
+                : t('userDetail.backToList')}
           </Button>
           <Text type="secondary" style={{ fontSize: 13 }}>
             {isSelfProfile
@@ -966,10 +979,10 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
                   isRootAdmin
                     ? t('userDetail.rootAdminNoLock')
                     : !canChangeStatus
-                    ? t('userDetail.noPermStatus')
-                    : isActive
-                    ? t('userDetail.lockAccountPrompt')
-                    : t('userDetail.unlockAccountPrompt')
+                      ? t('userDetail.noPermStatus')
+                      : isActive
+                        ? t('userDetail.lockAccountPrompt')
+                        : t('userDetail.unlockAccountPrompt')
                 }
               >
                 <Switch
@@ -1122,6 +1135,13 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
                       </Descriptions.Item>
                     </Descriptions>
 
+                    {/* Hiển thị ngay Thẻ Tài Khoản IXL của Học viên ở Tab chính */}
+                    {user.role === 'student' && !isTeacherRole && (
+                      <div style={{ marginTop: 16 }}>
+                        <StudentIxlAccountBanner studentUser={user} />
+                      </div>
+                    )}
+
                     {/* Nút Chỉnh Sửa Nhanh cuối Tab (nếu có quyền) */}
                     {canEdit && (
                       <div style={{ marginTop: 24, display: 'flex', justifyContent: 'flex-end' }}>
@@ -1148,7 +1168,7 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
               {
                 key: 'business',
                 label: (
-                  <Space>
+                  <Space data-testid="tab-user-edit-business">
                     <BookOutlined />
                     <span>
                       {isEnglish
@@ -1382,6 +1402,13 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
                           </Descriptions.Item>
                         </Descriptions>
 
+                        {/* Thông tin Tài khoản IXL của Học viên (Cho chính Học viên hoặc Cán bộ quản lý) */}
+                        {!isTeacherRole && (
+                          <div style={{ marginTop: 16 }}>
+                            <StudentIxlAccountBanner studentUser={user} />
+                          </div>
+                        )}
+
                         {/* Đánh Giá & Nhận Xét Tiến Độ Học Tập Từ Giáo Viên Bản Xứ */}
                         <div style={{ marginTop: 20 }}>
                           <Title level={5} style={{ marginBottom: 12, color: '#0f172a' }}>
@@ -1580,9 +1607,9 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
                         <Descriptions.Item label={isEnglish ? 'Department / Unit' : 'Phòng Ban / Đơn Vị Công Tác'}>
                           {localizeDepartment(
                             user.department ||
-                              (user.role === 'accountant'
-                                ? 'Phòng Tài Chính - Kế Toán'
-                                : user.role === 'director'
+                            (user.role === 'accountant'
+                              ? 'Phòng Tài Chính - Kế Toán'
+                              : user.role === 'director'
                                 ? 'Ban Giám Đốc Điều Hành'
                                 : 'Phòng Quản Trị Hệ Thống IT'),
                             isEnglish
@@ -1591,9 +1618,9 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
                         <Descriptions.Item label={isEnglish ? 'Position / Title' : 'Chức Danh Đảm Nhiệm'}>
                           {localizePosition(
                             user.position ||
-                              (user.role === 'accountant'
-                                ? 'Kế toán tổng hợp & Đối soát học phí'
-                                : user.role === 'director'
+                            (user.role === 'accountant'
+                              ? 'Kế toán tổng hợp & Đối soát học phí'
+                              : user.role === 'director'
                                 ? 'Giám đốc Điều hành (CEO)'
                                 : 'Trưởng phòng Hạ tầng IT & Bảo mật'),
                             isEnglish
@@ -1690,12 +1717,12 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
                             log.action === 'CREATE_USER'
                               ? 'blue'
                               : log.action === 'ACTIVATE_USER'
-                              ? 'green'
-                              : log.action === 'DISABLE_USER'
-                              ? 'red'
-                              : log.action === 'LOGIN_SUCCESS'
-                              ? 'cyan'
-                              : 'gold',
+                                ? 'green'
+                                : log.action === 'DISABLE_USER'
+                                  ? 'red'
+                                  : log.action === 'LOGIN_SUCCESS'
+                                    ? 'cyan'
+                                    : 'gold',
                           label: (
                             <span style={{ fontSize: 12, color: '#64748b' }}>
                               {new Date(log.createdAt).toLocaleString(isEnglish ? 'en-US' : 'vi-VN')}
@@ -1735,744 +1762,789 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
           }}
           styles={{ body: { padding: '8px 20px 24px' } }}
         >
-        <Form
-          form={form}
-          layout="vertical"
-          disabled={false}
-          onFinish={handleSave}
-        >
-          {/* Dành riêng cho IT Admin: Bảng thông tin Audit Trail trong chế độ chỉnh sửa */}
-          <AdminAuditInfo record={user} currentUser={currentUser} mode="detail" />
+          <Form
+            form={form}
+            layout="vertical"
+            disabled={false}
+            onFinish={handleSave}
+          >
+            {/* Dành riêng cho IT Admin: Bảng thông tin Audit Trail trong chế độ chỉnh sửa */}
+            <AdminAuditInfo record={user} currentUser={currentUser} mode="detail" />
 
-          <Tabs
-            defaultActiveKey="basic"
-            items={[
-              // ================= TAB 1: THÔNG TIN CÁ NHÂN & LIÊN HỆ =================
-              {
-                key: 'basic',
-                label: (
-                  <Space>
-                    <UserOutlined />
-                    <span>{isEnglish ? 'Personal Info & Contact' : 'Thông Tin Cá Nhân & Liên Hệ'}</span>
-                  </Space>
-                ),
-                children: (
-                  <div style={{ paddingTop: 12 }}>
-                    {/* Hiển thị Cụm Gia Đình nếu có anh chị em liên kết */}
-                    {familyMembers.length > 0 && (
-                      <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: 8, marginBottom: 14 }}>
-                        <Space wrap size={8}>
-                          <Text strong style={{ color: '#166534' }}>👨‍👩‍👧 {isEnglish ? 'Family Cluster:' : 'Cùng Cụm Gia Đình:'}</Text>
-                          <Text type="secondary" style={{ fontSize: 13 }}>
-                            {isEnglish ? `Sharing parent phone with ${familyMembers.length} sibling(s):` : `Đang chia sẻ SĐT phụ huynh với ${familyMembers.length} anh/chị/em:`}
-                          </Text>
-                          {familyMembers.map((m) => (
-                            <Tag
-                              key={m.id || m.code}
-                              color="cyan"
-                              style={{ cursor: 'pointer', fontWeight: 600 }}
-                              onClick={() => navigate(`/user-management/${m.id || m.code}`)}
-                            >
-                              {m.name} ({m.code || m.id})
-                            </Tag>
-                          ))}
-                        </Space>
-                      </div>
-                    )}
-
-                    {/* Hàng 1: Họ và Tên + Tên Tiếng Anh (English Name) */}
-                    <Row gutter={16}>
-                      <Col xs={24} sm={12}>
-                        <Form.Item
-                          name="name"
-                          label={<Text strong>{isEnglish ? 'Full Name (Vietnamese)' : 'Họ và Tên'}</Text>}
-                          rules={[{ required: true, message: isEnglish ? 'Please enter full name' : 'Vui lòng nhập họ và tên' }]}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            prefix={<UserOutlined style={{ color: '#94a3b8' }} />}
-                            placeholder={isEnglish ? 'Enter full name...' : 'Nhập họ và tên...'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              const currentEng = form.getFieldValue('englishName');
-                              if (!currentEng || currentEng === toEnglishName(form.getFieldValue('name'))) {
-                                form.setFieldsValue({ englishName: toEnglishName(val) });
-                              }
-                            }}
-                          />
-                        </Form.Item>
-                      </Col>
-
-                      <Col xs={24} sm={12}>
-                        <Form.Item
-                          name="englishName"
-                          label={<Text strong>{isEnglish ? 'English Name' : 'Tên Tiếng Anh (English Name)'}</Text>}
-                          rules={[{ required: true, message: isEnglish ? 'Please enter English name' : 'Vui lòng nhập tên tiếng Anh' }]}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            prefix={<GlobalOutlined style={{ color: '#0284c7' }} />}
-                            placeholder={isEnglish ? 'e.g. Bao Thu, Leo, Anna...' : 'VD: Bao Thu, Leo, Anna...'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    {/* Hàng 2: Số Điện Thoại 1 (Chính - Bắt buộc) + Số Điện Thoại 2 (Phụ - Tùy chọn) */}
-                    <Row gutter={16}>
-                      <Col xs={24} sm={12}>
-                        <Form.Item
-                          name="phoneNumber"
-                          label={<Text strong>{isEnglish ? 'Primary Phone (Required)' : 'Số Điện Thoại 1 (Chính - Bắt Buộc)'}</Text>}
-                          rules={[
-                            { required: true, message: isEnglish ? 'Please enter primary phone' : 'Vui lòng nhập số điện thoại chính' },
-                            { pattern: /^[0-9+\s\-().]{8,15}$/, message: isEnglish ? 'Invalid phone number' : 'Số điện thoại không hợp lệ' },
-                          ]}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            prefix={<PhoneOutlined style={{ color: '#0284c7' }} />}
-                            placeholder="0909 509 116"
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                          />
-                        </Form.Item>
-                      </Col>
-
-                      <Col xs={24} sm={12}>
-                        <Form.Item
-                          name="secondaryPhone"
-                          label={<Text strong>{isEnglish ? 'Secondary Phone (Optional, No Login)' : 'Số Điện Thoại 2 (Phụ - Tùy Chọn, Không Dùng Đăng Nhập)'}</Text>}
-                          rules={[]}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            prefix={<PhoneOutlined style={{ color: '#16a34a' }} />}
-                            placeholder={isEnglish ? 'e.g. 0989 557 230 (Parent 2)' : 'VD: 0989 557 230 (SĐT Bố/Mẹ 2)'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    {/* Hàng 3: Địa Chỉ Email + Cụm Gia Đình */}
-                    <Row gutter={16}>
-                      <Col xs={24} sm={12}>
-                        <Form.Item
-                          name="email"
-                          dependencies={['role']}
-                          label={
-                            <Text strong>
-                              {isTargetStudent
-                                ? (isEnglish ? 'Email Address (Optional)' : 'Địa Chỉ Email (Không bắt buộc)')
-                                : (isEnglish ? 'Email Address (Required)' : 'Địa Chỉ Email Đăng Nhập (Bắt Buộc)')}
+            <Tabs
+              defaultActiveKey="basic"
+              items={[
+                // ================= TAB 1: THÔNG TIN CÁ NHÂN & LIÊN HỆ =================
+                {
+                  key: 'basic',
+                  label: (
+                    <Space>
+                      <UserOutlined />
+                      <span>{isEnglish ? 'Personal Info & Contact' : 'Thông Tin Cá Nhân & Liên Hệ'}</span>
+                    </Space>
+                  ),
+                  children: (
+                    <div style={{ paddingTop: 12 }}>
+                      {/* Hiển thị Cụm Gia Đình nếu có anh chị em liên kết */}
+                      {familyMembers.length > 0 && (
+                        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 14px', borderRadius: 8, marginBottom: 14 }}>
+                          <Space wrap size={8}>
+                            <Text strong style={{ color: '#166534' }}>👨‍👩‍👧 {isEnglish ? 'Family Cluster:' : 'Cùng Cụm Gia Đình:'}</Text>
+                            <Text type="secondary" style={{ fontSize: 13 }}>
+                              {isEnglish ? `Sharing parent phone with ${familyMembers.length} sibling(s):` : `Đang chia sẻ SĐT phụ huynh với ${familyMembers.length} anh/chị/em:`}
                             </Text>
-                          }
-                          rules={[
-                            ...(isTargetStudent ? [] : [{ required: true, message: isEnglish ? 'Please enter email' : 'Vui lòng nhập email công vụ' }]),
-                            {
-                              validator: (_, value) => {
-                                if (!value || !value.trim()) return Promise.resolve();
-                                const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-                                if (!emailRegex.test(value.trim())) {
-                                  return Promise.reject(new Error(isEnglish ? 'Invalid email format' : 'Email không hợp lệ'));
-                                }
-                                return Promise.resolve();
-                              },
-                            },
-                          ]}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            prefix={<MailOutlined style={{ color: '#94a3b8' }} />}
-                            placeholder={isTargetStudent ? (isEnglish ? 'student@gmail.com (optional)' : 'hocvien@gmail.com (hoặc để trống)') : 'email@lakeducation.com'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                          />
-                        </Form.Item>
-                      </Col>
+                            {familyMembers.map((m) => (
+                              <Tag
+                                key={m.id || m.code}
+                                color="cyan"
+                                style={{ cursor: 'pointer', fontWeight: 600 }}
+                                onClick={() => navigate(`/user-management/${m.id || m.code}`)}
+                              >
+                                {m.name} ({m.code || m.id})
+                              </Tag>
+                            ))}
+                          </Space>
+                        </div>
+                      )}
 
-                      <Col xs={24} sm={12}>
-                        <Form.Item
-                          name="familyId"
-                          label={<Text strong>{isEnglish ? 'Family Cluster ID' : 'Mã Cụm Gia Đình'}</Text>}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            disabled
-                            placeholder={isEnglish ? 'FAM_09xxxxxxxx (Auto-assigned)' : 'FAM_09xxxxxxxx (Tự động gán)'}
-                            style={{ width: '100%', height: 38, borderRadius: 8, background: '#f8fafc' }}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    {/* Hàng 3: Giới Tính + Ngày Sinh + Quốc Tịch */}
-                    <Row gutter={16}>
-                      <Col xs={24} sm={8} md={8}>
-                        <Form.Item
-                          name="gender"
-                          label={<Text strong>{isEnglish ? 'Gender' : 'Giới Tính'}</Text>}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Select style={{ width: '100%', height: 38, borderRadius: 8 }}>
-                            <Option value="Nam">{isEnglish ? 'Male' : 'Nam'}</Option>
-                            <Option value="Nữ">{isEnglish ? 'Female' : 'Nữ'}</Option>
-                            <Option value="Khác">{isEnglish ? 'Other' : 'Khác'}</Option>
-                          </Select>
-                        </Form.Item>
-                      </Col>
-
-                      <Col xs={24} sm={8} md={8}>
-                        <Form.Item
-                          name="dateOfBirth"
-                          label={<Text strong>{isEnglish ? 'Date of Birth' : 'Ngày Sinh'}</Text>}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <DatePicker
-                            format={isEnglish ? ['MM/DD/YYYY', 'YYYY-MM-DD', 'DD/MM/YYYY'] : ['DD/MM/YYYY', 'YYYY-MM-DD']}
-                            placeholder={isEnglish ? 'MM/DD/YYYY' : 'DD/MM/YYYY'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                            allowClear
-                          />
-                        </Form.Item>
-                      </Col>
-
-                      <Col xs={24} sm={8} md={8}>
-                        <Form.Item
-                          name="nationality"
-                          label={<Text strong>{isEnglish ? 'Nationality' : 'Quốc Tịch'}</Text>}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Select
-                            placeholder={isEnglish ? 'Select nationality' : 'Chọn quốc tịch'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                            optionLabelProp="label"
-                          >
-                            {NATIONALITY_OPTIONS.map((item) => {
-                              const displayLabel = isEnglish ? item.labelEn : item.labelVi;
-                              return (
-                                <Select.Option
-                                  key={item.value}
-                                  value={item.value}
-                                  label={displayLabel}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                    <span style={{ fontSize: 16 }}>{item.flag}</span>
-                                    <span>{displayLabel.replace(/^[^\s]+\s/, '')}</span>
-                                  </div>
-                                </Select.Option>
-                              );
-                            })}
-                          </Select>
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    {/* Hàng 4: Số CCCD + Tỉnh/Thành Phố + Địa Chỉ */}
-                    <Row gutter={16}>
-                      <Col xs={24} sm={8} md={8}>
-                        <Form.Item
-                          name="idCardNumber"
-                          label={<Text strong>{isEnglish ? 'Citizen ID / Passport' : 'Số CCCD / Hộ Chiếu / Mã Định Danh'}</Text>}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            prefix={<IdcardOutlined style={{ color: '#94a3b8' }} />}
-                            placeholder={isEnglish ? 'Enter ID number or passport...' : 'Nhập số CCCD hoặc Passport...'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                          />
-                        </Form.Item>
-                      </Col>
-
-                      <Col xs={24} sm={8} md={8}>
-                        <Form.Item
-                          name="city"
-                          label={<Text strong>{isEnglish ? 'City / Province' : 'Tỉnh / Thành Phố'}</Text>}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            placeholder={isEnglish ? 'Ho Chi Minh City' : 'TP. Hồ Chí Minh'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                          />
-                        </Form.Item>
-                      </Col>
-
-                      <Col xs={24} sm={8} md={8}>
-                        <Form.Item
-                          name="address"
-                          label={<Text strong>{isEnglish ? 'Permanent / Current Address' : 'Địa Chỉ Thường Trú / Tạm Trú'}</Text>}
-                          style={{ marginBottom: 14 }}
-                        >
-                          <Input
-                            prefix={<HomeOutlined style={{ color: '#94a3b8' }} />}
-                            placeholder={isEnglish ? 'Street address, ward, district...' : 'Số nhà, tên đường, phường/xã, quận/huyện...'}
-                            style={{ width: '100%', height: 38, borderRadius: 8 }}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    <Divider style={{ margin: '8px 0 14px' }} />
-
-                    {/* Phương thức đăng nhập và Bảo mật */}
-                    <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                      <Title level={5} style={{ margin: '0 0 10px 0', color: '#1e293b' }}>
-                        <SafetyCertificateOutlined style={{ marginRight: 6, color: '#1890ff' }} />
-                        {isEnglish ? 'Authentication & Login Methods' : 'Phương Thức Xác Thực Đăng Nhập'}
-                      </Title>
-                      <Row gutter={20} align="middle">
+                      {/* Hàng 1: Họ và Tên + Tên Tiếng Anh (English Name) */}
+                      <Row gutter={16}>
                         <Col xs={24} sm={12}>
-                          <Text type="secondary" style={{ display: 'block', marginBottom: 6 }}>
-                            {isEnglish ? 'Allowed login methods by system policy:' : 'Các phương thức được phép theo quy chuẩn hệ thống:'}
-                          </Text>
-                          {isGmail ? (
-                            <Space size={8}>
-                              <Tag icon={<GoogleOutlined />} color="orange" style={{ padding: '3px 8px', fontSize: 12 }}>
-                                {isEnglish ? 'Google OAuth (1-Tap)' : 'Google OAuth (1 chạm)'}
-                              </Tag>
-                              <Tag icon={<KeyOutlined />} color="default" style={{ padding: '3px 8px', fontSize: 12 }}>
-                                {isEnglish ? 'Email + Password' : 'Email + Mật Khẩu'}
-                              </Tag>
-                            </Space>
-                          ) : (
-                            <Tag icon={<KeyOutlined />} color="default" style={{ padding: '3px 8px', fontSize: 12 }}>
-                              {isEnglish ? 'Email + Password (Official)' : 'Email + Mật Khẩu (Email công vụ)'}
-                            </Tag>
-                          )}
+                          <Form.Item
+                            name="name"
+                            label={<Text strong>{isEnglish ? 'Full Name (Vietnamese)' : 'Họ và Tên'}</Text>}
+                            rules={[{ required: true, message: isEnglish ? 'Please enter full name' : 'Vui lòng nhập họ và tên' }]}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Input
+                              prefix={<UserOutlined style={{ color: '#94a3b8' }} />}
+                              placeholder={isEnglish ? 'Enter full name...' : 'Nhập họ và tên...'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const currentEng = form.getFieldValue('englishName');
+                                if (!currentEng || currentEng === toEnglishName(form.getFieldValue('name'))) {
+                                  form.setFieldsValue({ englishName: toEnglishName(val) });
+                                }
+                              }}
+                            />
+                          </Form.Item>
                         </Col>
 
                         <Col xs={24} sm={12}>
                           <Form.Item
-                            name="newPassword"
-                            label={<Text strong>{isEnglish ? 'Reset Password (Leave blank to keep unchanged)' : 'Đặt Lại Mật Khẩu Mới (Để trống nếu không đổi)'}</Text>}
-                            style={{ margin: 0 }}
+                            name="englishName"
+                            label={<Text strong>{isEnglish ? 'English Name' : 'Tên Tiếng Anh (English Name)'}</Text>}
+                            rules={[{ required: true, message: isEnglish ? 'Please enter English name' : 'Vui lòng nhập tên tiếng Anh' }]}
+                            style={{ marginBottom: 14 }}
                           >
-                            <Input.Password
-                              prefix={<LockOutlined style={{ color: '#94a3b8' }} />}
-                              placeholder={isEnglish ? 'Enter new password (min 6 characters)...' : 'Nhập mật khẩu mới (tối thiểu 6 ký tự)...'}
-                              style={{ borderRadius: 8 }}
+                            <Input
+                              prefix={<GlobalOutlined style={{ color: '#0284c7' }} />}
+                              placeholder={isEnglish ? 'e.g. Bao Thu, Leo, Anna...' : 'VD: Bao Thu, Leo, Anna...'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
                             />
                           </Form.Item>
                         </Col>
                       </Row>
-                    </div>
-                  </div>
-                ),
-              },
 
-              // ================= TAB 2: NGHIỆP VỤ & PHÂN QUYỀN THEO ROLE =================
-              {
-                key: 'business',
-                label: (
-                  <Space>
-                    <BookOutlined />
-                    <span>
-                      {isEnglish
-                        ? `Professional & Role (${ROLE_LABELS.en?.[user.role] || user.role})`
-                        : `Nghiệp Vụ & Phân Quyền (${ROLE_LABELS.vi?.[user.role] || user.role})`}
-                    </span>
-                  </Space>
-                ),
-                children: (
-                  <div style={{ paddingTop: 12 }}>
-                    {/* Phần Phân Quyền Hệ Thống */}
-                    <Row gutter={20}>
-                      <Col xs={24} sm={12} md={12}>
-                        <Form.Item
-                          name="role"
-                          label={<Text strong>{isEnglish ? 'System RBAC Role' : 'Vai Trò Hệ Thống (RBAC Role)'}</Text>}
-                          tooltip={
-                            isAdmin
-                              ? (isEnglish ? 'Only IT Admin is permitted to change roles' : 'Chỉ IT Admin được phép thay đổi vai trò')
-                              : (isEnglish ? 'You do not have permission to change roles' : 'Bạn không có quyền đổi vai trò')
-                          }
-                        >
-                          <Select
-                            disabled={!isAdmin || user.id === 'ADM001'}
-                            style={{ borderRadius: 8 }}
-                          >
-                            {Object.values(USER_ROLES).map((role) => (
-                              <Option key={role} value={role}>
-                                <Tag color={ROLE_COLORS[role]} style={{ marginRight: 6 }}>
-                                  {role.toUpperCase()}
-                                </Tag>
-                                {isEnglish ? (ROLE_LABELS.en?.[role] || role) : (ROLE_LABELS.vi?.[role] || role)}
-                              </Option>
-                            ))}
-                          </Select>
-                        </Form.Item>
-                      </Col>
-
-                      <Col xs={24} sm={12} md={12}>
-                        <Form.Item
-                          name="extraInfo"
-                          label={<Text strong>{isEnglish ? 'Operational Notes / Position' : 'Ghi Chú Nghiệp Vụ / Chức Danh'}</Text>}
-                        >
-                          <Input
-                            disabled={!canEditSensitive}
-                            placeholder={isEnglish ? 'Assignment notes, department or quota...' : 'Ghi chú phân công, phòng ban hoặc định mức...'}
-                            style={{ borderRadius: 8 }}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    <Divider style={{ margin: '10px 0 20px' }}>
-                      <Text type="secondary" style={{ fontSize: 13, textTransform: 'uppercase' }}>
-                        {isEnglish ? 'Role-Specific Details:' : 'Thông tin chi tiết đặc thù cho vai trò:'}{' '}
-                        {isEnglish ? (ROLE_LABELS.en?.[user.role] || user.role) : (ROLE_LABELS.vi?.[user.role] || user.role)}
-                      </Text>
-                    </Divider>
-
-                    {/* Dynamic Fields: DÀNH CHO HỌC VIÊN (Student) */}
-                    {user.role === 'student' && (
-                      <Row gutter={[16, 12]}>
-                        <Col span={24}>
+                      {/* Hàng 2: Số Điện Thoại 1 (Chính - Bắt buộc) + Số Điện Thoại 2 (Phụ - Tùy chọn) */}
+                      <Row gutter={16}>
+                        <Col xs={24} sm={12}>
                           <Form.Item
-                            name="enrolledClassIds"
+                            name="phoneNumber"
+                            label={<Text strong>{isEnglish ? 'Primary Phone (Required)' : 'Số Điện Thoại 1 (Chính - Bắt Buộc)'}</Text>}
+                            rules={[
+                              { required: true, message: isEnglish ? 'Please enter primary phone' : 'Vui lòng nhập số điện thoại chính' },
+                              { pattern: /^[0-9+\s\-().]{8,15}$/, message: isEnglish ? 'Invalid phone number' : 'Số điện thoại không hợp lệ' },
+                            ]}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Input
+                              prefix={<PhoneOutlined style={{ color: '#0284c7' }} />}
+                              placeholder="0909 509 116"
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                            />
+                          </Form.Item>
+                        </Col>
+
+                        <Col xs={24} sm={12}>
+                          <Form.Item
+                            name="secondaryPhone"
+                            label={<Text strong>{isEnglish ? 'Secondary Phone (Optional, No Login)' : 'Số Điện Thoại 2 (Phụ - Tùy Chọn, Không Dùng Đăng Nhập)'}</Text>}
+                            rules={[]}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Input
+                              prefix={<PhoneOutlined style={{ color: '#16a34a' }} />}
+                              placeholder={isEnglish ? 'e.g. 0989 557 230 (Parent 2)' : 'VD: 0989 557 230 (SĐT Bố/Mẹ 2)'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                            />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+
+                      {/* Hàng 3: Địa Chỉ Email + Cụm Gia Đình */}
+                      <Row gutter={16}>
+                        <Col xs={24} sm={12}>
+                          <Form.Item
+                            name="email"
+                            dependencies={['role']}
                             label={
-                              <Space size={6}>
-                                <Text strong>{isEnglish ? 'Enrolled Classes' : 'Lớp Học Online Ghi Danh'}</Text>
-                                <Tag color="blue" style={{ fontSize: 11, fontWeight: 600 }}>{isEnglish ? 'Multiple Classes' : 'Nhiều Lớp'}</Tag>
-                              </Space>
+                              <Text strong>
+                                {isTargetStudent
+                                  ? (isEnglish ? 'Email Address (Optional)' : 'Địa Chỉ Email (Không bắt buộc)')
+                                  : (isEnglish ? 'Email Address (Required)' : 'Địa Chỉ Email Đăng Nhập (Bắt Buộc)')}
+                              </Text>
                             }
-                            extra={
-                              isStudentRole ? (
-                                <span style={{ fontSize: 12, color: '#64748b' }}>
-                                  🔒 {isEnglish
-                                    ? 'Enrolled classes are assigned by the Academic department. Contact your Academic advisor to change classes.'
-                                    : 'Lớp học ghi danh do Giáo vụ phân bổ. Vui lòng liên hệ Giáo vụ để thay đổi lớp học.'}
-                                </span>
-                              ) : (
-                                <span style={{ fontSize: 12, color: '#64748b' }}>
-                                  {isEnglish
-                                    ? '💡 Each student can enroll in multiple online classes. The system automatically detects and prevents Zoom timetable conflicts.'
-                                    : '💡 Mỗi học viên có thể đăng ký nhiều lớp học online. Hệ thống sẽ tự động phát hiện và chặn trùng khung giờ học trực tuyến Zoom.'}
-                                </span>
-                              )
+                            rules={[
+                              ...(isTargetStudent ? [] : [{ required: true, message: isEnglish ? 'Please enter email' : 'Vui lòng nhập email công vụ' }]),
+                              {
+                                validator: (_, value) => {
+                                  if (!value || !value.trim()) return Promise.resolve();
+                                  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+                                  if (!emailRegex.test(value.trim())) {
+                                    return Promise.reject(new Error(isEnglish ? 'Invalid email format' : 'Email không hợp lệ'));
+                                  }
+                                  return Promise.resolve();
+                                },
+                              },
+                            ]}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Input
+                              prefix={<MailOutlined style={{ color: '#94a3b8' }} />}
+                              placeholder={isTargetStudent ? (isEnglish ? 'student@gmail.com (optional)' : 'hocvien@gmail.com (hoặc để trống)') : 'email@lakeducation.com'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                            />
+                          </Form.Item>
+                        </Col>
+
+                        <Col xs={24} sm={12}>
+                          <Form.Item
+                            name="familyId"
+                            label={<Text strong>{isEnglish ? 'Family Cluster ID' : 'Mã Cụm Gia Đình'}</Text>}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Input
+                              disabled
+                              placeholder={isEnglish ? 'FAM_09xxxxxxxx (Auto-assigned)' : 'FAM_09xxxxxxxx (Tự động gán)'}
+                              style={{ width: '100%', height: 38, borderRadius: 8, background: '#f8fafc' }}
+                            />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+
+                      {/* Hàng 3: Giới Tính + Ngày Sinh + Quốc Tịch */}
+                      <Row gutter={16}>
+                        <Col xs={24} sm={8} md={8}>
+                          <Form.Item
+                            name="gender"
+                            label={<Text strong>{isEnglish ? 'Gender' : 'Giới Tính'}</Text>}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Select style={{ width: '100%', height: 38, borderRadius: 8 }}>
+                              <Option value="Nam">{isEnglish ? 'Male' : 'Nam'}</Option>
+                              <Option value="Nữ">{isEnglish ? 'Female' : 'Nữ'}</Option>
+                              <Option value="Khác">{isEnglish ? 'Other' : 'Khác'}</Option>
+                            </Select>
+                          </Form.Item>
+                        </Col>
+
+                        <Col xs={24} sm={8} md={8}>
+                          <Form.Item
+                            name="dateOfBirth"
+                            label={<Text strong>{isEnglish ? 'Date of Birth' : 'Ngày Sinh'}</Text>}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <DatePicker
+                              format={isEnglish ? ['MM/DD/YYYY', 'YYYY-MM-DD', 'DD/MM/YYYY'] : ['DD/MM/YYYY', 'YYYY-MM-DD']}
+                              placeholder={isEnglish ? 'MM/DD/YYYY' : 'DD/MM/YYYY'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                              allowClear
+                            />
+                          </Form.Item>
+                        </Col>
+
+                        <Col xs={24} sm={8} md={8}>
+                          <Form.Item
+                            name="nationality"
+                            label={<Text strong>{isEnglish ? 'Nationality' : 'Quốc Tịch'}</Text>}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Select
+                              placeholder={isEnglish ? 'Select nationality' : 'Chọn quốc tịch'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                              optionLabelProp="label"
+                            >
+                              {NATIONALITY_OPTIONS.map((item) => {
+                                const displayLabel = isEnglish ? item.labelEn : item.labelVi;
+                                return (
+                                  <Select.Option
+                                    key={item.value}
+                                    value={item.value}
+                                    label={displayLabel}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                      <span style={{ fontSize: 16 }}>{item.flag}</span>
+                                      <span>{displayLabel.replace(/^[^\s]+\s/, '')}</span>
+                                    </div>
+                                  </Select.Option>
+                                );
+                              })}
+                            </Select>
+                          </Form.Item>
+                        </Col>
+                      </Row>
+
+                      {/* Hàng 4: Số CCCD + Tỉnh/Thành Phố + Địa Chỉ */}
+                      <Row gutter={16}>
+                        <Col xs={24} sm={8} md={8}>
+                          <Form.Item
+                            name="idCardNumber"
+                            label={<Text strong>{isEnglish ? 'Citizen ID / Passport' : 'Số CCCD / Hộ Chiếu / Mã Định Danh'}</Text>}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Input
+                              prefix={<IdcardOutlined style={{ color: '#94a3b8' }} />}
+                              placeholder={isEnglish ? 'Enter ID number or passport...' : 'Nhập số CCCD hoặc Passport...'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                            />
+                          </Form.Item>
+                        </Col>
+
+                        <Col xs={24} sm={8} md={8}>
+                          <Form.Item
+                            name="city"
+                            label={<Text strong>{isEnglish ? 'City / Province' : 'Tỉnh / Thành Phố'}</Text>}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Input
+                              placeholder={isEnglish ? 'Ho Chi Minh City' : 'TP. Hồ Chí Minh'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                            />
+                          </Form.Item>
+                        </Col>
+
+                        <Col xs={24} sm={8} md={8}>
+                          <Form.Item
+                            name="address"
+                            label={<Text strong>{isEnglish ? 'Permanent / Current Address' : 'Địa Chỉ Thường Trú / Tạm Trú'}</Text>}
+                            style={{ marginBottom: 14 }}
+                          >
+                            <Input
+                              prefix={<HomeOutlined style={{ color: '#94a3b8' }} />}
+                              placeholder={isEnglish ? 'Street address, ward, district...' : 'Số nhà, tên đường, phường/xã, quận/huyện...'}
+                              style={{ width: '100%', height: 38, borderRadius: 8 }}
+                            />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+
+                      <Divider style={{ margin: '8px 0 14px' }} />
+
+                      {/* Phương thức đăng nhập và Bảo mật */}
+                      <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                        <Title level={5} style={{ margin: '0 0 10px 0', color: '#1e293b' }}>
+                          <SafetyCertificateOutlined style={{ marginRight: 6, color: '#1890ff' }} />
+                          {isEnglish ? 'Authentication & Login Methods' : 'Phương Thức Xác Thực Đăng Nhập'}
+                        </Title>
+                        <Row gutter={20} align="middle">
+                          <Col xs={24} sm={12}>
+                            <Text type="secondary" style={{ display: 'block', marginBottom: 6 }}>
+                              {isEnglish ? 'Allowed login methods by system policy:' : 'Các phương thức được phép theo quy chuẩn hệ thống:'}
+                            </Text>
+                            {isGmail ? (
+                              <Space size={8}>
+                                <Tag icon={<GoogleOutlined />} color="orange" style={{ padding: '3px 8px', fontSize: 12 }}>
+                                  {isEnglish ? 'Google OAuth (1-Tap)' : 'Google OAuth (1 chạm)'}
+                                </Tag>
+                                <Tag icon={<KeyOutlined />} color="default" style={{ padding: '3px 8px', fontSize: 12 }}>
+                                  {isEnglish ? 'Email + Password' : 'Email + Mật Khẩu'}
+                                </Tag>
+                              </Space>
+                            ) : (
+                              <Tag icon={<KeyOutlined />} color="default" style={{ padding: '3px 8px', fontSize: 12 }}>
+                                {isEnglish ? 'Email + Password (Official)' : 'Email + Mật Khẩu (Email công vụ)'}
+                              </Tag>
+                            )}
+                          </Col>
+
+                          <Col xs={24} sm={12}>
+                            <Form.Item
+                              name="newPassword"
+                              label={<Text strong>{isEnglish ? 'Reset Password (Leave blank to keep unchanged)' : 'Đặt Lại Mật Khẩu Mới (Để trống nếu không đổi)'}</Text>}
+                              style={{ margin: 0 }}
+                            >
+                              <Input.Password
+                                prefix={<LockOutlined style={{ color: '#94a3b8' }} />}
+                                placeholder={isEnglish ? 'Enter new password (min 6 characters)...' : 'Nhập mật khẩu mới (tối thiểu 6 ký tự)...'}
+                                style={{ borderRadius: 8 }}
+                              />
+                            </Form.Item>
+                          </Col>
+                        </Row>
+                      </div>
+                    </div>
+                  ),
+                },
+
+                // ================= TAB 2: NGHIỆP VỤ & PHÂN QUYỀN THEO ROLE =================
+                {
+                  key: 'business',
+                  label: (
+                    <Space data-testid="tab-user-edit-business">
+                      <BookOutlined />
+                      <span>
+                        {isEnglish
+                          ? `Professional & Role (${ROLE_LABELS.en?.[user.role] || user.role})`
+                          : `Nghiệp Vụ & Phân Quyền (${ROLE_LABELS.vi?.[user.role] || user.role})`}
+                      </span>
+                    </Space>
+                  ),
+                  children: (
+                    <div style={{ paddingTop: 12 }}>
+                      {/* Phần Phân Quyền Hệ Thống */}
+                      <Row gutter={20}>
+                        <Col xs={24} sm={12} md={12}>
+                          <Form.Item
+                            name="role"
+                            label={<Text strong>{isEnglish ? 'System RBAC Role' : 'Vai Trò Hệ Thống (RBAC Role)'}</Text>}
+                            tooltip={
+                              isAdmin
+                                ? (isEnglish ? 'Only IT Admin is permitted to change roles' : 'Chỉ IT Admin được phép thay đổi vai trò')
+                                : (isEnglish ? 'You do not have permission to change roles' : 'Bạn không có quyền đổi vai trò')
                             }
                           >
                             <Select
-                              mode="multiple"
-                              placeholder={isEnglish ? 'Select 1 or more Zoom classes...' : 'Chọn 1 hoặc nhiều lớp học Zoom tham gia...'}
-                              style={{ width: '100%', minHeight: 40, borderRadius: 8 }}
-                              allowClear={!isStudentRole && canEditSensitive}
-                              disabled={isStudentRole || !canEditSensitive}
-                              optionLabelProp="label"
-                              notFoundContent={
-                                <div style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>
-                                  {isEnglish ? 'No online classes available in system' : 'Chưa có lớp học trực tuyến nào trong hệ thống'}
-                                </div>
-                              }
+                              disabled={!isAdmin || user.id === 'ADM001'}
+                              style={{ borderRadius: 8 }}
                             >
-                              {availableClasses.map((cls) => (
-                                <Option
-                                  key={cls.id}
-                                  value={cls.id}
-                                  label={`${cls.id} — ${cls.name}`}
-                                >
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 0' }}>
-                                    <Space size={8}>
-                                      <Tag color="blue" style={{ fontWeight: 700, margin: 0 }}>{cls.id}</Tag>
-                                      <span style={{ fontWeight: 600, color: '#0f172a' }}>{cls.name}</span>
-                                    </Space>
-                                    <Space size={6}>
-                                      <Tag color="cyan" icon={<ClockCircleOutlined />} style={{ margin: 0 }}>
-                                        {cls.schedule}
-                                      </Tag>
-                                      <Tag color="purple" style={{ margin: 0 }}>
-                                        {cls.teacherName || (isEnglish ? 'Native Teacher' : 'GV Bản Xứ')}
-                                      </Tag>
-                                    </Space>
-                                  </div>
+                              {Object.values(USER_ROLES).map((role) => (
+                                <Option key={role} value={role}>
+                                  <Tag color={ROLE_COLORS[role]} style={{ marginRight: 6 }}>
+                                    {role.toUpperCase()}
+                                  </Tag>
+                                  {isEnglish ? (ROLE_LABELS.en?.[role] || role) : (ROLE_LABELS.vi?.[role] || role)}
                                 </Option>
                               ))}
                             </Select>
                           </Form.Item>
                         </Col>
 
-                        {/* Cảnh báo trùng khung giờ học online */}
-                        {editConflictInfo.hasConflict && (
-                          <Col span={24}>
-                            <Alert
-                              type="error"
-                              showIcon
-                              icon={<WarningOutlined style={{ color: '#ff4d4f' }} />}
-                              style={{
-                                marginBottom: 16,
-                                borderRadius: 8,
-                                backgroundColor: '#fff2f0',
-                                border: '1.5px solid #ff4d4f',
-                              }}
-                              message={
-                                <div>
-                                  <Text strong style={{ color: '#cf1322', fontSize: 13 }}>
-                                    {isEnglish ? '⛔ ONLINE TIMETABLE CONFLICT DETECTED:' : '⛔ PHÁT HIỆN TRÙNG KHUNG GIỜ HỌC ONLINE:'}
-                                  </Text>
-                                  <ul style={{ margin: '6px 0 0 18px', padding: 0, color: '#434343', fontSize: 13 }}>
-                                    {editConflictInfo.conflicts.map((c, idx) => (
-                                      <li key={idx} style={{ marginTop: 2 }}>{c.message}</li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              }
-                            />
-                          </Col>
-                        )}
-
-                        <Col xs={24} sm={12}>
+                        <Col xs={24} sm={12} md={12}>
                           <Form.Item
-                            label={<Text strong>{isEnglish ? 'Curriculum Level (Auto-Derived)' : 'Cấp Độ Chương Trình (Tự Động Theo Lớp)'}</Text>}
-                            extra={<span style={{ fontSize: 12, color: '#64748b' }}>{isEnglish ? 'Curriculum level is automatically linked to enrolled classes.' : 'Cấp độ đi liền với lớp học đã chọn, không cần chọn thủ công.'}</span>}
-                          >
-                            <div
-                              style={{
-                                minHeight: 40,
-                                display: 'flex',
-                                alignItems: 'center',
-                                padding: '4px 11px',
-                                background: '#f8fafc',
-                                border: '1px solid #d9d9d9',
-                                borderRadius: 8,
-                                flexWrap: 'wrap',
-                                gap: 6,
-                              }}
-                            >
-                              {editDerivedLevels.length > 0 ? (
-                                editDerivedLevels.map((lvl) => (
-                                  <Tag key={lvl} color="purple" style={{ margin: 0, fontWeight: 600, padding: '2px 8px' }}>
-                                    {lvl}
-                                  </Tag>
-                                ))
-                              ) : (
-                                <Text type="secondary" style={{ fontSize: 13 }}>
-                                  {user.level ? (user.level.startsWith('Wonders') ? user.level : `Wonders ${user.level}`) : (isEnglish ? 'Auto-derived from enrolled classes' : 'Tự động xác định theo lớp ghi danh')}
-                                </Text>
-                              )}
-                            </div>
-                          </Form.Item>
-                        </Col>
-
-                        <Col xs={24} sm={12}>
-                          <Form.Item
-                            label={<Text strong>{isEnglish ? 'Tuition Status (Automated)' : 'Tình Trạng Học Phí (Hệ Thống Tự Động)'}</Text>}
-                            extra={<span style={{ fontSize: 12, color: '#64748b' }}>{isEnglish ? 'Accounting system automatically reconciles tuition fees based on enrolled courses.' : 'Hệ thống kế toán tự động đối soát dựa trên học phần đăng ký, không chỉnh sửa thủ công.'}</span>}
-                          >
-                            <div
-                              style={{
-                                height: 40,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                padding: '0 11px',
-                                background: '#f8fafc',
-                                border: '1px solid #d9d9d9',
-                                borderRadius: 8,
-                              }}
-                            >
-                              <Tag
-                                color={user.tuitionStatus === 'Đã đóng đủ' ? 'green' : user.tuitionStatus === 'Chờ đối soát' ? 'gold' : 'blue'}
-                                style={{ margin: 0, fontWeight: 600, padding: '2px 8px' }}
-                              >
-                                {formatTuitionStatus(user.tuitionStatus, isEnglish)}
-                              </Tag>
-                              <Text type="secondary" style={{ fontSize: 12 }}>
-                                {isEnglish ? 'Automated Accounting Sync' : 'Đối soát tự động từ Kế toán'}
-                              </Text>
-                            </div>
-                          </Form.Item>
-                        </Col>
-
-                        <Col xs={24} sm={12}>
-                          <Form.Item
-                            name="parentName"
-                            label={<Text strong>{isEnglish ? 'Parent / Guardian Name' : 'Họ Tên Phụ Huynh / Người Giám Hộ'}</Text>}
-                          >
-                            <Input placeholder={isEnglish ? 'E.g. Mr. Tuan / Ms. Mai' : 'VD: Anh Tuấn / Chị Mai'} style={{ width: '100%', height: 40, borderRadius: 8 }} />
-                          </Form.Item>
-                        </Col>
-
-                        <Col xs={24} sm={12}>
-                          <Form.Item
-                            name="parentPhone"
-                            label={<Text strong>{isEnglish ? 'Parent Phone Number (Default Phone 1)' : 'Số Điện Thoại Phụ Huynh (Mặc Định Là SĐT 1)'}</Text>}
-                            extra={<span style={{ fontSize: 12, color: '#16a34a' }}>{isEnglish ? 'Synced with Primary Phone 1.' : 'Đồng bộ với Số Điện Thoại 1 chính.'}</span>}
+                            name="extraInfo"
+                            label={<Text strong>{isEnglish ? 'Operational Notes / Position' : 'Ghi Chú Nghiệp Vụ / Chức Danh'}</Text>}
                           >
                             <Input
-                              prefix={<PhoneOutlined style={{ color: '#0284c7' }} />}
-                              placeholder="0912 345 678"
-                              style={{ width: '100%', height: 40, borderRadius: 8 }}
+                              disabled={!canEditSensitive}
+                              placeholder={isEnglish ? 'Assignment notes, department or quota...' : 'Ghi chú phân công, phòng ban hoặc định mức...'}
+                              style={{ borderRadius: 8 }}
                             />
                           </Form.Item>
                         </Col>
                       </Row>
-                    )}
 
-                    {/* Dynamic Fields: DÀNH CHO GIÁO VIÊN (Teacher) */}
-                    {user.role === 'teacher' && (
-                      <div style={{ marginTop: 8 }}>
+                      <Divider style={{ margin: '10px 0 20px' }}>
+                        <Text type="secondary" style={{ fontSize: 13, textTransform: 'uppercase' }}>
+                          {isEnglish ? 'Role-Specific Details:' : 'Thông tin chi tiết đặc thù cho vai trò:'}{' '}
+                          {isEnglish ? (ROLE_LABELS.en?.[user.role] || user.role) : (ROLE_LABELS.vi?.[user.role] || user.role)}
+                        </Text>
+                      </Divider>
+
+                      {/* Dynamic Fields: DÀNH CHO HỌC VIÊN (Student) */}
+                      {user.role === 'student' && (
                         <Row gutter={[16, 12]}>
+                          <Col span={24}>
+                            <Form.Item
+                              name="enrolledClassIds"
+                              label={
+                                <Space size={6}>
+                                  <Text strong>{isEnglish ? 'Enrolled Classes' : 'Lớp Học Online Ghi Danh'}</Text>
+                                  <Tag color="blue" style={{ fontSize: 11, fontWeight: 600 }}>{isEnglish ? 'Multiple Classes' : 'Nhiều Lớp'}</Tag>
+                                </Space>
+                              }
+                              extra={
+                                isStudentRole ? (
+                                  <span style={{ fontSize: 12, color: '#64748b' }}>
+                                    🔒 {isEnglish
+                                      ? 'Enrolled classes are assigned by the Academic department. Contact your Academic advisor to change classes.'
+                                      : 'Lớp học ghi danh do Giáo vụ phân bổ. Vui lòng liên hệ Giáo vụ để thay đổi lớp học.'}
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: 12, color: '#64748b' }}>
+                                    {isEnglish
+                                      ? '💡 Each student can enroll in multiple online classes. The system automatically detects and prevents Zoom timetable conflicts.'
+                                      : '💡 Mỗi học viên có thể đăng ký nhiều lớp học online. Hệ thống sẽ tự động phát hiện và chặn trùng khung giờ học trực tuyến Zoom.'}
+                                  </span>
+                                )
+                              }
+                            >
+                              <Select
+                                mode="multiple"
+                                placeholder={isEnglish ? 'Select 1 or more Zoom classes...' : 'Chọn 1 hoặc nhiều lớp học Zoom tham gia...'}
+                                style={{ width: '100%', minHeight: 40, borderRadius: 8 }}
+                                allowClear={!isStudentRole && canEditSensitive}
+                                disabled={isStudentRole || !canEditSensitive}
+                                optionLabelProp="label"
+                                notFoundContent={
+                                  <div style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>
+                                    {isEnglish ? 'No online classes available in system' : 'Chưa có lớp học trực tuyến nào trong hệ thống'}
+                                  </div>
+                                }
+                              >
+                                {availableClasses.map((cls) => (
+                                  <Option
+                                    key={cls.id}
+                                    value={cls.id}
+                                    label={`${cls.id} — ${cls.name}`}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 0' }}>
+                                      <Space size={8}>
+                                        <Tag color="blue" style={{ fontWeight: 700, margin: 0 }}>{cls.id}</Tag>
+                                        <span style={{ fontWeight: 600, color: '#0f172a' }}>{cls.name}</span>
+                                      </Space>
+                                      <Space size={6}>
+                                        <Tag color="cyan" icon={<ClockCircleOutlined />} style={{ margin: 0 }}>
+                                          {cls.schedule}
+                                        </Tag>
+                                        <Tag color="purple" style={{ margin: 0 }}>
+                                          {cls.teacherName || (isEnglish ? 'Native Teacher' : 'GV Bản Xứ')}
+                                        </Tag>
+                                      </Space>
+                                    </div>
+                                  </Option>
+                                ))}
+                              </Select>
+                            </Form.Item>
+                          </Col>
+
+                          {/* Cảnh báo trùng khung giờ học online */}
+                          {editConflictInfo.hasConflict && (
+                            <Col span={24}>
+                              <Alert
+                                type="error"
+                                showIcon
+                                icon={<WarningOutlined style={{ color: '#ff4d4f' }} />}
+                                style={{
+                                  marginBottom: 16,
+                                  borderRadius: 8,
+                                  backgroundColor: '#fff2f0',
+                                  border: '1.5px solid #ff4d4f',
+                                }}
+                                message={
+                                  <div>
+                                    <Text strong style={{ color: '#cf1322', fontSize: 13 }}>
+                                      {isEnglish ? '⛔ ONLINE TIMETABLE CONFLICT DETECTED:' : '⛔ PHÁT HIỆN TRÙNG KHUNG GIỜ HỌC ONLINE:'}
+                                    </Text>
+                                    <ul style={{ margin: '6px 0 0 18px', padding: 0, color: '#434343', fontSize: 13 }}>
+                                      {editConflictInfo.conflicts.map((c, idx) => (
+                                        <li key={idx} style={{ marginTop: 2 }}>{c.message}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                }
+                              />
+                            </Col>
+                          )}
+
                           <Col xs={24} sm={12}>
-                            <Form.Item name="hourlyRate" label={<Text strong>{isEnglish ? 'Session Rate (VND / Session)' : 'Đơn Giá Tiết Dạy (VNĐ / Tiết)'}</Text>}>
-                              <InputNumber
-                                disabled={!canEditSensitive}
-                                min={100000}
-                                step={50000}
-                                formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                                parser={(v) => v.replace(/\$\s?|(,*)/g, '')}
+                            <Form.Item
+                              label={<Text strong>{isEnglish ? 'Curriculum Level (Auto-Derived)' : 'Cấp Độ Chương Trình (Tự Động Theo Lớp)'}</Text>}
+                              extra={<span style={{ fontSize: 12, color: '#64748b' }}>{isEnglish ? 'Curriculum level is automatically linked to enrolled classes.' : 'Cấp độ đi liền với lớp học đã chọn, không cần chọn thủ công.'}</span>}
+                            >
+                              <div
+                                style={{
+                                  minHeight: 40,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  padding: '4px 11px',
+                                  background: '#f8fafc',
+                                  border: '1px solid #d9d9d9',
+                                  borderRadius: 8,
+                                  flexWrap: 'wrap',
+                                  gap: 6,
+                                }}
+                              >
+                                {editDerivedLevels.length > 0 ? (
+                                  editDerivedLevels.map((lvl) => (
+                                    <Tag key={lvl} color="purple" style={{ margin: 0, fontWeight: 600, padding: '2px 8px' }}>
+                                      {lvl}
+                                    </Tag>
+                                  ))
+                                ) : (
+                                  <Text type="secondary" style={{ fontSize: 13 }}>
+                                    {user.level ? (user.level.startsWith('Wonders') ? user.level : `Wonders ${user.level}`) : (isEnglish ? 'Auto-derived from enrolled classes' : 'Tự động xác định theo lớp ghi danh')}
+                                  </Text>
+                                )}
+                              </div>
+                            </Form.Item>
+                          </Col>
+
+                          <Col xs={24} sm={12}>
+                            <Form.Item
+                              label={<Text strong>{isEnglish ? 'Tuition Status (Automated)' : 'Tình Trạng Học Phí (Hệ Thống Tự Động)'}</Text>}
+                              extra={<span style={{ fontSize: 12, color: '#64748b' }}>{isEnglish ? 'Accounting system automatically reconciles tuition fees based on enrolled courses.' : 'Hệ thống kế toán tự động đối soát dựa trên học phần đăng ký, không chỉnh sửa thủ công.'}</span>}
+                            >
+                              <div
+                                style={{
+                                  height: 40,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  padding: '0 11px',
+                                  background: '#f8fafc',
+                                  border: '1px solid #d9d9d9',
+                                  borderRadius: 8,
+                                }}
+                              >
+                                <Tag
+                                  color={user.tuitionStatus === 'Đã đóng đủ' ? 'green' : user.tuitionStatus === 'Chờ đối soát' ? 'gold' : 'blue'}
+                                  style={{ margin: 0, fontWeight: 600, padding: '2px 8px' }}
+                                >
+                                  {formatTuitionStatus(user.tuitionStatus, isEnglish)}
+                                </Tag>
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                  {isEnglish ? 'Automated Accounting Sync' : 'Đối soát tự động từ Kế toán'}
+                                </Text>
+                              </div>
+                            </Form.Item>
+                          </Col>
+
+                          <Col xs={24} sm={12}>
+                            <Form.Item
+                              name="parentName"
+                              label={<Text strong>{isEnglish ? 'Parent / Guardian Name' : 'Họ Tên Phụ Huynh / Người Giám Hộ'}</Text>}
+                            >
+                              <Input placeholder={isEnglish ? 'E.g. Mr. Tuan / Ms. Mai' : 'VD: Anh Tuấn / Chị Mai'} style={{ width: '100%', height: 40, borderRadius: 8 }} />
+                            </Form.Item>
+                          </Col>
+
+                          <Col xs={24} sm={12}>
+                            <Form.Item
+                              name="parentPhone"
+                              label={<Text strong>{isEnglish ? 'Parent Phone Number (Default Phone 1)' : 'Số Điện Thoại Phụ Huynh (Mặc Định Là SĐT 1)'}</Text>}
+                              extra={<span style={{ fontSize: 12, color: '#16a34a' }}>{isEnglish ? 'Synced with Primary Phone 1.' : 'Đồng bộ với Số Điện Thoại 1 chính.'}</span>}
+                            >
+                              <Input
+                                prefix={<PhoneOutlined style={{ color: '#0284c7' }} />}
+                                placeholder="0912 345 678"
                                 style={{ width: '100%', height: 40, borderRadius: 8 }}
-                                addonAfter={isEnglish ? 'VND' : 'VNĐ'}
                               />
                             </Form.Item>
                           </Col>
+
                           <Col xs={24} sm={12}>
-                            <Form.Item name="assignedClasses" label={<Text strong>{isEnglish ? 'Assigned Classes' : 'Các Lớp Đang Phụ Trách'}</Text>}>
-                              <Input disabled={!canEditSensitive} placeholder="GK-A, G1-B, G3-Online..." style={{ width: '100%', height: 40, borderRadius: 8 }} />
+                            <Form.Item
+                              name="ixlUsername"
+                              label={
+                                <Space size={6}>
+                                  <Text strong>{isEnglish ? 'IXL Account Username' : 'Tài Khoản Đăng Nhập IXL'}</Text>
+                                  <Tag color="green" style={{ fontSize: 10, margin: 0 }}>IXL</Tag>
+                                </Space>
+                              }
+                              extra={
+                                isStudentRole ? (
+                                  <span style={{ fontSize: 12, color: '#64748b' }}>
+                                    🔒 {isEnglish ? 'Assigned by Academic Affairs.' : 'Do bộ phận Giáo vụ cấp cho học viên.'}
+                                  </span>
+                                ) : null
+                              }
+                            >
+                              <Input
+                                disabled={isStudentRole || !canEditSensitive}
+                                placeholder={isEnglish ? 'e.g. kenji@lakeducation' : 'VD: kenji@lakeducation'}
+                                data-testid="input-edit-ixl-username"
+                                style={{ width: '100%', height: 40, borderRadius: 8 }}
+                              />
                             </Form.Item>
                           </Col>
-                          <Col span={24}>
-                            <Form.Item name="bio" label={<Text strong>{isEnglish ? 'Teacher Bio / Introduction' : 'Giới Thiệu Bản Thân / Profile Giáo Viên'}</Text>}>
-                              <Input.TextArea rows={2} placeholder={isEnglish ? 'Over 5 years experience teaching Wonders ELA for young learners...' : 'Hơn 5 năm kinh nghiệm giảng dạy Wonders ELA cho lứa tuổi mầm non và tiểu học...'} style={{ borderRadius: 8 }} />
+
+                          <Col xs={24} sm={12}>
+                            <Form.Item
+                              name="ixlPassword"
+                              label={
+                                <Space size={6}>
+                                  <Text strong>{isEnglish ? 'IXL Account Password' : 'Mật Khẩu Tài Khoản IXL'}</Text>
+                                  <Tag color="green" style={{ fontSize: 10, margin: 0 }}>IXL</Tag>
+                                </Space>
+                              }
+                            >
+                              <Input.Password
+                                disabled={isStudentRole || !canEditSensitive}
+                                placeholder={isEnglish ? 'Enter IXL password...' : 'Nhập mật khẩu IXL của bé...'}
+                                data-testid="input-edit-ixl-password"
+                                style={{ width: '100%', height: 40, borderRadius: 8 }}
+                              />
                             </Form.Item>
                           </Col>
                         </Row>
+                      )}
 
-                        {/* Khung Riêng Biệt: Bằng Cấp & Chứng Chỉ Sư Phạm (Dedicated Upload Box) */}
-                        <div
-                          style={{
-                            marginTop: 8,
-                            padding: '16px 18px',
-                            borderRadius: 10,
-                            border: '1.5px dashed #1890ff',
-                            backgroundColor: '#f0f7ff',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                            <Space size={8}>
-                              <TrophyOutlined style={{ fontSize: 18, color: '#1890ff' }} />
-                              <Text strong style={{ fontSize: 14, color: '#0958d9' }}>
-                                {isEnglish ? 'Teaching Certificate & Pedagogical Qualifications' : 'Bằng Cấp & Chứng Chỉ Sư Phạm (Teaching Certificate)'}
-                              </Text>
-                            </Space>
-                            {user.certificateUrl && (
-                              <a
-                                href={user.certificateUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
-                              >
-                                <EyeOutlined /> {isEnglish ? 'View Current Certificate' : 'Xem Chứng Chỉ Hiện Tại'}
-                              </a>
-                            )}
-                          </div>
-
+                      {/* Dynamic Fields: DÀNH CHO GIÁO VIÊN (Teacher) */}
+                      {user.role === 'teacher' && (
+                        <div style={{ marginTop: 8 }}>
                           <Row gutter={[16, 12]}>
                             <Col xs={24} sm={12}>
-                              <Form.Item
-                                name="certificate"
-                                label={<Text strong>{isEnglish ? 'Certificate Title / Type' : 'Tên Bằng Cấp / Loại Chứng Chỉ'}</Text>}
-                                extra={<span style={{ fontSize: 12, color: '#64748b' }}>{isEnglish ? 'e.g. TESOL 120h, CELTA Cambridge, TEFL, B.Ed' : 'VD: TESOL 120h, CELTA Cambridge, TEFL, Cử Nhân Sư Phạm'}</span>}
-                                style={{ marginBottom: 8 }}
-                              >
-                                <Input
-                                  prefix={<TrophyOutlined style={{ color: '#1890ff' }} />}
-                                  placeholder="TESOL / CELTA / TEFL"
+                              <Form.Item name="hourlyRate" label={<Text strong>{isEnglish ? 'Session Rate (VND / Session)' : 'Đơn Giá Tiết Dạy (VNĐ / Tiết)'}</Text>}>
+                                <InputNumber
+                                  disabled={!canEditSensitive}
+                                  min={100000}
+                                  step={50000}
+                                  formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                                  parser={(v) => v.replace(/\$\s?|(,*)/g, '')}
                                   style={{ width: '100%', height: 40, borderRadius: 8 }}
+                                  addonAfter={isEnglish ? 'VND' : 'VNĐ'}
                                 />
                               </Form.Item>
                             </Col>
-
                             <Col xs={24} sm={12}>
-                              <Form.Item
-                                label={<Text strong>{isEnglish ? 'Attach Certificate File (PDF / Images)' : 'Đính Kèm Tệp Chứng Chỉ (PDF / Hình Ảnh)'}</Text>}
-                                style={{ marginBottom: 8 }}
-                              >
-                                <Upload.Dragger
-                                  name="certificateFile"
-                                  multiple={false}
-                                  maxCount={1}
-                                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
-                                  beforeUpload={(file) => {
-                                    setCertificateFile(file);
-                                    return false;
-                                  }}
-                                  onRemove={() => setCertificateFile(null)}
-                                  fileList={certificateFile ? [certificateFile] : []}
-                                  style={{
-                                    padding: '12px 10px',
-                                    background: '#ffffff',
-                                    borderRadius: 8,
-                                    borderColor: '#91caff',
-                                  }}
-                                >
-                                  <p className="ant-upload-drag-icon" style={{ margin: '0 0 6px' }}>
-                                    <PaperClipOutlined style={{ fontSize: 24, color: '#1890ff' }} />
-                                  </p>
-                                  <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#1d39c4' }}>
-                                    {certificateFile
-                                      ? certificateFile.name
-                                      : (isEnglish ? 'Click or drag new certificate scan here' : 'Nhấp hoặc kéo thả tệp chứng chỉ mới vào đây')}
-                                  </p>
-                                  <p style={{ margin: '4px 0 0', fontSize: 11, color: '#8c8c8c' }}>
-                                    {isEnglish ? 'Supports PDF, JPG, PNG, DOCX (Max 25MB)' : 'Hỗ trợ định dạng PDF, JPG, PNG, DOCX (Tối đa 25MB)'}
-                                  </p>
-                                </Upload.Dragger>
+                              <Form.Item name="assignedClasses" label={<Text strong>{isEnglish ? 'Assigned Classes' : 'Các Lớp Đang Phụ Trách'}</Text>}>
+                                <Input disabled={!canEditSensitive} placeholder="GK-A, G1-B, G3-Online..." style={{ width: '100%', height: 40, borderRadius: 8 }} />
+                              </Form.Item>
+                            </Col>
+                            <Col span={24}>
+                              <Form.Item name="bio" label={<Text strong>{isEnglish ? 'Teacher Bio / Introduction' : 'Giới Thiệu Bản Thân / Profile Giáo Viên'}</Text>}>
+                                <Input.TextArea rows={2} placeholder={isEnglish ? 'Over 5 years experience teaching Wonders ELA for young learners...' : 'Hơn 5 năm kinh nghiệm giảng dạy Wonders ELA cho lứa tuổi mầm non và tiểu học...'} style={{ borderRadius: 8 }} />
                               </Form.Item>
                             </Col>
                           </Row>
+
+                          {/* Khung Riêng Biệt: Bằng Cấp & Chứng Chỉ Sư Phạm (Dedicated Upload Box) */}
+                          <div
+                            style={{
+                              marginTop: 8,
+                              padding: '16px 18px',
+                              borderRadius: 10,
+                              border: '1.5px dashed #1890ff',
+                              backgroundColor: '#f0f7ff',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                              <Space size={8}>
+                                <TrophyOutlined style={{ fontSize: 18, color: '#1890ff' }} />
+                                <Text strong style={{ fontSize: 14, color: '#0958d9' }}>
+                                  {isEnglish ? 'Teaching Certificate & Pedagogical Qualifications' : 'Bằng Cấp & Chứng Chỉ Sư Phạm (Teaching Certificate)'}
+                                </Text>
+                              </Space>
+                              {user.certificateUrl && (
+                                <a
+                                  href={user.certificateUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
+                                >
+                                  <EyeOutlined /> {isEnglish ? 'View Current Certificate' : 'Xem Chứng Chỉ Hiện Tại'}
+                                </a>
+                              )}
+                            </div>
+
+                            <Row gutter={[16, 12]}>
+                              <Col xs={24} sm={12}>
+                                <Form.Item
+                                  name="certificate"
+                                  label={<Text strong>{isEnglish ? 'Certificate Title / Type' : 'Tên Bằng Cấp / Loại Chứng Chỉ'}</Text>}
+                                  extra={<span style={{ fontSize: 12, color: '#64748b' }}>{isEnglish ? 'e.g. TESOL 120h, CELTA Cambridge, TEFL, B.Ed' : 'VD: TESOL 120h, CELTA Cambridge, TEFL, Cử Nhân Sư Phạm'}</span>}
+                                  style={{ marginBottom: 8 }}
+                                >
+                                  <Input
+                                    prefix={<TrophyOutlined style={{ color: '#1890ff' }} />}
+                                    placeholder="TESOL / CELTA / TEFL"
+                                    style={{ width: '100%', height: 40, borderRadius: 8 }}
+                                  />
+                                </Form.Item>
+                              </Col>
+
+                              <Col xs={24} sm={12}>
+                                <Form.Item
+                                  label={<Text strong>{isEnglish ? 'Attach Certificate File (PDF / Images)' : 'Đính Kèm Tệp Chứng Chỉ (PDF / Hình Ảnh)'}</Text>}
+                                  style={{ marginBottom: 8 }}
+                                >
+                                  <Upload.Dragger
+                                    name="certificateFile"
+                                    multiple={false}
+                                    maxCount={1}
+                                    accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
+                                    beforeUpload={(file) => {
+                                      setCertificateFile(file);
+                                      return false;
+                                    }}
+                                    onRemove={() => setCertificateFile(null)}
+                                    fileList={certificateFile ? [certificateFile] : []}
+                                    style={{
+                                      padding: '12px 10px',
+                                      background: '#ffffff',
+                                      borderRadius: 8,
+                                      borderColor: '#91caff',
+                                    }}
+                                  >
+                                    <p className="ant-upload-drag-icon" style={{ margin: '0 0 6px' }}>
+                                      <PaperClipOutlined style={{ fontSize: 24, color: '#1890ff' }} />
+                                    </p>
+                                    <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#1d39c4' }}>
+                                      {certificateFile
+                                        ? certificateFile.name
+                                        : (isEnglish ? 'Click or drag new certificate scan here' : 'Nhấp hoặc kéo thả tệp chứng chỉ mới vào đây')}
+                                    </p>
+                                    <p style={{ margin: '4px 0 0', fontSize: 11, color: '#8c8c8c' }}>
+                                      {isEnglish ? 'Supports PDF, JPG, PNG, DOCX (Max 25MB)' : 'Hỗ trợ định dạng PDF, JPG, PNG, DOCX (Tối đa 25MB)'}
+                                    </p>
+                                  </Upload.Dragger>
+                                </Form.Item>
+                              </Col>
+                            </Row>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    {/* Dynamic Fields: DÀNH CHO GIÁO VỤ (Academic) */}
-                    {user.role === 'academic' && (
-                      <Row gutter={20}>
-                        <Col xs={24} sm={12} md={8}>
-                          <Form.Item name="position" label={<Text strong>{isEnglish ? 'Academic Position' : 'Chức Danh Giáo Vụ'}</Text>}>
-                            <Input placeholder={isEnglish ? 'Academic coordinator, Zoom room supervisor...' : 'Điều phối viên học vụ, Quản lý lớp Zoom...'} style={{ borderRadius: 8 }} />
-                          </Form.Item>
-                        </Col>
-                        <Col xs={24} sm={12} md={8}>
-                          <Form.Item name="managedClasses" label={<Text strong>{isEnglish ? 'Managed Classes' : 'Số Lớp Đang Điều Phối'}</Text>}>
-                            <InputNumber disabled={!canEditSensitive} min={0} style={{ width: '100%', borderRadius: 8 }} placeholder={isEnglish ? '8 classes' : '8 lớp'} />
-                          </Form.Item>
-                        </Col>
-                        <Col xs={24} sm={12} md={8}>
-                          <Form.Item name="completedTasks" label={<Text strong>{isEnglish ? 'Academic KPI Score (%)' : 'KPI Hoàn Thành Học Vụ (%)'}</Text>}>
-                            <InputNumber disabled={!canEditSensitive} min={0} max={100} style={{ width: '100%', borderRadius: 8 }} addonAfter="%" />
-                          </Form.Item>
-                        </Col>
-                      </Row>
-                    )}
+                      {/* Dynamic Fields: DÀNH CHO GIÁO VỤ (Academic) */}
+                      {user.role === 'academic' && (
+                        <Row gutter={20}>
+                          <Col xs={24} sm={12} md={8}>
+                            <Form.Item name="position" label={<Text strong>{isEnglish ? 'Academic Position' : 'Chức Danh Giáo Vụ'}</Text>}>
+                              <Input placeholder={isEnglish ? 'Academic coordinator, Zoom room supervisor...' : 'Điều phối viên học vụ, Quản lý lớp Zoom...'} style={{ borderRadius: 8 }} />
+                            </Form.Item>
+                          </Col>
+                          <Col xs={24} sm={12} md={8}>
+                            <Form.Item name="managedClasses" label={<Text strong>{isEnglish ? 'Managed Classes' : 'Số Lớp Đang Điều Phối'}</Text>}>
+                              <InputNumber disabled={!canEditSensitive} min={0} style={{ width: '100%', borderRadius: 8 }} placeholder={isEnglish ? '8 classes' : '8 lớp'} />
+                            </Form.Item>
+                          </Col>
+                          <Col xs={24} sm={12} md={8}>
+                            <Form.Item name="completedTasks" label={<Text strong>{isEnglish ? 'Academic KPI Score (%)' : 'KPI Hoàn Thành Học Vụ (%)'}</Text>}>
+                              <InputNumber disabled={!canEditSensitive} min={0} max={100} style={{ width: '100%', borderRadius: 8 }} addonAfter="%" />
+                            </Form.Item>
+                          </Col>
+                        </Row>
+                      )}
 
-                    {/* Dynamic Fields: DÀNH CHO KẾ TOÁN / GIÁM ĐỐC / ADMIN */}
-                    {['accountant', 'director', 'admin'].includes(user.role) && (
-                      <Row gutter={20}>
-                        <Col xs={24} sm={12} md={12}>
-                          <Form.Item name="department" label={<Text strong>{isEnglish ? 'Department / Unit' : 'Phòng Ban / Đơn Vị Công Tác'}</Text>}>
-                            <Input placeholder={isEnglish ? 'Finance & Accounting / Executive Board...' : 'Phòng Kế Toán & Tài Chính / Ban Giám Đốc...'} style={{ borderRadius: 8 }} />
-                          </Form.Item>
-                        </Col>
-                        <Col xs={24} sm={12} md={12}>
-                          <Form.Item name="joinDate" label={<Text strong>{isEnglish ? 'Start / Join Date' : 'Ngày Bắt Đầu Làm Việc'}</Text>}>
-                            <DatePicker
-                              format={isEnglish ? ['MM/DD/YYYY', 'YYYY-MM-DD', 'DD/MM/YYYY'] : ['DD/MM/YYYY', 'YYYY-MM-DD']}
-                              placeholder={isEnglish ? 'MM/DD/YYYY' : 'DD/MM/YYYY'}
-                              style={{ width: '100%', borderRadius: 8 }}
-                              allowClear
-                            />
-                          </Form.Item>
-                        </Col>
-                      </Row>
-                    )}
-                  </div>
-                ),
-              },
+                      {/* Dynamic Fields: DÀNH CHO KẾ TOÁN / GIÁM ĐỐC / ADMIN */}
+                      {['accountant', 'director', 'admin'].includes(user.role) && (
+                        <Row gutter={20}>
+                          <Col xs={24} sm={12} md={12}>
+                            <Form.Item name="department" label={<Text strong>{isEnglish ? 'Department / Unit' : 'Phòng Ban / Đơn Vị Công Tác'}</Text>}>
+                              <Input placeholder={isEnglish ? 'Finance & Accounting / Executive Board...' : 'Phòng Kế Toán & Tài Chính / Ban Giám Đốc...'} style={{ borderRadius: 8 }} />
+                            </Form.Item>
+                          </Col>
+                          <Col xs={24} sm={12} md={12}>
+                            <Form.Item name="joinDate" label={<Text strong>{isEnglish ? 'Start / Join Date' : 'Ngày Bắt Đầu Làm Việc'}</Text>}>
+                              <DatePicker
+                                format={isEnglish ? ['MM/DD/YYYY', 'YYYY-MM-DD', 'DD/MM/YYYY'] : ['DD/MM/YYYY', 'YYYY-MM-DD']}
+                                placeholder={isEnglish ? 'MM/DD/YYYY' : 'DD/MM/YYYY'}
+                                style={{ width: '100%', borderRadius: 8 }}
+                                allowClear
+                              />
+                            </Form.Item>
+                          </Col>
+                        </Row>
+                      )}
+                    </div>
+                  ),
+                },
 
-              // ================= TAB 3: LỊCH SỬ HOẠT ĐỘNG & AUDIT TRAIL (CHỈ HIỂN THỊ KHI ROLE LÀ ADMIN) =================
-              ...(isAdmin
-                ? [
+                // ================= TAB 3: LỊCH SỬ HOẠT ĐỘNG & AUDIT TRAIL (CHỈ HIỂN THỊ KHI ROLE LÀ ADMIN) =================
+                ...(isAdmin
+                  ? [
                     {
                       key: 'audit',
                       label: (
@@ -2514,12 +2586,12 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
                                   log.action === 'CREATE_USER'
                                     ? 'blue'
                                     : log.action === 'ACTIVATE_USER'
-                                    ? 'green'
-                                    : log.action === 'DISABLE_USER'
-                                    ? 'red'
-                                    : log.action === 'LOGIN_SUCCESS'
-                                    ? 'cyan'
-                                    : 'gold',
+                                      ? 'green'
+                                      : log.action === 'DISABLE_USER'
+                                        ? 'red'
+                                        : log.action === 'LOGIN_SUCCESS'
+                                          ? 'cyan'
+                                          : 'gold',
                                 label: (
                                   <span style={{ fontSize: 12, color: '#64748b' }}>
                                     {new Date(log.createdAt).toLocaleString(isEnglish ? 'en-US' : 'vi-VN')}
@@ -2547,45 +2619,45 @@ export const UserDetailPage = ({ isSelfProfile = false }) => {
                       ),
                     },
                   ]
-                : []),
-            ]}
-          />
+                  : []),
+              ]}
+            />
 
-          <div
-            className="lak-form-bottom-actions"
-            style={{
-              marginTop: 24,
-              paddingTop: 16,
-              borderTop: '1px solid #f0f0f0',
-            }}
-          >
-            <Button
-              size="large"
-              onClick={() => navigate(baseProfilePath)}
-              style={{ borderRadius: 8, minWidth: 120, height: 42, fontWeight: 500 }}
-            >
-              {isEnglish ? 'Cancel & Return to View' : 'Hủy & Quay Lại Xem'}
-            </Button>
-            <Button
-              type="primary"
-              size="large"
-              icon={<SaveOutlined />}
-              loading={saving}
-              onClick={handleSave}
+            <div
+              className="lak-form-bottom-actions"
               style={{
-                borderRadius: 8,
-                backgroundColor: '#1890ff',
-                boxShadow: '0 4px 12px rgba(24,144,255,0.3)',
-                fontWeight: 600,
-                minWidth: 170,
-                height: 42,
+                marginTop: 24,
+                paddingTop: 16,
+                borderTop: '1px solid #f0f0f0',
               }}
             >
-              {isEnglish ? 'Save Profile Changes' : 'Lưu Thay Đổi Hồ Sơ'}
-            </Button>
-          </div>
-        </Form>
-      </Card>
+              <Button
+                size="large"
+                onClick={() => navigate(baseProfilePath)}
+                style={{ borderRadius: 8, minWidth: 120, height: 42, fontWeight: 500 }}
+              >
+                {isEnglish ? 'Cancel & Return to View' : 'Hủy & Quay Lại Xem'}
+              </Button>
+              <Button
+                type="primary"
+                size="large"
+                icon={<SaveOutlined />}
+                loading={saving}
+                onClick={handleSave}
+                style={{
+                  borderRadius: 8,
+                  backgroundColor: '#1890ff',
+                  boxShadow: '0 4px 12px rgba(24,144,255,0.3)',
+                  fontWeight: 600,
+                  minWidth: 170,
+                  height: 42,
+                }}
+              >
+                {isEnglish ? 'Save Profile Changes' : 'Lưu Thay Đổi Hồ Sơ'}
+              </Button>
+            </div>
+          </Form>
+        </Card>
       )}
 
       {/* 4. Modal Xác Nhận Xóa Mềm Kèm Nhập Lý Do */}

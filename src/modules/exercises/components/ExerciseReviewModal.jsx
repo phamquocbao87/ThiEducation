@@ -1,7 +1,9 @@
 import React, { useEffect } from 'react';
-import { Button, Card, Form, Input, InputNumber, Modal, Space, Tag } from 'antd';
-import { QUESTION_TYPES } from '../models/exercise.model';
+import { Button, Card, Form, Input, InputNumber, Modal, Space, Tag, Typography } from 'antd';
+import { isManualNoteExercise, QUESTION_TYPES } from '../models/exercise.model';
 import { useLanguage } from '../../../core/context/LanguageContext';
+
+const { Text } = Typography;
 
 export const ExerciseReviewModal = ({
   open,
@@ -29,6 +31,13 @@ export const ExerciseReviewModal = ({
     exercise.questions?.filter((q) =>
       [QUESTION_TYPES.WRITING, QUESTION_TYPES.SPEAKING].includes(q.type)
     ) || [];
+  const isManual = isManualNoteExercise(exercise);
+  const displayStudentName =
+    attempt.primaryStudentName ||
+    attempt.studentEnglishName ||
+    attempt.studentName ||
+    attempt.studentId ||
+    '';
 
   return (
     <Modal
@@ -36,10 +45,10 @@ export const ExerciseReviewModal = ({
       width={760}
       destroyOnClose
       title={t('exercises.reviewTitle', {
-        studentName: attempt.studentName || attempt.studentId || '',
+        studentName: displayStudentName,
         defaultValue: isEnglish
-          ? `Review: ${attempt.studentName || attempt.studentId}`
-          : `Chấm bài: ${attempt.studentName || attempt.studentId}`,
+          ? `Review: ${displayStudentName}`
+          : `Chấm bài: ${displayStudentName}`,
       })}
       onCancel={onCancel}
       footer={
@@ -55,14 +64,53 @@ export const ExerciseReviewModal = ({
         </Space>
       }
     >
-      <div style={{ marginBottom: 14 }}>
-        <span style={{ fontWeight: 600 }}>
-          {t('exercises.autoScore', isEnglish ? 'Auto Score' : 'Điểm Tự Động')}:{' '}
-        </span>
-        <Tag color="blue" style={{ fontSize: 13, fontWeight: 700 }}>
-          {attempt.autoScore || 0}/{attempt.autoTotal || 0}
-        </Tag>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+        <Space size={8} wrap>
+          <Tag color="purple" style={{ margin: 0, fontWeight: 700, fontSize: 13 }} data-testid="review-modal-student-english-name">
+            🌟 {displayStudentName}
+          </Tag>
+          {attempt.secondaryStudentName && (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              ({attempt.secondaryStudentName}{attempt.studentCode ? ` • ${attempt.studentCode}` : ''})
+            </Text>
+          )}
+        </Space>
+        <div>
+          <span style={{ fontWeight: 600 }}>
+            {t('exercises.autoScore', isEnglish ? 'Auto Score' : 'Điểm Tự Động')}:{' '}
+          </span>
+          <Tag color="blue" style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>
+            {attempt.autoScore || 0}/{attempt.autoTotal || 0}
+          </Tag>
+        </div>
       </div>
+
+      {(isManual || attempt.answers?.__manualCompletionNote) && (
+        <Card
+          size="small"
+          style={{ marginBottom: 12, borderRadius: 10, backgroundColor: '#faf5ff', border: '1px solid #d8b4fe' }}
+          title={isEnglish ? '📋 Manual Homework Task & Student Note' : '📋 Ghi Chú Bài Tập & Phản Hồi Của Học Viên'}
+        >
+          {(exercise.manualContent || exercise.description) && (
+            <div style={{ fontSize: 13, color: '#475569', whiteSpace: 'pre-line', marginBottom: 8 }}>
+              {exercise.manualContent || exercise.description}
+            </div>
+          )}
+          <div
+            style={{
+              whiteSpace: 'pre-wrap',
+              backgroundColor: '#ffffff',
+              padding: '8px 12px',
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
+              fontSize: 13,
+            }}
+          >
+            <strong>{isEnglish ? 'Student Note:' : 'Ghi chú học sinh:'}</strong>{' '}
+            {attempt.answers?.__manualCompletionNote || (isEnglish ? 'Marked as completed.' : 'Đã xác nhận hoàn thành.')}
+          </div>
+        </Card>
+      )}
 
       {manualQuestions.map((question, index) => (
         <Card

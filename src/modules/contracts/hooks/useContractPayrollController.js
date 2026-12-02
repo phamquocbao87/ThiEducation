@@ -47,10 +47,12 @@ export const useContractPayrollController = () => {
     const fetchContractsData = async () => {
       setLoading(true);
       try {
+        const teacherOnlyId = currentUser?.role === 'teacher' ? (currentUser.id || currentUser.code) : null;
+        const canViewStaffPayrolls = ['admin', 'director', 'accountant'].includes(currentUser?.role);
         const [contractsList, payrollsList, staffPayrollsList, classesList] = await Promise.all([
-          TeacherContractService.getAllContracts(),
-          TeacherPayrollService.getAllPayrolls(),
-          StaffPayrollService.getAllStaffPayrolls(),
+          TeacherContractService.getAllContracts({ teacherId: teacherOnlyId }),
+          TeacherPayrollService.getAllPayrolls({ teacherId: teacherOnlyId }),
+          canViewStaffPayrolls ? StaffPayrollService.getAllStaffPayrolls() : Promise.resolve([]),
           ClassService.getAllClasses(),
         ]);
         if (isMounted) {

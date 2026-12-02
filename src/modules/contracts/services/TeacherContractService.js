@@ -1,6 +1,6 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
-import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 
 /**
  * Sub-Feature Class 1 (Contracts Module): Teacher Contract Management
@@ -12,13 +12,14 @@ export class TeacherContractService extends BaseModuleService {
   static _allKnownContractIds = new Set();
 
   /**
-   * Đọc danh sách hợp đồng trực tiếp từ Cloud Firestore
+   * Đọc danh sách hợp đồng trực tiếp từ Cloud Firestore (tự động lọc `where teacherId == ...` nếu là GV)
    */
-  static async getAllContracts() {
+  static async getAllContracts({ teacherId = null } = {}) {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         const colRef = collection(db, this.COLLECTION_NAME);
-        const snap = await getDocs(colRef);
+        const source = teacherId ? query(colRef, where('teacherId', '==', String(teacherId))) : colRef;
+        const snap = await getDocs(source);
         if (!snap.empty) {
           const allDocs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
           allDocs.forEach((c) => {

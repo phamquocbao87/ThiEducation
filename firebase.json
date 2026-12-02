@@ -1,4 +1,8 @@
 {
+  "firestore": {
+    "database": "lakeducationdb",
+    "rules": "firestore.rules"
+  },
   "hosting": [
     {
       "target": "landing",

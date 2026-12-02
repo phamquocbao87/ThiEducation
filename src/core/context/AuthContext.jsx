@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
 import { ROLE_DEFAULT_ERP_ROUTE } from '../config/siteConfig';
 import { AuthService } from '../services/AuthService';
-import { collection, getDocs } from 'firebase/firestore';
-import { db, IS_FIREBASE_ENABLED } from '../services/firebase';
+import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
+import { signInWithCustomToken, signInWithEmailAndPassword } from 'firebase/auth';
+import { auth, db, IS_FIREBASE_ENABLED, IS_DEVELOPMENT_FIREBASE, IS_LOCAL_EMULATOR } from '../services/firebase';
 
 const AuthContext = createContext();
 
@@ -117,61 +118,126 @@ export const buildAllSystemUsersDirectory = () => {
 
 export const AuthProvider = ({ children }) => {
   const [allSystemUsers, setAllSystemUsers] = useState(() => buildAllSystemUsersDirectory());
-
-  // Tự động tải & đồng bộ 100% danh sách tài khoản thực tế từ Cloud Firestore lakeducationdb
-  useEffect(() => {
-    let isMounted = true;
-    const syncFirestoreUsers = async () => {
-      if (!IS_FIREBASE_ENABLED || !db) return;
+  const [devAuthBootstrapping, setDevAuthBootstrapping] = useState(() => {
+    if (!IS_FIREBASE_ENABLED || !IS_DEVELOPMENT_FIREBASE || IS_LOCAL_EMULATOR || typeof window === 'undefined') {
+      return false;
+    }
+    const p = new URLSearchParams(window.location.search);
+    const ssoParam = p.get('sso_uid');
+    const savedId = localStorage.getItem(STORAGE_AUTH_USER_KEY);
+    const rawCached = localStorage.getItem('lak_erp_auth_user');
+    const hasTarget = Boolean(ssoParam || savedId);
+    let cachedMatches = false;
+    if (rawCached && !ssoParam && savedId) {
       try {
-        const colRef = collection(db, 'users');
-        const snap = await getDocs(colRef);
-        if (!snap.empty && isMounted) {
-          const remoteUsers = snap.docs
-            .map((d) => ({ ...d.data(), firestoreDocId: d.id }))
-            .filter((u) => !u.isDeleted && !u.isMock);
+        const parsed = JSON.parse(rawCached);
+        cachedMatches =
+          String(parsed?.id || parsed?.code || '').toUpperCase() === savedId.toUpperCase() &&
+          Boolean(parsed?.uid) &&
+          Array.isArray(parsed?.enrolledClassIds);
+      } catch {}
+    }
+    return hasTarget && !cachedMatches;
+  });
 
-          if (remoteUsers.length > 0) {
-            setAllSystemUsers(remoteUsers);
+  const persistMinimalSessionCache = useCallback((u) => {
+    if (!u || typeof window === 'undefined') return;
+    const minimal = {
+      id: u.id || u.code,
+      code: u.code || u.id,
+      name: u.name || '',
+      englishName: u.englishName || '',
+      role: u.role || 'student',
+      roleLabel: u.roleLabel || '',
+      email: u.email || '',
+      uid: u.uid || '',
+      enrolledClassIds: Array.isArray(u.enrolledClassIds) ? u.enrolledClassIds : [],
+      classesEnrolled: Array.isArray(u.classesEnrolled) ? u.classesEnrolled : [],
+      avatar: u.avatar || '',
+      status: u.status || 'active',
+    };
+    try {
+      localStorage.setItem('lak_erp_auth_user', JSON.stringify(minimal));
+    } catch {}
+  }, []);
 
-            // Tự động khôi phục đúng người dùng đã lưu trong phiên làm việc hoặc từ ?sso_uid
-            try {
-              const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-              const ssoUid = urlParams ? urlParams.get('sso_uid') : null;
-              const savedId = localStorage.getItem(STORAGE_AUTH_USER_KEY);
-              const rawUser = localStorage.getItem('lak_erp_auth_user');
-              let targetId = ssoUid || savedId;
-              if (!targetId && rawUser) {
-                targetId = JSON.parse(rawUser)?.id || JSON.parse(rawUser)?.code;
-              }
-              if (targetId) {
-                const matched = remoteUsers.find(
-                  (u) => (u.id || u.code || '').toUpperCase() === targetId.toUpperCase()
-                );
-                if (matched) {
-                  setAuthenticatedUser(matched);
-                  localStorage.setItem(STORAGE_AUTH_USER_KEY, matched.id || matched.code);
-                }
-              }
-              // Làm sạch ?sso_uid trên thanh địa chỉ sau khi đã đồng bộ xong
-              if (ssoUid && typeof window !== 'undefined' && window.location.search.includes('sso_uid=')) {
-                const url = new URL(window.location.href);
-                url.searchParams.delete('sso_uid');
-                window.history.replaceState({}, document.title, url.pathname + url.search);
-              }
-            } catch (e) {
-              console.warn('[AuthProvider] Lỗi khôi phục session:', e.message);
-            }
-          }
+  const ensureDevFirebaseAuthForUser = useCallback(async (targetIdOrUser) => {
+    if (!IS_FIREBASE_ENABLED || !auth || !IS_DEVELOPMENT_FIREBASE || IS_LOCAL_EMULATOR) {
+      return null;
+    }
+    const rawId =
+      typeof targetIdOrUser === 'string'
+        ? targetIdOrUser.trim()
+        : String(targetIdOrUser?.id || targetIdOrUser?.code || '').trim();
+    if (!rawId) return null;
+
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady().catch(() => {});
+    }
+
+    let cachedUid = targetIdOrUser?.uid || '';
+    let cachedEmail =
+      typeof targetIdOrUser === 'object' && targetIdOrUser?.email
+        ? String(targetIdOrUser.email).trim().toLowerCase()
+        : '';
+    if (!cachedUid && typeof window !== 'undefined') {
+      try {
+        const rawCached = JSON.parse(localStorage.getItem('lak_erp_auth_user') || 'null');
+        if (rawCached && String(rawCached.id || rawCached.code || '').toUpperCase() === rawId.toUpperCase()) {
+          cachedUid = rawCached.uid || '';
+          cachedEmail = cachedEmail || String(rawCached.email || '').trim().toLowerCase();
         }
-      } catch (err) {
-        console.warn('[AuthProvider] Không thể tải danh sách users từ Firestore:', err.message);
+      } catch {}
+    }
+
+    const coreMatched = Object.values(CORE_ROLE_USERS).find(
+      (cu) => cu.id.toUpperCase() === rawId.toUpperCase()
+    );
+    const candidateEmail =
+      cachedEmail ||
+      (coreMatched?.email ? String(coreMatched.email).trim().toLowerCase() : '') ||
+      `${rawId.toLowerCase()}@dev-local.lakeducation.edu.vn`;
+
+    if (
+      auth.currentUser &&
+      ((cachedUid && auth.currentUser.uid === cachedUid) ||
+        (auth.currentUser.email && auth.currentUser.email.toLowerCase() === candidateEmail))
+    ) {
+      return { firebaseUser: auth.currentUser, profile: null };
+    }
+
+    // 1. Ưu tiên gọi DEV SSO Bridge (hỗ trợ cả customToken cho mọi mã tài khoản DEV và chặn ngay user bị khóa)
+    const apiBase =
+      (typeof window !== 'undefined' && window.__LAK_PRIVATE_STORAGE_API_BASE__) ||
+      import.meta?.env?.VITE_PRIVATE_STORAGE_API_BASE ||
+      'https://hosting-store-api.phuchungvang.com/api/private-storage';
+    try {
+      const res = await fetch(`${String(apiBase).replace(/\/$/, '')}/auth/dev-sso`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ssoUid: rawId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        return { revoked: true };
       }
-    };
-    syncFirestoreUsers();
-    return () => {
-      isMounted = false;
-    };
+      if (res.ok && json?.data?.customToken) {
+        const cred = await signInWithCustomToken(auth, json.data.customToken);
+        return { firebaseUser: cred.user, profile: json.data.user };
+      }
+    } catch {
+      // Fallback sang Email/Password chuẩn DEV (@Bcd1234)
+    }
+
+    try {
+      const cred = await signInWithEmailAndPassword(auth, candidateEmail, '@Bcd1234');
+      return { firebaseUser: cred.user, profile: null };
+    } catch (e) {
+      if (e?.code === 'auth/user-disabled') {
+        return { revoked: true };
+      }
+      return null;
+    }
   }, []);
 
   // Tìm tài khoản đăng nhập khởi tạo từ URL (?sso_uid=...) hoặc localStorage
@@ -200,6 +266,8 @@ export const AuthProvider = ({ children }) => {
             ? 'academic'
             : upperSso.startsWith('ACC')
             ? 'accountant'
+            : upperSso.startsWith('LP')
+            ? 'lesson_planner'
             : upperSso.startsWith('GV') || upperSso.startsWith('TEA')
             ? 'teacher'
             : 'student',
@@ -242,6 +310,8 @@ export const AuthProvider = ({ children }) => {
             ? 'academic'
             : upperId.startsWith('ACC')
             ? 'accountant'
+            : upperId.startsWith('LP')
+            ? 'lesson_planner'
             : upperId.startsWith('GV') || upperId.startsWith('TEA')
             ? 'teacher'
             : 'student',
@@ -259,6 +329,144 @@ export const AuthProvider = ({ children }) => {
   // 2. impersonatedUser: Tài khoản/Vai trò đang được Admin chuyển đổi để kiểm thử góc nhìn người dùng
   const [impersonatedUser, setImpersonatedUser] = useState(null);
 
+  // Tự động tải & đồng bộ 100% danh sách tài khoản thực tế từ Cloud Firestore lakeducationdb
+  useEffect(() => {
+    let isMounted = true;
+    const syncFirestoreUsers = async () => {
+      if (!IS_FIREBASE_ENABLED || !db) return;
+
+      // 0. Trên môi trường DEV/Localhost, đảm bảo phiên Firebase Auth thực khớp với ?sso_uid hoặc tài khoản đã lưu TRƯỚC khi đọc Firestore
+      const urlParamsInit =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const ssoUidInit = urlParamsInit ? urlParamsInit.get('sso_uid') : null;
+      const savedIdInit =
+        typeof window !== 'undefined' ? localStorage.getItem(STORAGE_AUTH_USER_KEY) : null;
+      const bootstrapTargetId = ssoUidInit || savedIdInit;
+      if (bootstrapTargetId) {
+        try {
+          const authCheck = await Promise.race([
+            ensureDevFirebaseAuthForUser(bootstrapTargetId),
+            new Promise((resolve) => setTimeout(() => resolve(null), 3500)),
+          ]);
+          if (authCheck?.revoked) {
+            localStorage.removeItem(STORAGE_AUTH_USER_KEY);
+            localStorage.removeItem('lak_erp_auth_user');
+            localStorage.removeItem('lak_active_profile_id');
+            await AuthService.signOut().catch(() => { });
+            if (isMounted) {
+              setImpersonatedUser(null);
+              setAuthenticatedUser(null);
+              setDevAuthBootstrapping(false);
+            }
+            return;
+          }
+          if (authCheck?.profile && isMounted) {
+            setAuthenticatedUser(authCheck.profile);
+            localStorage.setItem(STORAGE_AUTH_USER_KEY, authCheck.profile.id || authCheck.profile.code);
+            persistMinimalSessionCache(authCheck.profile);
+          } else if (authCheck?.firebaseUser && isMounted) {
+            setAuthenticatedUser((prev) => (prev ? { ...prev, uid: authCheck.firebaseUser.uid } : prev));
+          }
+        } catch {}
+      }
+
+      // 1. Theo dõi trực tiếp hồ sơ bảo mật / tài khoản bản thân để thu hồi quyền NGAY LẬP TỨC khi bị khóa hoặc đổi vai trò
+      try {
+        const currentSavedId =
+          bootstrapTargetId ||
+          (typeof window !== 'undefined' ? localStorage.getItem(STORAGE_AUTH_USER_KEY) : null);
+        if (currentSavedId) {
+          const selfSnap = await getDoc(doc(db, 'users', currentSavedId)).catch(() => null);
+          if (selfSnap?.exists()) {
+            const liveSelf = { ...selfSnap.data(), firestoreDocId: selfSnap.id };
+            const st = String(liveSelf.status || 'active').toLowerCase();
+            if (liveSelf.isDeleted || st === 'deleted' || st === 'disabled' || st === 'locked') {
+              localStorage.removeItem(STORAGE_AUTH_USER_KEY);
+              localStorage.removeItem('lak_erp_auth_user');
+              localStorage.removeItem('lak_active_profile_id');
+              await AuthService.signOut().catch(() => { });
+              if (isMounted) {
+                setImpersonatedUser(null);
+                setAuthenticatedUser(null);
+                setDevAuthBootstrapping(false);
+              }
+              return;
+            }
+            if (isMounted) {
+              setAuthenticatedUser((prev) => (prev ? { ...prev, ...liveSelf } : liveSelf));
+              persistMinimalSessionCache(liveSelf);
+            }
+          }
+        }
+      } catch (selfErr) {
+        console.warn('[AuthProvider] Lỗi đồng bộ hồ sơ cá nhân:', selfErr?.message);
+      } finally {
+        if (isMounted) setDevAuthBootstrapping(false);
+      }
+
+      try {
+        const colRef = collection(db, 'users');
+        const snap = await getDocs(colRef);
+        if (!snap.empty && isMounted) {
+          const remoteUsers = snap.docs
+            .map((d) => ({ ...d.data(), firestoreDocId: d.id }))
+            .filter((u) => !u.isDeleted && !u.isMock);
+
+          if (remoteUsers.length > 0) {
+            setAllSystemUsers(remoteUsers);
+
+            // Tự động khôi phục đúng người dùng đã lưu trong phiên làm việc hoặc từ ?sso_uid
+            try {
+              const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+              const ssoUid = urlParams ? urlParams.get('sso_uid') : null;
+              const savedId = localStorage.getItem(STORAGE_AUTH_USER_KEY);
+              const rawUser = localStorage.getItem('lak_erp_auth_user');
+              let targetId = ssoUid || savedId;
+              if (!targetId && rawUser) {
+                targetId = JSON.parse(rawUser)?.id || JSON.parse(rawUser)?.code;
+              }
+              if (targetId) {
+                const matched = remoteUsers.find(
+                  (u) => (u.id || u.code || '').toUpperCase() === targetId.toUpperCase()
+                );
+                if (matched) {
+                  setAuthenticatedUser(matched);
+                  localStorage.setItem(STORAGE_AUTH_USER_KEY, matched.id || matched.code);
+                }
+              }
+              // Làm sạch ?sso_uid trên thanh địa chỉ sau khi đã đồng bộ xong
+              if (ssoUid && typeof window !== 'undefined' && window.location.search.includes('sso_uid=')) {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('sso_uid');
+                window.history.replaceState({}, document.title, url.pathname + url.search);
+              }
+            } catch (e) {
+              console.warn('[AuthProvider] Lỗi khôi phục session:', e.message);
+            }
+          }
+        }
+      } catch (err) {
+        // Khi role bị khóa đọc toàn bộ `users` (VD: lesson_planner hoặc student), đọc danh bạ an toàn `staff_directory` (zero lương/PII)
+        try {
+          const dirSnap = await getDocs(collection(db, 'staff_directory'));
+          if (!dirSnap.empty && isMounted) {
+            const safeUsers = dirSnap.docs
+              .map((d) => ({ ...d.data(), firestoreDocId: d.id }))
+              .filter((u) => !u.isDeleted && u.status !== 'deleted');
+            if (safeUsers.length > 0) {
+              setAllSystemUsers(safeUsers);
+            }
+          }
+        } catch {}
+        console.warn('[AuthProvider] Chuyển sang danh bạ an toàn staff_directory:', err.message);
+      }
+    };
+    syncFirestoreUsers();
+    return () => {
+      isMounted = false;
+    };
+  }, [ensureDevFirebaseAuthForUser, persistMinimalSessionCache]);
+
   // Admin thực tế (hoặc Root Admin) có toàn quyền chuyển đổi vai trò các account/roles
   const isRealAdmin =
     authenticatedUser?.role === 'admin' ||
@@ -275,6 +483,25 @@ export const AuthProvider = ({ children }) => {
 
   // CỜ XÁC THỰC BẢO MẬT TOÀN CỤC (GLOBAL AUTHENTICATION FLAG)
   const isAuthenticated = Boolean(authenticatedUser);
+
+  // Trên môi trường DEV/Localhost, đồng bộ phiên Firebase Auth thực mỗi khi chuyển đổi người dùng / Impersonate role
+  useEffect(() => {
+    if (!currentUser?.id || !IS_DEVELOPMENT_FIREBASE || IS_LOCAL_EMULATOR) return;
+    let active = true;
+    ensureDevFirebaseAuthForUser(currentUser).then((res) => {
+      if (!active) return;
+      if (res?.revoked) {
+        localStorage.removeItem(STORAGE_AUTH_USER_KEY);
+        localStorage.removeItem('lak_erp_auth_user');
+        AuthService.signOut().catch(() => { });
+        setImpersonatedUser(null);
+        setAuthenticatedUser(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, currentUser?.role, ensureDevFirebaseAuthForUser]);
 
   /**
    * Đăng nhập thực tế từ Form Login trên Landing Page hoặc trang /login
@@ -573,7 +800,7 @@ export const AuthProvider = ({ children }) => {
         roleUsers: CORE_ROLE_USERS,
       }}
     >
-      {children}
+      {devAuthBootstrapping ? null : children}
     </AuthContext.Provider>
   );
 };

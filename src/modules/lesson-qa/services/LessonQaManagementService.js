@@ -68,7 +68,7 @@ export class LessonQaManagementService extends BaseModuleService {
 
     const [allClasses, allQuestions] = await Promise.all([
       ClassService.getAllClasses().catch(() => []),
-      LessonQuestionService.getAllQuestions().catch(() => []),
+      LessonQuestionService.getScopedQuestionsForRole({ role, userId: uid }).catch(() => []),
     ]);
 
     const activeClasses = (allClasses || []).filter(
@@ -119,7 +119,7 @@ export class LessonQaManagementService extends BaseModuleService {
       scopedQuestions = enriched.filter(
         (q) => scopedClassIds.has(String(q.classId)) || String(q.teacherId) === uid
       );
-    } else if (['academic', 'director', 'admin'].includes(role)) {
+    } else if (['academic', 'director', 'admin', 'lesson_planner'].includes(role)) {
       scopedQuestions = enriched;
     }
 

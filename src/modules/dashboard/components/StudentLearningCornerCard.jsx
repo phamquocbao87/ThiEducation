@@ -1,12 +1,15 @@
 import React from 'react';
 import { Card, Row, Col, Typography, Tag, Button, Space } from 'antd';
 import { ExportOutlined, RocketOutlined } from '@ant-design/icons';
+import { useAuth } from '../../../core/context/AuthContext';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { StudentIxlAccountBanner } from '../../../shared/components/StudentIxlAccountBanner';
 import { StudentDashboardService } from '../services/StudentDashboardService';
 
 const { Title, Text, Paragraph } = Typography;
 
 export const StudentLearningCornerCard = () => {
+  const { currentUser } = useAuth();
   const { isEnglish } = useLanguage();
   const platforms = StudentDashboardService.getLearningCornerPlatforms();
 
@@ -119,6 +122,15 @@ export const StudentLearningCornerCard = () => {
             >
               {isEnglish ? p.taglineEn : p.tagline}
             </Paragraph>
+
+            {p.id === 'ixl' && currentUser?.role === 'student' && (
+              <StudentIxlAccountBanner
+                studentUser={currentUser}
+                compact
+                showOpenButton={false}
+                style={{ marginTop: 4 }}
+              />
+            )}
           </div>
         ))}
       </div>

@@ -5,8 +5,15 @@
 > **Kỷ Luật Tối Thượng Của Hệ Thống (Chỉ Đạo Bất Biến Từ Sếp Bảo):**  
 > 1. Mỗi chức năng mới (Function) và mỗi lỗi phát sinh (Bug) **BẮT BUỘC PHẢI GEN TÀI LIỆU ĐẶC TẢ BA & MA TRẬN TEST CASE THỰC TẾ** (`docs/specs/<feature_or_bug_id>.spec.md`) trước khi đụng vào code.  
 > 2. **CẤM KIỂM THỬ HỜI HỢT / TEST GIẢ ĐỊNH:** Bắt buộc test kéo thả file nhị phân thật (`.mp4`, `.pdf`, `.xlsx` dung lượng thật), quét toàn bộ họ domain (`bk.lakeducation.edu.vn`, `dev.lakeducation.edu.vn`, `localhost`), cấm chỉ test nhập text/dán link URL.  
-> 3. **NGAY SAU KHI DEPLOY:** Bắt buộc chạy kiểm thử Playwright E2E thực tế trên **CẢ HAI MÔI TRƯỜNG DEV VÀ PROD** (`scripts/qc_<task>_dual_env.py`) và **XÓA SẠCH 100% DỮ LIỆU TEST (Zero Test-Data Residue Teardown)** ngay sau khi hoàn tất.  
-> 4. **CẤM BÁO CÁO "ĐÃ XONG" NẾU THIẾU BẰNG CHỨNG:** Tuyệt đối cấm báo cáo hoàn thành nếu chưa có Biên Bản Nghiệm Thu Kép đính kèm ảnh chụp màn hình chứng minh từ cả DEV và PROD.
+> 3. **AGENT TRỰC CHỜ TÍCH HỢP TEST CASE & CỔNG KHÓA CHỐT DEPLOY (`qc-test-integrator` — MANDATORY CUMULATIVE GATE):**  
+>    - Ngay sau khi hoàn thành bất kỳ **(a) Chức năng mới (`NEW_FEATURE`)**, **(b) Phản hồi khách hàng (`USER_FEEDBACK`)**, hoặc **(c) Sửa lỗi (`BUG_FIX`)**, BẮT BUỘC bàn giao cho Agent **`qc-test-integrator`** (xem [`.agents/skills/qc-test-integrator/SKILL.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/skills/qc-test-integrator/SKILL.md)) để:
+>      1) Ghi nhận Test Case vào [`docs/quality/master_test_registry.json`](file:///Volumes/DATA/projects/ThiEducation/docs/quality/master_test_registry.json) & File Test Case Chung [`docs/quality/MASTER_DEPLOY_TEST_CASES.md`](file:///Volumes/DATA/projects/ThiEducation/docs/quality/MASTER_DEPLOY_TEST_CASES.md) qua `node scripts/register_test_case.mjs`.
+>      2) Viết code kiểm thử tích hợp thực tế vào [`scripts/qc_master_pre_post_deploy_suite.py`](file:///Volumes/DATA/projects/ThiEducation/scripts/qc_master_pre_post_deploy_suite.py).
+>      3) Chạy `npm run test:deploy-gate` (`scripts/run_master_deploy_gate.mjs`) đạt 100% PASS và đóng dấu SHA-256 mã nguồn `src/` vào `docs/quality/.deploy_gate_stamp.json`.
+>    - Khi thực hiện lệnh Deploy, hệ thống bắt buộc chạy qua File Test Case Chung 1 lần nữa (`package.json` + `.agents/hooks.json` chặn cứng `firebase deploy` nếu `src/` thay đổi mà chưa PASS cổng kiểm thử chung).  
+> 4. **NGAY SAU KHI DEPLOY:** Bắt buộc chạy kiểm thử Playwright E2E thực tế trên **CẢ HAI MÔI TRƯỜNG DEV VÀ PROD** (`python3 scripts/qc_master_pre_post_deploy_suite.py --base-url ...`) và **XÓA SẠCH 100% DỮ LIỆU TEST (Zero Test-Data Residue Teardown)** ngay sau khi hoàn tất.  
+> 5. **CẤM BÁO CÁO "ĐÃ XONG" NẾU THIẾU BẰNG CHỨNG:** Tuyệt đối cấm báo cáo hoàn thành nếu chưa có Biên Bản Nghiệm Thu Kép đính kèm ảnh chụp màn hình chứng minh từ cả DEV và PROD.
+> 6. **QUY TRÌNH CHUẨN 7 CỔNG CHO MỌI AGENT (`lak-dev-lifecycle`):** Trước khi bắt tay vào bất kỳ `NEW_FEATURE`, `BUG_FIX` hoặc `USER_FEEDBACK` nào, Agent bắt buộc đọc [`.agents/skills/lak-dev-lifecycle/SKILL.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/skills/lak-dev-lifecycle/SKILL.md) và [`.agents/rules/08_feature_bug_feedback_lifecycle.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/rules/08_feature_bug_feedback_lifecycle.md) (BA Spec $\rightarrow$ Cấu trúc 5 lớp Rule 01 $\rightarrow$ 7-Role RBAC & Firestore Rules $\rightarrow$ UI VI/EN & Giờ Mỹ 12h $\rightarrow$ Test nhị phân thật & Impact E2E $\rightarrow$ `qc-test-integrator` & `npm run test:deploy-gate` $\rightarrow$ Biên bản nghiệm thu).
 
 ---
 

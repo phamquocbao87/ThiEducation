@@ -31,10 +31,14 @@ import {
   HistoryOutlined,
   ExclamationCircleOutlined,
 } from '@ant-design/icons';
-import { CLASS_STATUS_COLORS } from '../models/courses.model';
+import { CLASS_STATUS_COLORS, translateClassOperationStatus } from '../models/courses.model';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { ClassService } from '../services/ClassService';
-import { formatScheduleForViewer } from '../../../shared/utils/scheduleUtils';
+import {
+  formatScheduleForViewer,
+  translateHolidayLabel,
+  translateScheduleHistoryNote,
+} from '../../../shared/utils/scheduleUtils';
 import { AdminAuditInfo } from '../../../shared/components/AdminAuditInfo';
 import { detectMeetingPlatform, MeetingPlatformBadge } from '../../../shared/utils/meetingPlatformUtils';
 import { findClassSession, getSessionTimer } from '../../../shared/utils/classSessionUtils';
@@ -414,7 +418,7 @@ export const ClassRosterDrawer = ({
             </Tag>
           )}
           <Tag color={statusColor} style={{ fontSize: 13, padding: '2px 8px' }}>
-            {targetClass.operationStatus || (isEnglish ? 'Active' : 'Đang học ổn định')}
+            {translateClassOperationStatus(targetClass.operationStatus, isEnglish)}
           </Tag>
         </Space>
         <Title level={4} style={{ margin: '10px 0 4px', color: '#0f172a' }}>
@@ -758,7 +762,7 @@ export const ClassRosterDrawer = ({
             <Space size={[4, 4]} wrap>
               {holidays.map((h) => (
                 <Tag key={h} color="orange" style={{ margin: 0 }}>
-                  🎌 {h}
+                  🎌 {translateHolidayLabel(h, isEnglish)}
                 </Tag>
               ))}
             </Space>
@@ -976,7 +980,7 @@ export const ClassRosterDrawer = ({
 
                 {item.note && (
                   <div style={{ fontSize: 12, color: '#64748b' }}>
-                    📝 {item.note}
+                    📝 {translateScheduleHistoryNote(item.note, isEnglish)}
                   </div>
                 )}
               </div>

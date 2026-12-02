@@ -26,6 +26,7 @@ export const ROLE_DEFAULT_ERP_ROUTE = {
   director: MODULE_SLUGS.dashboard, // /dashboard (Executive Director Overview)
   academic: MODULE_SLUGS.dashboard, // /dashboard (Academic Operations Hub)
   teacher: MODULE_SLUGS.dashboard, // /dashboard (Native Teacher Workspace & Zoom Check-in)
+  lesson_planner: MODULE_SLUGS.lessonPlans, // /lesson-plans (Chuyên viên soạn giáo án & Q&A)
   accountant: MODULE_SLUGS.contracts, // /contracts-and-payroll (Đối soát Lương & Tài chính)
   student: MODULE_SLUGS.dashboard, // /dashboard (Student Portal: Bài tập, Lịch học & Học phí)
 };
@@ -36,6 +37,7 @@ export const ROLE_WORKSPACE_DESCRIPTIONS = {
     director: 'Bảng Điều hành Giám đốc (520 Học viên, 68 Giáo viên, Khóa học & Tài chính)',
     academic: 'Trung tâm Điều phối Giáo vụ (Khóa học, Thời khóa biểu, Điểm danh & Học phí)',
     teacher: 'Cổng Giảng dạy Giáo viên Bản xứ (Lịch dạy cá nhân, Check-in Zoom & Đánh giá HV)',
+    lesson_planner: 'Cổng Chuyên viên Soạn Giáo Án (Quản lý giáo án 100% lớp, Tài liệu tham khảo & Q&A)',
     accountant: 'Trung tâm Kiểm soát Tài chính & Kế toán (Đối soát Bảng lương GV/Giáo vụ & Học phí)',
     student: 'Cổng Học tập Học viên (Hồ sơ cá nhân, Bài tập về nhà, Nhận xét GV & Học phí)',
   },
@@ -44,6 +46,7 @@ export const ROLE_WORKSPACE_DESCRIPTIONS = {
     director: 'Executive Director Dashboard (520 Students, 68 Teachers, Courses & Finance)',
     academic: 'Academic Operations Hub (Courses, Schedules, Attendance & Tuition)',
     teacher: 'Native Teacher Portal (Personal Timetable, Zoom Check-in & Student Evaluations)',
+    lesson_planner: 'Lesson Planner Workspace (All-Class Lesson Plans, Private Materials & Student Q&A)',
     accountant: 'Finance & Accounting Control (Teacher/Staff Payroll & Tuition Reconciliation)',
     student: 'Student Learning Portal (Personal Profile, Homework, Teacher Feedback & Tuition)',
   },

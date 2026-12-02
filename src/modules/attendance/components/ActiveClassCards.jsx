@@ -9,8 +9,28 @@ import {
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { detectMeetingPlatform } from '../../../shared/utils/meetingPlatformUtils';
+import { formatScheduleForViewer } from '../../../shared/utils/scheduleUtils';
+import { translateClassOperationStatus } from '../../courses/models/courses.model';
 
 const { Text, Paragraph } = Typography;
+
+/**
+ * Keep trailing time + am/pm phrase (e.g. "7:00-9:10 pm") glued together with nowrap
+ * so "pm" never wraps alone onto a new line on Attendance class cards (user-01.pdf Item 5).
+ */
+const renderClassTitleNoOrphanMeridiem = (rawName = '') => {
+  const str = String(rawName || '');
+  const match = str.match(/^(.*?\s)(\d{1,2}[:h]\d{2}\s*[-–~]\s*\d{1,2}[:h]\d{2}\s*(?:am|pm))$/i);
+  if (!match) return str;
+  return (
+    <>
+      <span>{match[1]}</span>
+      <span style={{ whiteSpace: 'nowrap' }} data-testid="class-title-time-nowrap">
+        {match[2]}
+      </span>
+    </>
+  );
+};
 
 export const ActiveClassCards = ({
   classes,
@@ -20,7 +40,7 @@ export const ActiveClassCards = ({
   onOpenEvaluate,
   onOpenStudentProfiles,
 }) => {
-  const { isEnglish, t } = useLanguage();
+  const { isEnglish } = useLanguage();
 
   return (
     <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
@@ -29,10 +49,25 @@ export const ActiveClassCards = ({
         const isMeet = platform.type === 'google_meet';
 
         return (
-          <Col xs={24} sm={12} lg={8} key={cls.id}>
+          <Col xs={24} md={12} xl={8} key={cls.id}>
             <Card
               hoverable
-              title={<Text strong style={{ color: '#1890ff' }}>{cls.name}</Text>}
+              styles={{
+                header: { padding: '12px 16px' },
+              }}
+              title={
+                <Text
+                  strong
+                  style={{
+                    color: '#1890ff',
+                    whiteSpace: 'normal',
+                    lineHeight: 1.35,
+                    display: 'inline-block',
+                  }}
+                >
+                  {renderClassTitleNoOrphanMeridiem(cls.name)}
+                </Text>
+              }
               extra={
                 <Tag color={cls.checkInStatus === 'CHECKED_IN' ? 'green' : (isMeet ? 'green' : 'blue')}>
                   {platform.iconSmall || <VideoCameraOutlined />} {cls.checkInStatus === 'CHECKED_IN'
@@ -40,56 +75,7 @@ export const ActiveClassCards = ({
                     : platform.label}
                 </Tag>
               }
-              actions={[
-                <Button
-                  key="join"
-                  type="primary"
-                  size="small"
-                  icon={platform.iconSmall || <LinkOutlined />}
-                  style={{
-                    background: isMeet ? '#0f9d58' : '#1890ff',
-                    borderColor: isMeet ? '#0f9d58' : '#1890ff',
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 3,
-                  }}
-                  onClick={() => window.open(cls.meetingLink || cls.zoomStudentLink, '_blank')}
-                >
-                  {isEnglish ? (isMeet ? 'Meet' : 'Join') : (isMeet ? 'Meet' : 'Vào Lớp')}
-                </Button>,
-                canCheckIn && cls.checkInStatus !== 'CHECKED_IN' ? (
-                <Button
-                  key="checkin"
-                  size="small"
-                  type="dashed"
-                  icon={<CheckCircleOutlined style={{ color: '#52c41a' }} />}
-                  onClick={() => onCheckIn(cls.id)}
-                >
-                  Check-in
-                </Button>
-              ) : (
-                <Button
-                  key="profiles"
-                  size="small"
-                  icon={<TeamOutlined />}
-                  onClick={() => onOpenStudentProfiles(cls)}
-                >
-                  {isEnglish ? 'Student Profiles' : 'Hồ Sơ HV'}
-                </Button>
-              ),
-              canEvaluate ? (
-                <Button
-                  key="eval"
-                  size="small"
-                  icon={<StarOutlined style={{ color: '#faad14' }} />}
-                  onClick={() => onOpenEvaluate(cls)}
-                >
-                  {isEnglish ? 'Take Attendance' : 'Điểm Danh'}
-                </Button>
-              ) : null,
-            ].filter(Boolean)}
-          >
+            >
             <Paragraph style={{ margin: 0 }}>
               <Text strong>{isEnglish ? 'Teacher:' : 'Giáo viên:'}</Text> {cls.teacherName}
             </Paragraph>
@@ -98,11 +84,12 @@ export const ActiveClassCards = ({
               {isEnglish ? 'students' : 'học viên'}
             </Paragraph>
             <Paragraph style={{ margin: 0 }}>
-              <Text strong>{isEnglish ? 'Schedule:' : 'Lịch học:'}</Text> {cls.schedule}
+              <Text strong>{isEnglish ? 'Schedule:' : 'Lịch học:'}</Text>{' '}
+              {formatScheduleForViewer(cls.scheduleData || cls.schedule, isEnglish)}
             </Paragraph>
             <Paragraph style={{ margin: 0 }}>
               <Text strong>{isEnglish ? 'Operating Status:' : 'Tình trạng vận hành:'}</Text>{' '}
-              <Tag color="cyan">{cls.operationStatus}</Tag>
+              <Tag color="cyan">{translateClassOperationStatus(cls.operationStatus, isEnglish)}</Tag>
             </Paragraph>
             {onOpenStudentProfiles && (
               <div style={{ marginTop: 8 }}>
@@ -116,6 +103,72 @@ export const ActiveClassCards = ({
                 </Button>
               </div>
             )}
+            <div
+              style={{
+                marginTop: 14,
+                paddingTop: 12,
+                borderTop: '1px solid #f0f0f0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap',
+              }}
+            >
+              <Button
+                key="join"
+                type="primary"
+                size="small"
+                icon={platform.iconSmall || <LinkOutlined />}
+                style={{
+                  background: isMeet ? '#0f9d58' : '#1890ff',
+                  borderColor: isMeet ? '#0f9d58' : '#1890ff',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  whiteSpace: 'nowrap',
+                }}
+                onClick={() => window.open(cls.meetingLink || cls.zoomStudentLink, '_blank')}
+              >
+                {isEnglish ? (isMeet ? 'Meet' : 'Join') : (isMeet ? 'Meet' : 'Vào Lớp')}
+              </Button>
+
+              {canCheckIn && cls.checkInStatus !== 'CHECKED_IN' ? (
+                <Button
+                  key="checkin"
+                  size="small"
+                  type="dashed"
+                  icon={<CheckCircleOutlined style={{ color: '#52c41a' }} />}
+                  style={{ whiteSpace: 'nowrap' }}
+                  onClick={() => onCheckIn(cls.id)}
+                >
+                  Check-in
+                </Button>
+              ) : (
+                <Button
+                  key="profiles"
+                  size="small"
+                  icon={<TeamOutlined />}
+                  style={{ whiteSpace: 'nowrap' }}
+                  onClick={() => onOpenStudentProfiles(cls)}
+                >
+                  {isEnglish ? 'Student Profiles' : 'Hồ Sơ HV'}
+                </Button>
+              )}
+
+              {canEvaluate && (
+                <Button
+                  key="eval"
+                  size="small"
+                  icon={<StarOutlined style={{ color: '#faad14' }} />}
+                  style={{ whiteSpace: 'nowrap' }}
+                  onClick={() => onOpenEvaluate(cls)}
+                >
+                  {isEnglish ? 'Take Attendance' : 'Điểm Danh'}
+                </Button>
+              )}
+            </div>
           </Card>
         </Col>
       );

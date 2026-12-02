@@ -660,12 +660,14 @@ export const LessonBookReaderModal = ({
             {lessonPrep.lessonTitle && (
               <Title
                 level={2}
+                data-testid="reader-lesson-title"
                 style={{
                   color: theme.textPrimary,
                   fontSize: isMobile ? fontSize + 4 : fontSize + 7,
-                  lineHeight: 1.38,
+                  lineHeight: 1.4,
                   marginTop: 0,
                   marginBottom: 18,
+                  whiteSpace: 'pre-line',
                   fontFamily: themeKey === 'sepia' ? 'Georgia, "Times New Roman", serif' : 'inherit',
                 }}
               >
@@ -673,36 +675,56 @@ export const LessonBookReaderModal = ({
               </Title>
             )}
 
-            {(lessonPrep.readingDailyTime || lessonPrep.writingDailyTime) && (
+            {(lessonPrep.readingLessonGoals || lessonPrep.writingLessonGoals) && (
               <div
+                data-testid="reader-lesson-goals-grid"
                 style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
+                  display: 'grid',
+                  gridTemplateColumns:
+                    isMobile || !(lessonPrep.readingLessonGoals && lessonPrep.writingLessonGoals)
+                      ? '1fr'
+                      : '1fr 1fr',
                   gap: 12,
-                  alignItems: 'center',
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  backgroundColor: theme.cardBg,
-                  border: `1px solid ${theme.cardBorder}`,
                   marginBottom: 20,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ padding: '3px 9px', borderRadius: 999, backgroundColor: '#2563eb', color: '#fff', fontSize: 12, fontWeight: 700 }}>
-                    {lessonPrep.readingDailyTime || '60+ mins'}
-                  </span>
-                  <Text strong style={{ color: theme.textPrimary, fontSize: 13 }}>
-                    {isEnglish ? 'Reading Goals' : 'Mục Tiêu Đọc Hiểu'}
-                  </Text>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ padding: '3px 9px', borderRadius: 999, backgroundColor: '#16a34a', color: '#fff', fontSize: 12, fontWeight: 700 }}>
-                    {lessonPrep.writingDailyTime || '30+ mins'}
-                  </span>
-                  <Text strong style={{ color: theme.textPrimary, fontSize: 13 }}>
-                    {isEnglish ? 'Writing Goals' : 'Mục Tiêu Viết & Ngữ Pháp'}
-                  </Text>
-                </div>
+                {lessonPrep.readingLessonGoals && (
+                  <div
+                    data-testid="reader-reading-lesson-goals"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      backgroundColor: themeKey === 'dark' ? 'rgba(37,99,235,0.14)' : '#eff6ff',
+                      border: `1px solid ${themeKey === 'dark' ? 'rgba(96,165,250,0.35)' : '#bfdbfe'}`,
+                    }}
+                  >
+                    <Text strong style={{ color: themeKey === 'dark' ? '#93c5fd' : '#1d4ed8', fontSize: 13, display: 'block', marginBottom: 4 }}>
+                      📖 {isEnglish ? 'Reading Lesson Goals' : 'Mục Tiêu Đọc Hiểu (Reading Lesson Goals)'}
+                    </Text>
+                    <div style={{ fontSize: fontSize - 1, color: theme.textPrimary, whiteSpace: 'pre-line', lineHeight: 1.55 }}>
+                      {lessonPrep.readingLessonGoals}
+                    </div>
+                  </div>
+                )}
+
+                {lessonPrep.writingLessonGoals && (
+                  <div
+                    data-testid="reader-writing-lesson-goals"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      backgroundColor: themeKey === 'dark' ? 'rgba(22,163,74,0.14)' : '#f0fdf4',
+                      border: `1px solid ${themeKey === 'dark' ? 'rgba(74,222,128,0.35)' : '#bbf7d0'}`,
+                    }}
+                  >
+                    <Text strong style={{ color: themeKey === 'dark' ? '#86efac' : '#15803d', fontSize: 13, display: 'block', marginBottom: 4 }}>
+                      ✍️ {isEnglish ? 'Writing Lesson Goals' : 'Mục Tiêu Kỹ Năng Viết (Writing Lesson Goals)'}
+                    </Text>
+                    <div style={{ fontSize: fontSize - 1, color: theme.textPrimary, whiteSpace: 'pre-line', lineHeight: 1.55 }}>
+                      {lessonPrep.writingLessonGoals}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -865,7 +887,8 @@ export const LessonBookReaderModal = ({
               </section>
             )}
 
-            {Array.isArray(lessonPrep.attachedMaterials) && lessonPrep.attachedMaterials.length > 0 && (
+            {Array.isArray(lessonPrep.attachedMaterials) &&
+              lessonPrep.attachedMaterials.some((m) => m && m.matchScope !== 'PRIVATE_VAULT') && (
               <section
                 data-testid="reader-attached-materials-section"
                 style={{
@@ -878,11 +901,13 @@ export const LessonBookReaderModal = ({
               >
                 <div style={{ fontSize: 13, fontWeight: 800, color: theme.cardAccent, marginBottom: 10 }}>
                   📎 {isEnglish
-                    ? `Attached Lesson Materials (${lessonPrep.attachedMaterials.length})`
-                    : `Tài Liệu Đính Kèm Buổi Học (${lessonPrep.attachedMaterials.length})`}
+                    ? `Attached Lesson Materials (${lessonPrep.attachedMaterials.filter((m) => m && m.matchScope !== 'PRIVATE_VAULT').length})`
+                    : `Tài Liệu Đính Kèm Buổi Học (${lessonPrep.attachedMaterials.filter((m) => m && m.matchScope !== 'PRIVATE_VAULT').length})`}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {lessonPrep.attachedMaterials.map((mat, idx) => {
+                  {lessonPrep.attachedMaterials
+                    .filter((m) => m && m.matchScope !== 'PRIVATE_VAULT')
+                    .map((mat, idx) => {
                     const matLog = effectiveLog?.materialLogs?.[String(mat.id)] || null;
                     const matSec = Number(matLog?.activeSeconds) || 0;
                     const matDone = Boolean(matLog?.completed);

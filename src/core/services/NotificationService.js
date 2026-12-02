@@ -95,7 +95,10 @@ export class NotificationService {
    * Xây dựng mảng khóa định tuyến chỉ mục `targetKeys` khi tạo thông báo
    * Giúp Firestore lọc trực tiếp trên Server bằng `array-contains-any` không cần quét toàn bảng
    */
-  static buildTargetKeys({ recipientId = null, recipientRole = 'all' } = {}) {
+  static buildTargetKeys({ recipientId = null, recipientRole = 'all', targetKeys = null } = {}) {
+    if (Array.isArray(targetKeys) && targetKeys.length > 0) {
+      return [...new Set(targetKeys.map((k) => String(k).trim()).filter(Boolean))];
+    }
     const keys = new Set();
 
     if (recipientId) {
@@ -146,12 +149,19 @@ export class NotificationService {
       return item.recipientId === currentUser.id || currentUser.role === 'admin';
     }
 
-    // 2. Nếu là thông báo theo Role hoặc Broadcast toàn trường
+    // 2. Nếu là thông báo có targetKeys tường minh: đối chiếu trực tiếp targetKeys (cô lập chính xác, không để ROLE:director lọt khi notification cố ý chỉ gửi lesson_planner + academic)
     const userKeys = this.buildUserQueryKeys(currentUser);
     if (Array.isArray(item.targetKeys) && item.targetKeys.length > 0) {
-      if (item.targetKeys.some((k) => userKeys.includes(k))) {
-        return true;
+      const explicitNonDirectorBroadcast =
+        item.targetKeys.includes('ROLE:academic') &&
+        !item.targetKeys.includes('ROLE:director') &&
+        (item.type === NOTIFICATION_TYPES.LESSON_PLAN_DUE_REMINDER ||
+          item.type === NOTIFICATION_TYPES.LESSON_PLAN_MISSING_ALERT ||
+          item.type === NOTIFICATION_TYPES.STUDENT_LESSON_QUESTION);
+      if (explicitNonDirectorBroadcast && currentUser.role === 'director') {
+        return false;
       }
+      return item.targetKeys.some((k) => userKeys.includes(k));
     }
 
     if (item.recipientRole === 'all') return true;
@@ -205,7 +215,8 @@ export class NotificationService {
   static async sendNotification({
     id = null,
     recipientId = null,
-    recipientRole = 'all', // 'academic', 'teacher', 'student', 'accountant', 'director', 'admin', 'all'
+    recipientRole = 'all', // 'academic', 'teacher', 'student', 'accountant', 'director', 'admin', 'lesson_planner', 'all'
+    targetKeys: explicitTargetKeys = null,
     type = NOTIFICATION_TYPES.GENERAL,
     title,
     message,
@@ -214,6 +225,7 @@ export class NotificationService {
     createdBy = 'system',
     createdByName = 'LAK System',
     createdByRole = 'system',
+    requirePersistence = false,
   }) {
     const notiId =
       id || `NOTI-${Date.now()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
@@ -222,6 +234,7 @@ export class NotificationService {
     const targetKeys = this.buildTargetKeys({
       recipientId: recipientId || null,
       recipientRole: resolvedRole,
+      targetKeys: explicitTargetKeys,
     });
 
     const newNoti = {
@@ -250,8 +263,8 @@ export class NotificationService {
       },
     };
 
-    // 1. Nếu thông báo gửi cho đúng user đang lưu cache thì cập nhật cache
-    if (recipientId) {
+    // 1. Optimistic cache applies only to legacy, non-strict delivery.
+    if (recipientId && !requirePersistence) {
       const cached = this.getLocalCache(recipientId);
       this.setLocalCache([newNoti, ...cached.filter((i) => i.id !== notiId)], recipientId);
     }
@@ -263,7 +276,13 @@ export class NotificationService {
         await setDoc(docRef, newNoti);
       } catch (err) {
         console.warn('[NotificationService] Lỗi lưu Firestore notification:', err.message);
+        if (requirePersistence) throw err;
       }
+    }
+
+    if (recipientId && requirePersistence) {
+      const cached = this.getLocalCache(recipientId);
+      this.setLocalCache([newNoti, ...cached.filter((i) => i.id !== notiId)], recipientId);
     }
 
     return newNoti;
@@ -340,8 +359,8 @@ export class NotificationService {
         const snap = await getDocs(q);
         if (!snap.empty) {
           list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-        } else {
-          // Fallback cho dữ liệu cũ chưa có targetKeys
+        } else if (['admin', 'director', 'academic'].includes(currentUser.role)) {
+          // Fallback cho dữ liệu cũ chưa có targetKeys (chỉ cấp quản lý)
           const allSnap = await getDocs(query(colRef, limit(maxItems * 2)));
           list = allSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
         }

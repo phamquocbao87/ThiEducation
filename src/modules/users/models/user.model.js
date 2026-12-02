@@ -7,6 +7,7 @@ export const USER_ROLES = {
   DIRECTOR: 'director',
   ACADEMIC: 'academic',
   TEACHER: 'teacher',
+  LESSON_PLANNER: 'lesson_planner',
   ACCOUNTANT: 'accountant',
   STUDENT: 'student',
 };
@@ -34,6 +35,7 @@ export const ROLE_LABELS = {
     director: 'Giám Đốc Điều Hành (Director)',
     academic: 'Giáo Vụ Đào Tạo (Academic)',
     teacher: 'Giáo Viên (Teacher)',
+    lesson_planner: 'Chuyên Viên Soạn Giáo Án',
     accountant: 'Kế Toán Tài Chính (Accountant)',
     student: 'Học Viên (Student)',
   },
@@ -42,6 +44,7 @@ export const ROLE_LABELS = {
     director: 'Executive Director',
     academic: 'Academic Coordinator',
     teacher: 'Teacher',
+    lesson_planner: 'Lesson Planner',
     accountant: 'Finance & Accountant',
     student: 'Student / Learner',
   },
@@ -52,6 +55,7 @@ export const ROLE_COLORS = {
   director: 'purple',
   academic: 'cyan',
   teacher: 'blue',
+  lesson_planner: 'geekblue',
   accountant: 'gold',
   student: 'green',
 };
@@ -113,7 +117,7 @@ export const detectLoginIdentifierType = (input) => {
   if (/^(\+?84|0)[35789]\d{8}$/.test(normalizedPhone) || /^(\+?\d{8,14})$/.test(normalizedPhone)) {
     return 'phone';
   }
-  if (/^(ADM|DIR|ACA|GV|ACC|HV)\d+$/i.test(clean)) {
+  if (/^(ADM|DIR|ACA|GV|ACC|HV|LP)\d+$/i.test(clean)) {
     return 'code';
   }
   return 'unknown';

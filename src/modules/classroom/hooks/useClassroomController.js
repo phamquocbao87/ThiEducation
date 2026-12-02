@@ -76,17 +76,23 @@ export const useClassroomController = () => {
     return () => { active = false; };
   }, [rosterKey, rosterIds]);
 
+  const sessionStartMs = session?.start || null;
+  const sessionDateVal = session?.date || null;
+
   useEffect(() => {
     setRecordState({ key: sessionId, record: null, ready: false });
-    if (!sessionId || !allowed) return undefined;
-    return ClassroomService.subscribeSession(
+    if (!classId || !sessionId || !allowed) return undefined;
+    return ClassroomService.subscribeSessionWithHistoryMerge(
+      classId,
       sessionId,
+      { start: sessionStartMs, date: sessionDateVal },
       (record) => setRecordState({ key: sessionId, record, ready: true }),
       () => setError('loadError'),
     );
-  }, [sessionId, allowed]);
+  }, [classId, sessionId, sessionStartMs, sessionDateVal, allowed]);
 
   const students = rosterState.key === rosterKey ? rosterState.students : [];
+  const recordReady = Boolean(sessionId && recordState.key === sessionId && recordState.ready);
   const record = recordState.key === sessionId ? recordState.record : null;
   const canEdit = allowed && ClassroomService.canEdit(currentUser, cls) && session
     && now >= session.start && now < session.end && !error && rosterState.ready
@@ -523,6 +529,8 @@ export const useClassroomController = () => {
     cls,
     students,
     record,
+    recordReady,
+    sessionId,
     presence,
     attentionFlags,
     attentionCount,

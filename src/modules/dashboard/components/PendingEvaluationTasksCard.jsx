@@ -201,31 +201,31 @@ export const PendingEvaluationTasksCard = ({ tasks = [], onTaskReminded }) => {
                   {enrichedSessions.slice(0, 4).map((s) => {
                     const missingRatio = s.requiredCount > 0
                       ? (s.missingCount > 0
-                          ? (isEnglish ? `Missing ${s.missingCount}/${s.requiredCount}` : `Thiếu ${s.missingCount}/${s.requiredCount} HS`)
-                          : (isEnglish ? 'Re-eval' : 'Đánh giá lại'))
+                        ? (isEnglish ? `Missing ${s.missingCount}/${s.requiredCount}` : `Thiếu ${s.missingCount}/${s.requiredCount} HS`)
+                        : (isEnglish ? 'Re-eval' : 'Đánh giá lại'))
                       : (isEnglish ? 'Pending' : 'Chưa ĐG');
                     const pillColor = s.isTemporarilyUnlocked
                       ? 'success'
                       : s.isUnlockRequested
-                      ? 'magenta'
-                      : s.isLockedAfter18h
-                      ? 'error'
-                      : 'orange';
+                        ? 'magenta'
+                        : s.isLockedAfter18h
+                          ? 'error'
+                          : 'orange';
                     const pillLabel = s.isTemporarilyUnlocked
                       ? (isEnglish
-                          ? `🔓 S${s.sessionIndex} (${s.date}) • Unlocked (${s.unlockCountdownText})`
-                          : `🔓 Buổi ${s.sessionIndex} (${s.date}) • Đã mở khóa (${s.unlockCountdownText})`)
+                        ? `🔓 S${s.sessionIndex} (${s.date}) • Unlocked (${s.unlockCountdownText})`
+                        : `🔓 Buổi ${s.sessionIndex} (${s.date}) • Đã mở khóa (${s.unlockCountdownText})`)
                       : s.isUnlockRequested
-                      ? (isEnglish
+                        ? (isEnglish
                           ? `📨 S${s.sessionIndex} (${s.date}) • Unlock Requested • ${missingRatio}`
                           : `📨 Buổi ${s.sessionIndex} (${s.date}) • Xin mở khóa • ${missingRatio}`)
-                      : s.isLockedAfter18h
-                      ? (isEnglish
-                          ? `🔒 S${s.sessionIndex} (${s.date}) • Locked >18h • ${missingRatio}`
-                          : `🔒 Buổi ${s.sessionIndex} (${s.date}) • Khóa >18h • ${missingRatio}`)
-                      : (isEnglish
-                        ? `⏳ S${s.sessionIndex} (${s.date}) • ${s.countdownText} left • ${missingRatio}`
-                        : `⏳ Buổi ${s.sessionIndex} (${s.date}) • Còn ${s.countdownText} • ${missingRatio}`);
+                        : s.isLockedAfter18h
+                          ? (isEnglish
+                            ? `🔒 S${s.sessionIndex} (${s.date}) • Locked >18h • ${missingRatio}`
+                            : `🔒 Buổi ${s.sessionIndex} (${s.date}) • Khóa >18h • ${missingRatio}`)
+                          : (isEnglish
+                            ? `⏳ S${s.sessionIndex} (${s.date}) • ${s.countdownText} left • ${missingRatio}`
+                            : `⏳ Buổi ${s.sessionIndex} (${s.date}) • Còn ${s.countdownText} • ${missingRatio}`);
                     return (
                       <Tag
                         key={s.dateMs}

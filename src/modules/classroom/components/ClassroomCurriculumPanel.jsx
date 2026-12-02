@@ -38,6 +38,7 @@ import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 import { FormattedText } from '../../../shared/components/controls';
 import { ClassRecordingsDirectoryCard } from '../../../shared/components/ClassRecordingsDirectoryCard';
+import { PrivateMaterialPreviewModal } from '../../../shared/components/PrivateMaterialPreviewModal';
 import { LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
 import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
 import { MaterialPreviewModal } from '../../materials/components/MaterialPreviewModal';
@@ -72,6 +73,7 @@ export const ClassroomCurriculumPanel = ({
   const { t, isEnglish } = useLanguage();
   const isMobile = useIsMobile();
   const [recordingUploadTarget, setRecordingUploadTarget] = useState(null);
+  const [privatePreviewMaterial, setPrivatePreviewMaterial] = useState(null);
 
   // 1. Tự động tính toán các buổi học thực tế của lớp theo thời khóa biểu (hỗ trợ nhập động số buổi hoặc mặc định 12 buổi)
   const totalSessionsCount = useMemo(() => {
@@ -397,7 +399,7 @@ export const ClassroomCurriculumPanel = ({
 
                   let titleOrStatus = '';
                   if (hasPlan && p?.lessonTitle) {
-                    const rawTitle = String(p.lessonTitle).trim();
+                    const rawTitle = String(p.lessonTitle).replace(/\s*\n+\s*/g, ' — ').trim();
                     const truncated = rawTitle.length > 35 ? `${rawTitle.slice(0, 35)}...` : rawTitle;
                     titleOrStatus = `: ${truncated}`;
                   } else if (hasPlan) {
@@ -560,27 +562,31 @@ export const ClassroomCurriculumPanel = ({
             data-testid="active-session-plan-card"
           >
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12, borderBottom: '1px solid #f0f0f0', paddingBottom: 10 }}>
-              <Space orientation="horizontal" size="small" wrap>
-                <Tag color="geekblue" style={{ fontSize: 13, padding: '2px 8px', borderRadius: 6, fontWeight: 700 }}>
+              <Space orientation="horizontal" size="small" wrap align="start">
+                <Tag color="geekblue" style={{ fontSize: 13, padding: '2px 8px', borderRadius: 6, fontWeight: 700, marginTop: 2 }}>
                   {isEnglish ? `Session ${selectedSession}` : `Buổi ${selectedSession}`}
                 </Tag>
-                <Text strong style={{ fontSize: 14, color: '#1d39c4' }}>
+                <Text
+                  strong
+                  data-testid="classroom-active-lesson-title"
+                  style={{ fontSize: 14, color: '#1d39c4', whiteSpace: 'pre-line', lineHeight: 1.45 }}
+                >
                   {realPlan.lessonTitle || (isEnglish ? `Session ${selectedSession} Syllabus` : `Kế hoạch bài học Buổi ${selectedSession}`)}
                 </Text>
                 {(realPlan.unitWeek || selectedSched?.unitWeek) && (
-                  <Tag color="cyan" style={{ borderRadius: 4, fontWeight: 600 }}>
+                  <Tag color="cyan" style={{ borderRadius: 4, fontWeight: 600, marginTop: 2 }}>
                     {realPlan.unitWeek || selectedSched?.unitWeek}
                   </Tag>
                 )}
               </Space>
 
-              <Space orientation="horizontal" size="small">
+              <Space orientation="horizontal" size="small" wrap>
                 {(realPlan.date || selectedSched?.date) && (
-                  <Text type="secondary" style={{ fontSize: 12 }}>
+                  <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
                     📅 {isEnglish ? 'Date: ' : 'Ngày: '}{realPlan.date || selectedSched?.date}
                   </Text>
                 )}
-                <Tag color={realPlan.status === LESSON_PLAN_STATUS.READY ? 'success' : 'warning'} style={{ borderRadius: 12, fontSize: 11 }}>
+                <Tag color={realPlan.status === LESSON_PLAN_STATUS.READY ? 'success' : 'warning'} style={{ borderRadius: 12, fontSize: 11, whiteSpace: 'nowrap', margin: 0 }}>
                   {realPlan.status === LESSON_PLAN_STATUS.READY
                     ? (isEnglish ? '🟢 Ready (Visible)' : '🟢 Sẵn Sàng (Học viên thấy)')
                     : (isEnglish ? '✏️ Draft (Teacher only)' : '✏️ Bản Nháp (Đang soạn dở)')}
@@ -682,74 +688,44 @@ export const ClassroomCurriculumPanel = ({
 
               <Col xs={24} md={12}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {/* McGraw-Hill Wonders Suggested Daily Time Benchmarks */}
-                  <div
-                    data-testid="wonders-daily-time-badges"
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: 8,
-                      alignItems: 'center',
-                      backgroundColor: '#f0f5ff',
-                      border: '1px solid #adc6ff',
-                      borderRadius: 8,
-                      padding: '8px 12px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          minWidth: 32,
-                          height: 32,
-                          borderRadius: '50%',
-                          backgroundColor: '#096dd9',
-                          color: '#ffffff',
-                          fontSize: 10,
-                          fontWeight: 700,
-                          padding: '0 4px',
-                          textAlign: 'center',
-                          boxShadow: '0 2px 4px rgba(9,109,217,0.25)',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {realPlan.readingDailyTime || '60+ mins'}
-                      </span>
-                      <span style={{ fontSize: 12, fontWeight: 600, color: '#096dd9' }}>
-                        {isEnglish ? 'Reading Suggested Daily Time' : 'Đọc Gợi Ý / Ngày'}
-                      </span>
+                  {/* McGraw-Hill Wonders Reading Lesson Goals & Writing Lesson Goals (Mục 3 Thẻ 4) */}
+                  {realPlan.readingLessonGoals && (
+                    <div
+                      data-testid="classroom-reading-lesson-goals"
+                      style={{
+                        backgroundColor: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        borderRadius: 8,
+                        padding: 12,
+                      }}
+                    >
+                      <Text strong style={{ fontSize: 12, color: '#1d4ed8', display: 'block', marginBottom: 4 }}>
+                        📖 {isEnglish ? 'Reading Lesson Goals:' : 'Mục Tiêu Đọc Hiểu (Reading Lesson Goals):'}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: '#1e293b', whiteSpace: 'pre-line', display: 'block', lineHeight: 1.55 }}>
+                        {realPlan.readingLessonGoals}
+                      </Text>
                     </div>
+                  )}
 
-                    <div style={{ width: 1, height: 18, backgroundColor: '#d9d9d9', margin: '0 4px' }} />
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          minWidth: 32,
-                          height: 32,
-                          borderRadius: '50%',
-                          backgroundColor: '#389e0d',
-                          color: '#ffffff',
-                          fontSize: 10,
-                          fontWeight: 700,
-                          padding: '0 4px',
-                          textAlign: 'center',
-                          boxShadow: '0 2px 4px rgba(56,158,13,0.25)',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {realPlan.writingDailyTime || '30+ mins'}
-                      </span>
-                      <span style={{ fontSize: 12, fontWeight: 600, color: '#389e0d' }}>
-                        {isEnglish ? 'Writing Suggested Daily Time' : 'Viết Gợi Ý / Ngày'}
-                      </span>
+                  {realPlan.writingLessonGoals && (
+                    <div
+                      data-testid="classroom-writing-lesson-goals"
+                      style={{
+                        backgroundColor: '#f0fdf4',
+                        border: '1px solid #bbf7d0',
+                        borderRadius: 8,
+                        padding: 12,
+                      }}
+                    >
+                      <Text strong style={{ fontSize: 12, color: '#15803d', display: 'block', marginBottom: 4 }}>
+                        ✍️ {isEnglish ? 'Writing Lesson Goals:' : 'Mục Tiêu Kỹ Năng Viết (Writing Lesson Goals):'}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: '#1e293b', whiteSpace: 'pre-line', display: 'block', lineHeight: 1.55 }}>
+                        {realPlan.writingLessonGoals}
+                      </Text>
                     </div>
-                  </div>
+                  )}
 
                   {/* Học sinh chuẩn bị bài trước */}
                   <div style={{ backgroundColor: '#ffffff', border: '1px solid #f0f0f0', borderRadius: 8, padding: 12 }}>
@@ -771,8 +747,26 @@ export const ClassroomCurriculumPanel = ({
                     </Text>
                   </div>
 
-                  {/* Tài liệu đính kèm buổi học (đã chọn từ ô Autocomplete) */}
-                  {Array.isArray(realPlan.attachedMaterials) && realPlan.attachedMaterials.length > 0 && (
+                  {/* Tài liệu đính kèm buổi học (đã chọn từ ô Autocomplete; ẩn tài liệu nội bộ PRIVATE_VAULT với Học viên) */}
+                  {(() => {
+                    const visibleAttachedMaterials = Array.isArray(realPlan.attachedMaterials)
+                      ? realPlan.attachedMaterials.filter(
+                          (m) => m && (!isStudent || m.matchScope !== 'PRIVATE_VAULT')
+                        )
+                      : [];
+                    if (visibleAttachedMaterials.length === 0) return null;
+                    const handleOpenAttachedMaterial = (mat) => {
+                      if (mat?.matchScope === 'PRIVATE_VAULT') {
+                        setPrivatePreviewMaterial(mat);
+                        return;
+                      }
+                      setPreviewMaterial({
+                        ...mat,
+                        courseName: cls?.name || cls?.courseName || '',
+                        _enableSessionTracking: true,
+                      });
+                    };
+                    return (
                     <div
                       data-testid="lesson-plan-attached-materials"
                       style={{
@@ -784,11 +778,11 @@ export const ClassroomCurriculumPanel = ({
                     >
                       <Text strong style={{ fontSize: 12, color: '#6b21a8', display: 'block', marginBottom: 6 }}>
                         📎 {isEnglish
-                          ? `Attached Session Materials (${realPlan.attachedMaterials.length}):`
-                          : `Tài Liệu Đính Kèm Buổi Học (${realPlan.attachedMaterials.length}):`}
+                          ? `Attached Session Materials (${visibleAttachedMaterials.length}):`
+                          : `Tài Liệu Đính Kèm Buổi Học (${visibleAttachedMaterials.length}):`}
                       </Text>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        {realPlan.attachedMaterials.map((mat, idx) => (
+                        {visibleAttachedMaterials.map((mat, idx) => (
                           <div
                             key={`${mat.id || idx}_${idx}`}
                             data-testid={`classroom-attached-material-${mat.id || idx}`}
@@ -805,12 +799,15 @@ export const ClassroomCurriculumPanel = ({
                             }}
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0, flex: 1 }}>
-                              <Tag color={mat.type === 'AUDIO' ? 'orange' : 'purple'} style={{ margin: 0, fontSize: 10, fontWeight: 700 }}>
-                                {mat.type || 'PDF'}
+                              <Tag
+                                color={mat.matchScope === 'PRIVATE_VAULT' ? 'geekblue' : mat.type === 'AUDIO' ? 'orange' : 'purple'}
+                                style={{ margin: 0, fontSize: 10, fontWeight: 700 }}
+                              >
+                                {mat.matchScope === 'PRIVATE_VAULT' ? (isEnglish ? 'INTERNAL' : 'NỘI BỘ') : (mat.type || 'PDF')}
                               </Tag>
                               <button
                                 type="button"
-                                onClick={() => setPreviewMaterial({ ...mat, courseName: cls?.name || cls?.courseName || '', _enableSessionTracking: true })}
+                                onClick={() => handleOpenAttachedMaterial(mat)}
                                 data-testid={`btn-classroom-preview-material-${mat.id || idx}`}
                                 style={{
                                   background: 'none',
@@ -865,7 +862,7 @@ export const ClassroomCurriculumPanel = ({
                                 type="primary"
                                 ghost
                                 icon={<EyeOutlined />}
-                                onClick={() => setPreviewMaterial({ ...mat, courseName: cls?.name || cls?.courseName || '', _enableSessionTracking: true })}
+                                onClick={() => handleOpenAttachedMaterial(mat)}
                                 data-testid={`btn-classroom-preview-btn-${mat.id || idx}`}
                                 style={{
                                   borderColor: '#7e22ce',
@@ -882,7 +879,8 @@ export const ClassroomCurriculumPanel = ({
                         ))}
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Slide link nếu có */}
                   {realPlan.slideLink && (
@@ -1241,6 +1239,15 @@ export const ClassroomCurriculumPanel = ({
             : null
         }
       />
+
+      {/* Modal Xem Trước Tài Liệu Tham Khảo Nội Bộ (Private Vault) Cho Giáo Viên / Quản Lý */}
+      {!isStudent && (
+        <PrivateMaterialPreviewModal
+          open={Boolean(privatePreviewMaterial)}
+          material={privatePreviewMaterial}
+          onClose={() => setPrivatePreviewMaterial(null)}
+        />
+      )}
 
       {/* Trình Đọc Sách Toàn Màn Hình & Tính Giờ Đọc Bài Cho Học Viên (Đồng Bộ 100% Với Dashboard) */}
       {isStudent && formattedReaderLessonPrep && (

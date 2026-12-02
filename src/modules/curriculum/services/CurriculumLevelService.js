@@ -245,6 +245,112 @@ export class CurriculumLevelService extends BaseModuleService {
   }
 
   /**
+   * Chuẩn hóa chuỗi cấp độ lớp học / khóa học (VD: "WONDERS-G5", "G5", "Grade 5 (Primary)", "GK (Kindergarten)", "IELTS Intensive")
+   * sang mã cấp độ chuẩn trong danh mục Curriculum Levels
+   */
+  static resolveCanonicalLevelCode(rawInput = '', allLevels = null) {
+    const raw = String(rawInput || '').trim();
+    if (!raw) return '';
+    const upper = raw.toUpperCase();
+    const catalog = Array.isArray(allLevels) ? allLevels : this.getAllLevels();
+
+    const exact = catalog.find(
+      (l) =>
+        String(l.code || '').toUpperCase() === upper ||
+        String(l.id || '').toUpperCase() === upper ||
+        String(l.name || '').toUpperCase() === upper
+    );
+    if (exact) return String(exact.code || exact.id).toUpperCase();
+
+    if (/\bWONDERS[-_\s]*GK\b|\bGK\b|KINDERGARTEN|MẦM\s*NON/i.test(raw)) {
+      return 'WONDERS-GK';
+    }
+    const gradeMatch = raw.match(/\b(?:WONDERS[-_\s]*G|GRADE\s*|G)([1-6])\b/i);
+    if (gradeMatch) {
+      return `WONDERS-G${gradeMatch[1]}`;
+    }
+    if (/\bIELTS\b/i.test(raw)) {
+      const ieltsLvl = catalog.find((l) => /IELTS/i.test(l.code || l.name || ''));
+      return ieltsLvl ? String(ieltsLvl.code || ieltsLvl.id).toUpperCase() : 'IELTS-JUN-1';
+    }
+    return '';
+  }
+
+  /**
+   * Trích xuất tập hợp mã cấp độ giáo trình mà Giáo viên hiện tại đang phụ trách giảng dạy
+   * (Trả về null nếu không phải role 'teacher' -> Admin/Director/Academic xem toàn bộ)
+   */
+  static extractTeacherAllowedLevelCodes(currentUser, classes = [], courses = []) {
+    const role = String(currentUser?.role || '').toLowerCase();
+    if (role !== 'teacher') return null;
+
+    const uid = String(currentUser?.id || currentUser?.code || '').trim().toUpperCase();
+    const uemail = String(currentUser?.email || '').trim().toLowerCase();
+    const uEngName = String(currentUser?.englishName || '').trim().toLowerCase();
+    const uName = String(currentUser?.name || '').trim().toLowerCase();
+    const allLevels = this.getAllLevels();
+    const allowed = new Set();
+
+    const assignedClasses = (classes || []).filter((cls) => {
+      if (!cls || cls.isDeleted || cls.status === 'Deleted') return false;
+      const tid = String(cls.teacherId || '').trim().toUpperCase();
+      const temail = String(cls.teacherEmail || '').trim().toLowerCase();
+      const tname = String(cls.teacherName || '').trim().toLowerCase();
+      if (uid && tid === uid) return true;
+      if (uemail && temail && temail === uemail) return true;
+      if (!tid && ((uName && tname === uName) || (uEngName && tname === uEngName))) return true;
+      return false;
+    });
+
+    assignedClasses.forEach((cls) => {
+      const matchedCourse = (courses || []).find((c) => (c.id || c.code) === cls.courseId);
+      const candidates = [
+        cls.courseLevel,
+        cls.level,
+        cls.curriculumLevel,
+        matchedCourse?.level,
+        matchedCourse?.curriculumLevel,
+        matchedCourse?.name,
+        cls.courseName,
+        cls.name,
+      ];
+      for (const cand of candidates) {
+        const resolved = this.resolveCanonicalLevelCode(cand, allLevels);
+        if (resolved) {
+          allowed.add(resolved);
+          break;
+        }
+      }
+    });
+
+    return allowed;
+  }
+
+  /**
+   * Lọc danh sách cấp độ giáo trình theo vai trò người dùng (user-01.pdf Role GV Item 3):
+   * - Admin / Director / Academic: Thấy 100% toàn bộ cấp độ
+   * - Teacher: CHỈ thấy các cấp độ mà giáo viên đó đang trực tiếp dạy
+   */
+  static getLevelsForUser(currentUser, { classes = [], courses = [], allowedLevelCodes = null } = {}) {
+    const all = this.getAllLevels();
+    const role = String(currentUser?.role || '').toLowerCase();
+    if (role !== 'teacher') return all;
+
+    const allowedSet =
+      allowedLevelCodes instanceof Set
+        ? allowedLevelCodes
+        : Array.isArray(allowedLevelCodes)
+        ? new Set(allowedLevelCodes.map((c) => String(c || '').toUpperCase()))
+        : this.extractTeacherAllowedLevelCodes(currentUser, classes, courses);
+
+    if (!allowedSet) return all;
+    return all.filter((lvl) => {
+      const code = String(lvl.code || lvl.id || '').toUpperCase();
+      return allowedSet.has(code);
+    });
+  }
+
+  /**
    * Khôi phục toàn bộ danh mục mặc định ban đầu
    */
   static resetToDefaults() {

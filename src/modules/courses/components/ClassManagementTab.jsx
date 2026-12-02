@@ -35,7 +35,11 @@ import {
   WarningOutlined,
   DesktopOutlined,
 } from '@ant-design/icons';
-import { CLASS_STATUS_COLORS, IS_STUDENT_ENROLLMENT_ENABLED } from '../models/courses.model';
+import {
+  CLASS_STATUS_COLORS,
+  IS_STUDENT_ENROLLMENT_ENABLED,
+  translateClassOperationStatus,
+} from '../models/courses.model';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { AdminAuditInfo } from '../../../shared/components/AdminAuditInfo';
 import {
@@ -371,7 +375,7 @@ export const ClassManagementTab = ({
                         >
                           {isLiveNow
                             ? (isEnglish ? '🔴 Live Now' : '🔴 Đang Học')
-                            : effectiveStatus}
+                            : translateClassOperationStatus(effectiveStatus, isEnglish)}
                         </Tag>
                       )}
                       {canManage && onDeleteClass && (

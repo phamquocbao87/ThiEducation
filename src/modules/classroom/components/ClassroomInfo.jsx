@@ -2,6 +2,7 @@ import { Button, Descriptions, Space } from 'antd';
 import { VideoCameraOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { formatTimerDuration, getSessionTimer } from '../../../shared/utils/classSessionUtils';
+import { formatScheduleForViewer } from '../../../shared/utils/scheduleUtils';
 import { ZoomRoomLiveSection } from '../../../shared/components/ZoomRoomLiveSection';
 
 export const ClassroomInfo = ({ cls, session, now, onOpenRoom, currentUser }) => {
@@ -24,7 +25,11 @@ export const ClassroomInfo = ({ cls, session, now, onOpenRoom, currentUser }) =>
       <Descriptions.Item label={t('classroom.className')}>{cls.name}</Descriptions.Item>
       <Descriptions.Item label={t('classroom.teacher')}>{cls.teacherName || t('classroom.unassigned')}</Descriptions.Item>
       <Descriptions.Item label={t('classroom.session')}>{date}</Descriptions.Item>
-      <Descriptions.Item label={t('classroom.schedule')}>{cls.schedule || t('classroom.noSession')}</Descriptions.Item>
+      <Descriptions.Item label={t('classroom.schedule')}>
+        {cls.scheduleData || cls.schedule
+          ? formatScheduleForViewer(cls.scheduleData || cls.schedule, language === 'en', currentUser)
+          : t('classroom.noSession')}
+      </Descriptions.Item>
       {cls.meetingId && <Descriptions.Item label={t('classroom.roomCode')}>{cls.meetingId}</Descriptions.Item>}
       {cls.passcode && <Descriptions.Item label={t('classroom.roomPassword')}>{cls.passcode}</Descriptions.Item>}
     </Descriptions>

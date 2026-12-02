@@ -9,6 +9,8 @@
  * 5. Mức 5: Lớp chưa học (Chuẩn bị khai giảng hoặc Không có ca hôm nay) -> VIỀN XÁM, xếp theo ngày khai giảng
  */
 
+import { formatTime12hParts } from '../../../shared/utils/scheduleUtils';
+
 /**
  * Phân tích chuỗi ngày sang đối tượng Date chuẩn (hỗ trợ DD/MM/YYYY, YYYY-MM-DD, Firestore Timestamp)
  */
@@ -285,8 +287,9 @@ export const getClassLiveStatus = (cls = {}, role = 'academic', checkDate = new 
     cardBg = '#fafafa';
     borderColor = '#d9d9d9'; // VIỀN XÁM
     statusTagColor = 'default';
-    statusLabelVi = `Chưa vào học (${startTime})`;
-    statusLabelEn = `Upcoming (${startTime})`;
+    const start12h = formatTime12hParts(startTime).full;
+    statusLabelVi = `Chưa vào học (${start12h})`;
+    statusLabelEn = `Upcoming (${start12h})`;
   } else if (session ? checkDate.getTime() < session.end : currentMinutes >= startMinutes && currentMinutes <= endMinutes) {
     // ĐANG TRONG GIỜ HỌC
     timeStatus = 'IN_PROGRESS';
@@ -336,8 +339,9 @@ export const getClassLiveStatus = (cls = {}, role = 'academic', checkDate = new 
     cardBg = '#fafafa';
     borderColor = '#d9d9d9'; // VIỀN XÁM
     statusTagColor = 'default';
-    statusLabelVi = `Đã xong ca học (${endTime})`;
-    statusLabelEn = `Finished (${endTime})`;
+    const end12h = formatTime12hParts(endTime).full;
+    statusLabelVi = `Đã xong ca học (${end12h})`;
+    statusLabelEn = `Finished (${end12h})`;
   }
 
   return {

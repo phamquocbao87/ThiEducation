@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Input, Modal, Radio, Row, Select, Space, Tag, Typography } from 'antd';
-import { QUESTION_TYPES } from '../models/exercise.model';
+import { CheckCircleOutlined, ExportOutlined } from '@ant-design/icons';
+import { isManualNoteExercise, QUESTION_TYPES } from '../models/exercise.model';
 import { VoiceRecorder } from './VoiceRecorder';
+import { useAuth } from '../../../core/context/AuthContext';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { StudentIxlAccountBanner } from '../../../shared/components/StudentIxlAccountBanner';
 
 const { Text } = Typography;
 
@@ -238,6 +241,7 @@ export const ExercisePlayerModal = ({
   onSubmit,
   onCancel,
 }) => {
+  const { currentUser } = useAuth();
   const { isEnglish, t } = useLanguage();
   const [answers, setAnswers] = useState({});
   const draftKey =
@@ -270,6 +274,13 @@ export const ExercisePlayerModal = ({
   };
 
   const isPreview = Boolean(assignment?.id?.startsWith('preview_'));
+  const isManual = isManualNoteExercise(exercise);
+  const manualInstructionText = String(exercise.manualContent || exercise.description || '').trim();
+  const externalUrl = String(exercise.externalUrl || '').trim();
+  const mentionsIxl = Boolean(
+    externalUrl.toLowerCase().includes('ixl') ||
+      /\bixl\b/i.test(`${exercise.title || ''} ${manualInstructionText} ${assignment?.notes || ''}`)
+  );
 
   return (
     <Modal
@@ -283,8 +294,18 @@ export const ExercisePlayerModal = ({
           <Button onClick={onCancel}>
             {t('exercises.saveLater', isEnglish ? 'Save & Exit' : 'Làm Sau')}
           </Button>
-          <Button type="primary" loading={submitting} onClick={submit}>
-            {t('exercises.submit', isEnglish ? 'Submit' : 'Nộp Bài')}
+          <Button
+            type="primary"
+            icon={isManual ? <CheckCircleOutlined /> : undefined}
+            loading={submitting}
+            onClick={submit}
+            data-testid="btn-submit-exercise-player"
+          >
+            {isManual
+              ? isEnglish
+                ? 'Mark Completed & Submit'
+                : 'Xác Nhận Đã Làm & Nộp Bài'
+              : t('exercises.submit', isEnglish ? 'Submit' : 'Nộp Bài')}
           </Button>
         </Space>
       }
@@ -298,10 +319,100 @@ export const ExercisePlayerModal = ({
         />
       )}
 
-      {exercise.description && (
-        <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-          {exercise.description}
-        </Text>
+      {isManual ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div
+            data-testid="manual-exercise-note-card"
+            style={{
+              padding: '16px 18px',
+              borderRadius: 12,
+              backgroundColor: '#faf5ff',
+              border: '1.5px solid #d8b4fe',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+              <Text strong style={{ color: '#581c87', fontSize: 14 }}>
+                📋 {isEnglish ? 'Homework Instructions & Notes:' : 'Hướng Dẫn & Ghi Chú Bài Tập:'}
+              </Text>
+              <Tag color="purple" style={{ margin: 0, borderRadius: 6, fontWeight: 600 }}>
+                {isEnglish ? 'Self-Practice Task' : 'Bài Tập Tự Luyện'}
+              </Tag>
+            </div>
+
+            <div
+              style={{
+                fontSize: 14,
+                color: '#1e293b',
+                lineHeight: 1.65,
+                whiteSpace: 'pre-line',
+                backgroundColor: '#ffffff',
+                padding: '12px 14px',
+                borderRadius: 8,
+                border: '1px solid #ede9fe',
+              }}
+            >
+              {manualInstructionText ||
+                assignment?.notes ||
+                (isEnglish
+                  ? 'Please complete the assigned practice task and click Submit below when finished.'
+                  : 'Vui lòng hoàn thành bài tập theo dặn dò của giáo viên và bấm Xác nhận nộp bài bên dưới.')}
+            </div>
+
+            {assignment?.notes && assignment.notes !== manualInstructionText && (
+              <div style={{ marginTop: 10, fontSize: 13, color: '#6d28d9', fontStyle: 'italic' }}>
+                💬 {isEnglish ? 'Teacher note:' : 'Lời dặn thêm:'} "{assignment.notes}"
+              </div>
+            )}
+
+            {externalUrl && !externalUrl.toLowerCase().includes('ixl') && (
+              <div style={{ marginTop: 12 }}>
+                <Button
+                  type="primary"
+                  icon={<ExportOutlined />}
+                  href={externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ borderRadius: 8, fontWeight: 600, backgroundColor: '#7c3aed', borderColor: '#7c3aed' }}
+                >
+                  {isEnglish ? 'Open Practice Link' : 'Mở Trang Làm Bài'}
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {currentUser?.role === 'student' && mentionsIxl && (
+            <StudentIxlAccountBanner studentUser={currentUser} compact />
+          )}
+
+          <div>
+            <Text strong style={{ display: 'block', fontSize: 13, color: '#334155', marginBottom: 6 }}>
+              ✍️ {isEnglish ? 'Student Completion Note (Optional):' : 'Ghi Chú Của Học Sinh Khi Nộp Bài (Tùy Chọn):'}
+            </Text>
+            <Input.TextArea
+              data-testid="input-manual-completion-note"
+              value={answers.__manualCompletionNote || ''}
+              onChange={(e) => update('__manualCompletionNote', e.target.value)}
+              placeholder={
+                isEnglish
+                  ? 'e.g. Completed on IXL (SmartScore 95) / Finished Practice Book pp. 12–14...'
+                  : 'VD: Con đã làm xong trên IXL (SmartScore 95) / Đã hoàn thành sách bài tập...'
+              }
+              autoSize={{ minRows: 2, maxRows: 5 }}
+              style={{ borderRadius: 8 }}
+            />
+          </div>
+        </div>
+      ) : (
+        <>
+          {exercise.description && (
+            <Text type="secondary" style={{ display: 'block', marginBottom: 12, whiteSpace: 'pre-line' }}>
+              {exercise.description}
+            </Text>
+          )}
+          {currentUser?.role === 'student' && mentionsIxl && (
+            <StudentIxlAccountBanner studentUser={currentUser} compact style={{ marginBottom: 12 }} />
+          )}
+        </>
       )}
 
       {(exercise.questions || []).map((question, index) => {

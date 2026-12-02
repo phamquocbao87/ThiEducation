@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Form, Input, Modal, Radio, Select, Space, Tag, Typography, Row, Col } from 'antd';
 import { BookOutlined, CalendarOutlined, CopyOutlined, FolderOpenOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
@@ -27,6 +27,8 @@ export const LessonPlanEditorModal = ({
   const [selectedSessionVal, setSelectedSessionVal] = useState(sessionIndex);
   const [classSharedMaterials, setClassSharedMaterials] = useState([]);
   const [loadingMaterials, setLoadingMaterials] = useState(false);
+  const initializedKey = useRef(null);
+  const planVersion = useRef(null);
 
   // Nạp danh sách học liệu đã được chia sẻ cho lớp hiện tại để gợi ý Autocomplete
   useEffect(() => {
@@ -57,11 +59,19 @@ export const LessonPlanEditorModal = ({
   }, [cls, isEnglish]);
 
   useEffect(() => {
+    if (!open) {
+      initializedKey.current = null;
+      return;
+    }
     if (open) {
       const targetSession = initialPlan?.sessionIndex || sessionIndex || 1;
+      const key = `${cls?.id || ''}:${targetSession}`;
+      if (initializedKey.current === key) return;
+      initializedKey.current = key;
       setSelectedSessionVal(targetSession);
       const matchedSchedule = scheduleSessions.find((s) => s.sessionIndex === targetSession);
       const planToUse = initialPlan || cls?.lessonPlans?.[targetSession] || null;
+      planVersion.current = planToUse?.updatedAt || null;
 
       if (planToUse) {
         form.setFieldsValue({
@@ -72,8 +82,8 @@ export const LessonPlanEditorModal = ({
           objectives: Array.isArray(planToUse.objectives) ? planToUse.objectives.join('\n') : (planToUse.objectives || ''),
           studentPrep: planToUse.studentPrep || '',
           homework: planToUse.homework || '',
-          readingDailyTime: planToUse.readingDailyTime || '60+ mins',
-          writingDailyTime: planToUse.writingDailyTime || '30+ mins',
+          readingLessonGoals: planToUse.readingLessonGoals || '',
+          writingLessonGoals: planToUse.writingLessonGoals || '',
           slideLink: planToUse.slideLink || '',
           attachedMaterials: Array.isArray(planToUse.attachedMaterials) ? planToUse.attachedMaterials : [],
           teacherNotes: planToUse.teacherNotes || '',
@@ -89,8 +99,8 @@ export const LessonPlanEditorModal = ({
           objectives: '',
           studentPrep: '',
           homework: '',
-          readingDailyTime: '60+ mins',
-          writingDailyTime: '30+ mins',
+          readingLessonGoals: '',
+          writingLessonGoals: '',
           slideLink: '',
           attachedMaterials: [],
           teacherNotes: '',
@@ -104,6 +114,7 @@ export const LessonPlanEditorModal = ({
     setSelectedSessionVal(val);
     const matched = scheduleSessions.find((s) => s.sessionIndex === val);
     const targetPlan = cls?.lessonPlans?.[val] || null;
+    planVersion.current = targetPlan?.updatedAt || null;
 
     if (targetPlan) {
       form.setFieldsValue({
@@ -116,8 +127,8 @@ export const LessonPlanEditorModal = ({
           : (targetPlan.objectives || ''),
         studentPrep: targetPlan.studentPrep || '',
         homework: targetPlan.homework || '',
-        readingDailyTime: targetPlan.readingDailyTime || '60+ mins',
-        writingDailyTime: targetPlan.writingDailyTime || '30+ mins',
+        readingLessonGoals: targetPlan.readingLessonGoals || '',
+        writingLessonGoals: targetPlan.writingLessonGoals || '',
         slideLink: targetPlan.slideLink || '',
         attachedMaterials: Array.isArray(targetPlan.attachedMaterials) ? targetPlan.attachedMaterials : [],
         teacherNotes: targetPlan.teacherNotes || '',
@@ -132,8 +143,8 @@ export const LessonPlanEditorModal = ({
         objectives: '',
         studentPrep: '',
         homework: '',
-        readingDailyTime: '60+ mins',
-        writingDailyTime: '30+ mins',
+        readingLessonGoals: '',
+        writingLessonGoals: '',
         slideLink: '',
         attachedMaterials: [],
         teacherNotes: '',
@@ -147,18 +158,20 @@ export const LessonPlanEditorModal = ({
     form.setFieldsValue({
       unitWeek: form.getFieldValue('unitWeek') || matched?.unitWeek || 'Unit 1 Week 1 · Lesson 1',
       date: matched?.date || form.getFieldValue('date') || '',
-      lessonTitle: 'Where I Live — Communities and Homes',
+      lessonTitle: 'Text Set 1: Narrative Nonfiction\nEssential Question: How can experiencing nature change the way you think about it?',
       objectives: [
-        '• 🎯 Essential Question: What is your neighborhood like?',
-        '• 📖 Anchor Text: "Six Kids" & "A Surprise for Bear"',
-        '• 🔤 Phonics: Short i sound blending (in, it, pin, win)',
-        '• 💬 High-Frequency Words: down, out, up, very',
-        '• 🧩 Grammar: Sentences & S-V-O Structure',
+        '• 📖 Shared Read: "A Life in the Woods" (T8–T11)',
+        '• 🔤 Phonics: Short vowels & academic vocabulary (T12–T25)',
+        '• 🧩 Grammar: Sentences & S-V-O Structure (T270)',
       ].join('\n'),
+      readingLessonGoals: [
+        '• I can read and understand narrative nonfiction.',
+        '• I can use text evidence to respond to narrative nonfiction.',
+        '• I know how experiencing nature can change the way people think about it.',
+      ].join('\n'),
+      writingLessonGoals: '• I can write an argumentative essay.',
       studentPrep: 'Literature Anthology, pp. 10–25; Companion pp. 30–35',
       homework: 'Practice Book trang 12, 14, 16 và 18',
-      readingDailyTime: '60+ mins',
-      writingDailyTime: '30+ mins',
       status: LESSON_PLAN_STATUS.READY,
     });
   };
@@ -169,8 +182,8 @@ export const LessonPlanEditorModal = ({
         unitWeek: previousPlan.unitWeek || form.getFieldValue('unitWeek'),
         studentPrep: previousPlan.studentPrep || '',
         homework: previousPlan.homework || '',
-        readingDailyTime: previousPlan.readingDailyTime || '60+ mins',
-        writingDailyTime: previousPlan.writingDailyTime || '30+ mins',
+        readingLessonGoals: previousPlan.readingLessonGoals || '',
+        writingLessonGoals: previousPlan.writingLessonGoals || '',
         objectives: Array.isArray(previousPlan.objectives) ? previousPlan.objectives.join('\n') : (previousPlan.objectives || ''),
         attachedMaterials: Array.isArray(previousPlan.attachedMaterials) ? previousPlan.attachedMaterials : [],
       });
@@ -200,6 +213,7 @@ export const LessonPlanEditorModal = ({
       sessionIndex: actualSessionIndex,
       objectives,
       attachedMaterials: cleanedMaterials,
+      expectedUpdatedAt: planVersion.current,
     });
   };
 
@@ -279,8 +293,8 @@ export const LessonPlanEditorModal = ({
         onFinish={handleFinish}
         initialValues={{
           status: LESSON_PLAN_STATUS.READY,
-          readingDailyTime: '60+ mins',
-          writingDailyTime: '30+ mins',
+          readingLessonGoals: '',
+          writingLessonGoals: '',
         }}
       >
         <Form.Item name="sessionIndex" hidden>
@@ -368,15 +382,29 @@ export const LessonPlanEditorModal = ({
               name="lessonTitle"
               label={
                 <span style={{ fontWeight: 600 }}>
-                  {isEnglish ? 'Lesson Topic & Title' : 'Chủ Đề & Tiêu Đề Bài Học (Lesson Title)'}
+                  {isEnglish
+                    ? 'Text Set & Essential Questions (Multiline Supported)'
+                    : 'Chủ Đề Text Set & Essential Questions (Hỗ Trợ Xuống Dòng)'}
                 </span>
               }
-              rules={[{ required: true, message: isEnglish ? 'Please enter lesson title' : 'Vui lòng nhập tiêu đề bài học' }]}
+              extra={
+                <span style={{ fontSize: 10, color: '#8c8c8c' }}>
+                  {isEnglish
+                    ? 'Press Enter to write Text Set on line 1 and Essential Question on line 2'
+                    : 'Nhấn Enter để xuống dòng (Dòng 1: Text Set • Dòng 2: Essential Question)'}
+                </span>
+              }
+              rules={[{ required: true, message: isEnglish ? 'Please enter lesson topic or essential question' : 'Vui lòng nhập tiêu đề bài học hoặc câu hỏi trọng tâm' }]}
             >
-              <Input
-                placeholder={isEnglish ? 'e.g. Where I Live — Communities' : 'Ví dụ: People in My Neighborhood — Community Helpers'}
+              <TextArea
+                autoSize={{ minRows: 2, maxRows: 4 }}
+                placeholder={
+                  isEnglish
+                    ? 'Text Set 1: Narrative Nonfiction\nEssential Question: How can experiencing nature change the way you think about it?'
+                    : 'Text Set 1: Narrative Nonfiction\nEssential Question: How can experiencing nature change the way you think about it?'
+                }
                 data-testid="input-lesson-plan-title"
-                style={{ height: 38, borderRadius: 8 }}
+                style={{ borderRadius: 8 }}
               />
             </Form.Item>
           </Col>
@@ -438,71 +466,49 @@ export const LessonPlanEditorModal = ({
           </Form.Item>
         </div>
 
-        {/* 3. THỜI LƯỢNG RÈN LUYỆN GỢI Ý MỖI NGÀY (MCGRAW-HILL WONDERS BENCHMARKS) */}
+        {/* 3. MỤC TIÊU ĐỌC HIỂU & VIẾT CHUẨN MCGRAW-HILL WONDERS (READING & WRITING LESSON GOALS) */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0 16px', alignItems: 'start' }}>
           <Form.Item
-            name="readingDailyTime"
+            name="readingLessonGoals"
             label={
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
-                <span style={{ fontWeight: 600 }}>
-                  {isEnglish ? 'Daily Reading Time' : 'Thời Lượng Đọc / Ngày'}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 600, color: '#096dd9' }}>
+                  📖 {isEnglish ? 'Reading Lesson Goals' : 'Mục Tiêu Đọc Hiểu (Reading Lesson Goals)'}
                 </span>
-                <Tag color="blue" style={{ fontSize: 10, margin: 0, padding: '0 5px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-                  Wonders 60+ mins
+                <Tag color="blue" style={{ fontSize: 10, margin: 0, padding: '0 5px', borderRadius: 4 }}>
+                  Wonders
                 </Tag>
               </span>
             }
-            extra={
-              <Space size={4} style={{ marginTop: 4 }}>
-                <span style={{ fontSize: 11, color: '#8c8c8c' }}>{isEnglish ? 'Quick pick:' : 'Gợi ý nhanh:'}</span>
-                {['45 mins', '60+ mins', '90 mins'].map((time) => (
-                  <Tag
-                    key={time}
-                    style={{ cursor: 'pointer', fontSize: 11, borderRadius: 4 }}
-                    onClick={() => form.setFieldsValue({ readingDailyTime: time })}
-                  >
-                    {time}
-                  </Tag>
-                ))}
-              </Space>
-            }
           >
-            <Input
-              placeholder="Ví dụ: 60+ mins"
-              style={{ height: 38, borderRadius: 8, color: '#096dd9', fontWeight: 600 }}
+            <TextArea
+              data-testid="input-reading-lesson-goals"
+              autoSize={{ minRows: 2, maxRows: 5 }}
+              placeholder={
+                '• I can read and understand narrative nonfiction.\n• I can use text evidence to respond to narrative nonfiction.'
+              }
+              style={{ borderRadius: 8 }}
             />
           </Form.Item>
 
           <Form.Item
-            name="writingDailyTime"
+            name="writingLessonGoals"
             label={
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
-                <span style={{ fontWeight: 600 }}>
-                  {isEnglish ? 'Daily Writing Time' : 'Thời Lượng Viết / Ngày'}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 600, color: '#389e0d' }}>
+                  ✍️ {isEnglish ? 'Writing Lesson Goals' : 'Mục Tiêu Kỹ Năng Viết (Writing Lesson Goals)'}
                 </span>
-                <Tag color="cyan" style={{ fontSize: 10, margin: 0, padding: '0 5px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-                  Wonders 30+ mins
+                <Tag color="green" style={{ fontSize: 10, margin: 0, padding: '0 5px', borderRadius: 4 }}>
+                  Wonders
                 </Tag>
               </span>
             }
-            extra={
-              <Space size={4} style={{ marginTop: 4 }}>
-                <span style={{ fontSize: 11, color: '#8c8c8c' }}>{isEnglish ? 'Quick pick:' : 'Gợi ý nhanh:'}</span>
-                {['20 mins', '30+ mins', '45 mins'].map((time) => (
-                  <Tag
-                    key={time}
-                    style={{ cursor: 'pointer', fontSize: 11, borderRadius: 4 }}
-                    onClick={() => form.setFieldsValue({ writingDailyTime: time })}
-                  >
-                    {time}
-                  </Tag>
-                ))}
-              </Space>
-            }
           >
-            <Input
-              placeholder="Ví dụ: 30+ mins"
-              style={{ height: 38, borderRadius: 8, color: '#389e0d', fontWeight: 600 }}
+            <TextArea
+              data-testid="input-writing-lesson-goals"
+              autoSize={{ minRows: 2, maxRows: 5 }}
+              placeholder={'• I can write an argumentative essay.'}
+              style={{ borderRadius: 8 }}
             />
           </Form.Item>
         </div>

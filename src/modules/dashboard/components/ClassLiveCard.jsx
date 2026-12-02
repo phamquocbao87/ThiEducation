@@ -18,6 +18,7 @@ import { ClassAttendanceSummary } from '../../../shared/components/ClassAttendan
 import { ZoomRoomLiveSection } from '../../../shared/components/ZoomRoomLiveSection';
 import { currentAttendance } from '../../../shared/models/classroom.model';
 import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
+import { formatScheduleForViewer, formatTimeRange12h } from '../../../shared/utils/scheduleUtils';
 
 const { Text } = Typography;
 
@@ -178,9 +179,17 @@ export const ClassLiveCard = ({ cls, role = 'academic', excusedAbsences = [], on
                     : (isStartingSoon ? '#0958d9' : 'inherit'),
                 }}
               >
-                {liveStatus.startTime} — {liveStatus.endTime}
+                {formatTimeRange12h(liveStatus.startTime, liveStatus.endTime)}
               </Text>
-              <span style={{ fontSize: 12, color: '#64748b', marginLeft: 4 }}>({cls.schedule || 'Lịch học'})</span>
+              <span style={{ fontSize: 12, color: '#64748b', marginLeft: 4 }}>
+                (
+                {cls.scheduleData || cls.schedule
+                  ? formatScheduleForViewer(cls.scheduleData || cls.schedule, isEnglish)
+                  : isEnglish
+                  ? 'Schedule'
+                  : 'Lịch học'}
+                )
+              </span>
             </span>
           </div>
 

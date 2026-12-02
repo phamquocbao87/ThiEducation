@@ -12,6 +12,7 @@ import { SESSION_STATUS, SESSION_STATUS_LABELS } from '../models/schedules.model
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useAuth } from '../../../core/context/AuthContext';
 import { detectMeetingPlatform } from '../../../shared/utils/meetingPlatformUtils';
+import { formatTimeRange12h } from '../../../shared/utils/scheduleUtils';
 import { TimetableSlotService } from '../services/TimetableSlotService';
 import { useZoomSyncJobs } from '../../../shared/hooks/useZoomSyncJobs';
 import { SessionSlotRecordingBox } from './SessionSlotRecordingBox';
@@ -72,7 +73,8 @@ export const ScheduleTable = ({
                   marginBottom: 3,
                 }}
               >
-                {day} {matchedDay?.isToday ? (isEnglish ? '• Today' : '• Hôm nay') : ''}
+                {matchedDay ? (isEnglish ? matchedDay.enDayName : day) : day}{' '}
+                {matchedDay?.isToday ? (isEnglish ? '• Today' : '• Hôm nay') : ''}
               </Tag>
               {matchedDay && (
                 <div style={{ fontSize: 11, color: matchedDay.isToday ? '#0958d9' : '#64748b', fontWeight: matchedDay.isToday ? 600 : 400 }}>
@@ -88,10 +90,14 @@ export const ScheduleTable = ({
         dataIndex: 'timeSlot',
         key: 'timeSlot',
         width: 140,
-        render: (timeSlot) => (
+        render: (timeSlot, record) => (
           <Space size={6} style={{ whiteSpace: 'nowrap' }}>
             <ClockCircleOutlined style={{ color: '#1890ff' }} />
-            <Text strong style={{ whiteSpace: 'nowrap' }}>{timeSlot}</Text>
+            <Text strong style={{ whiteSpace: 'nowrap' }}>
+              {record?.startTime && record?.endTime
+                ? formatTimeRange12h(record.startTime, record.endTime)
+                : formatTimeRange12h(timeSlot)}
+            </Text>
           </Space>
         ),
       },

@@ -1,6 +1,6 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
-import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { TUITION_STATUS } from '../models/tuition.model';
 
 /**
@@ -11,13 +11,14 @@ export class TuitionBillingService extends BaseModuleService {
   static COLLECTION_NAME = 'tuitions';
 
   /**
-   * Đọc toàn bộ danh sách hóa đơn học phí từ Cloud Firestore
+   * Đọc danh sách hóa đơn học phí từ Cloud Firestore (lọc `where studentId == ...` nếu là Học viên)
    */
-  static async getAllTuitionBills() {
+  static async getAllTuitionBills({ studentId = null } = {}) {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         const colRef = collection(db, this.COLLECTION_NAME);
-        const snap = await getDocs(colRef);
+        const source = studentId ? query(colRef, where('studentId', '==', String(studentId))) : colRef;
+        const snap = await getDocs(source);
         if (!snap.empty) {
           const list = snap.docs
             .map((d) => ({ ...d.data(), id: d.id }))

@@ -95,6 +95,7 @@ export const SessionEvaluationPanel = ({
   canEvaluate: canEvaluateProp,
   roster = [],
   attendance = {},
+  attendanceReady = true,
   lessonPlan = {},
   userRole = 'teacher',
   currentStudentId = null,
@@ -251,6 +252,15 @@ export const SessionEvaluationPanel = ({
       localEditsRef.current = {};
     }
 
+    // Trong lúc Firestore chưa tải xong cho buổi vừa chuyển, tạm làm trống stale data
+    // mà KHÔNG điền trước mặc định hay chạm vào localEditsRef.
+    if (!attendanceReady) {
+      if (isDifferentSession) {
+        setEvaluations({});
+      }
+      return;
+    }
+
     const existing = attendance?.studentEvaluations || {};
     const notes = attendance?.quickNotes || {};
     const presence = attendance?.presence || {};
@@ -304,6 +314,7 @@ export const SessionEvaluationPanel = ({
     });
   }, [
     currentSessionKey,
+    attendanceReady,
     attendance?.id,
     attendance?.sessionId,
     attendance?.date,

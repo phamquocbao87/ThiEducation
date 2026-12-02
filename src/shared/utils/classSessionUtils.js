@@ -53,6 +53,14 @@ export const mergeSessionEvaluationDocs = (existingDoc = null, incomingDoc = nul
     ...(existingDoc.presence || {}),
     ...(incomingDoc.presence || {}),
   };
+  const mergedQuickNotes = {
+    ...(existingDoc.quickNotes || {}),
+    ...(incomingDoc.quickNotes || {}),
+  };
+  const mergedAttentionFlags = {
+    ...(existingDoc.attentionFlags || {}),
+    ...(incomingDoc.attentionFlags || {}),
+  };
 
   const prevEvals = existingDoc.studentEvaluations || {};
   const nextEvals = incomingDoc.studentEvaluations || {};
@@ -99,6 +107,8 @@ export const mergeSessionEvaluationDocs = (existingDoc = null, incomingDoc = nul
     ...existingDoc,
     ...incomingDoc,
     presence: mergedPresence,
+    quickNotes: mergedQuickNotes,
+    attentionFlags: mergedAttentionFlags,
     studentEvaluations: mergedEvals,
     ...(mergedUnlockState ? { unlockState: mergedUnlockState } : {}),
     updatedAt: nextUpdated >= prevUpdated ? (incomingDoc.updatedAt || existingDoc.updatedAt) : existingDoc.updatedAt,

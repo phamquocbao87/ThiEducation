@@ -41,9 +41,17 @@ export const FormattedText = ({
     );
   }
 
+  const decodedPlain = raw
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&');
+
   return (
     <Component className={className} style={style}>
-      {raw}
+      {decodedPlain}
     </Component>
   );
 };

@@ -41,6 +41,8 @@ import { ExerciseBuilderModal } from './components/ExerciseBuilderModal';
 import { ExercisePlayerModal } from './components/ExercisePlayerModal';
 import { ExerciseReviewModal } from './components/ExerciseReviewModal';
 import { ExerciseAssignmentModal } from './components/ExerciseAssignmentModal';
+import { formatVietnamDateTime, isManualNoteExercise } from './models/exercise.model';
+import { StudentIxlAccountBanner } from '../../shared/components/StudentIxlAccountBanner';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -331,32 +333,62 @@ export const ExercisesPage = () => {
     [attempts, currentUser, classes, assignments, items]
   );
 
-  // Danh sách bài nộp đã làm giàu thông tin và đã lọc
+  // Bản đồ lượt giao bài gần nhất theo từng đề để Giáo vụ dễ kiểm tra ngày giao
+  const latestAssignmentMap = useMemo(() => {
+    const map = {};
+    (assignments || []).forEach((asg) => {
+      if (!asg || asg.isDeleted || !asg.exerciseId) return;
+      const prev = map[asg.exerciseId];
+      if (!prev || String(asg.createdAt || '') > String(prev.createdAt || '')) {
+        map[asg.exerciseId] = asg;
+      }
+    });
+    return map;
+  }, [assignments]);
+
+  // Danh sách bài nộp đã làm giàu thông tin (ưu tiên Tên Tiếng Anh của học sinh cho Giáo viên bản xứ)
   const enrichedSubmissions = useMemo(() => {
     return visibleAttempts.map((attempt) => {
       const assignment = assignments.find((a) => a.id === attempt.assignmentId);
       const exercise = items.find((e) => e.id === attempt.exerciseId || e.id === assignment?.exerciseId);
-      const student = (allSystemUsers || []).find((u) => u.id === attempt.studentId);
+      const student = (allSystemUsers || []).find(
+        (u) => u.id === attempt.studentId || u.code === attempt.studentId
+      );
+      const studentEnglishName = student?.englishName || attempt.studentEnglishName || '';
+      const vietnameseName = student?.name || attempt.studentName || '';
+      const primaryStudentName = studentEnglishName || vietnameseName || attempt.studentId;
+      const secondaryStudentName =
+        studentEnglishName && vietnameseName && studentEnglishName !== vietnameseName
+          ? vietnameseName
+          : '';
       return {
         ...attempt,
         exerciseTitle: exercise?.title || attempt.exerciseTitle || 'English Exercise',
         className: assignment?.className || '—',
         classId: assignment?.classId || '',
-        studentCode: student?.code || '',
+        assignedAt: assignment?.createdAt || '',
+        studentCode: student?.code || student?.id || attempt.studentId || '',
         studentAvatar: student?.avatar || '',
+        studentEnglishName,
+        primaryStudentName,
+        secondaryStudentName,
         finalScore: (attempt.autoScore || 0) + (attempt.manualScore || 0),
       };
     });
   }, [visibleAttempts, assignments, items, allSystemUsers]);
 
   const filteredSubmissions = useMemo(() => {
+    const kw = searchSubmissionKeyword.trim().toLowerCase();
     return enrichedSubmissions.filter((sub) => {
       const matchClass = filterSubmissionClassId === 'ALL' || sub.classId === filterSubmissionClassId;
       const matchStatus = filterSubmissionStatus === 'ALL' || sub.status === filterSubmissionStatus;
-      const matchKeyword = !searchSubmissionKeyword ||
-        sub.studentName?.toLowerCase().includes(searchSubmissionKeyword.toLowerCase()) ||
-        sub.studentCode?.toLowerCase().includes(searchSubmissionKeyword.toLowerCase()) ||
-        sub.exerciseTitle?.toLowerCase().includes(searchSubmissionKeyword.toLowerCase());
+      const matchKeyword =
+        !kw ||
+        sub.primaryStudentName?.toLowerCase().includes(kw) ||
+        sub.studentEnglishName?.toLowerCase().includes(kw) ||
+        sub.studentName?.toLowerCase().includes(kw) ||
+        sub.studentCode?.toLowerCase().includes(kw) ||
+        sub.exerciseTitle?.toLowerCase().includes(kw);
       return matchClass && matchStatus && matchKeyword;
     });
   }, [enrichedSubmissions, filterSubmissionClassId, filterSubmissionStatus, searchSubmissionKeyword]);
@@ -385,15 +417,43 @@ export const ExercisesPage = () => {
       ),
     },
     {
-      title: t('exercises.colQuestions', isEnglish ? 'Questions' : 'Số Câu'),
+      title: t('exercises.colQuestions', isEnglish ? 'Format / Items' : 'Hình Thức / Số Câu'),
       key: 'questionsCount',
-      width: 110,
+      width: 145,
       align: 'center',
-      render: (_, item) => (
-        <Tag color="geekblue" style={{ borderRadius: 4, fontWeight: 600 }}>
-          {item.questions?.length || 0} {isEnglish ? 'items' : 'câu'}
-        </Tag>
-      ),
+      render: (_, item) =>
+        isManualNoteExercise(item) ? (
+          <Tag color="purple" style={{ borderRadius: 4, fontWeight: 600, whiteSpace: 'nowrap', margin: 0 }}>
+            📋 {isEnglish ? 'Manual Note' : 'Nhập Tay'}
+          </Tag>
+        ) : (
+          <Tag color="geekblue" style={{ borderRadius: 4, fontWeight: 600, whiteSpace: 'nowrap', margin: 0 }}>
+            {item.questions?.length || 0} {isEnglish ? 'items' : 'câu'}
+          </Tag>
+        ),
+    },
+    {
+      title: isEnglish ? 'Assigned Date' : 'Ngày Giao Bài',
+      key: 'lastAssigned',
+      width: 175,
+      render: (_, item) => {
+        const latestAsg = latestAssignmentMap[item.id];
+        if (!latestAsg) {
+          return <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{isEnglish ? 'Not assigned' : 'Chưa giao'}</Text>;
+        }
+        return (
+          <div style={{ lineHeight: 1.35 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: '#0f172a', whiteSpace: 'nowrap' }}>
+              {formatVietnamDateTime(latestAsg.createdAt, isEnglish)}
+            </div>
+            {latestAsg.className && (
+              <Tag color="blue" style={{ fontSize: 10, borderRadius: 4, margin: '2px 0 0', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {latestAsg.className}
+              </Tag>
+            )}
+          </div>
+        );
+      },
     },
     {
       title: t('exercises.colStatus', isEnglish ? 'Status' : 'Trạng Thái'),
@@ -445,6 +505,7 @@ export const ExercisesPage = () => {
               size="small"
               type="primary"
               icon={<SendOutlined />}
+              data-testid={`btn-assign-exercise-${item.id}`}
               style={{
                 borderRadius: 6,
                 fontWeight: 600,
@@ -462,21 +523,49 @@ export const ExercisesPage = () => {
     },
   ];
 
-  // Cột bảng Quản Lý Bài Nộp dành cho Author
+  // Cột bảng Quản Lý Bài Nộp dành cho Author (Ưu tiên Tên Tiếng Anh cho GV bản xứ — Không tràn ngang, không đè chữ)
   const submissionColumns = [
     {
-      title: t('exercises.colStudent', isEnglish ? 'Student' : 'Học Viên'),
+      title: t('exercises.colStudent', isEnglish ? 'Student (English Name)' : 'Học Viên (Tên Tiếng Anh)'),
       key: 'student',
+      width: 200,
       render: (_, sub) => (
-        <Space size={8}>
-          <Avatar src={sub.studentAvatar} icon={<UserOutlined />} style={{ backgroundColor: '#7c3aed' }} />
-          <div>
-            <Text strong style={{ color: '#0f172a' }}>{sub.studentName}</Text>
-            {sub.studentCode && (
-              <div style={{ fontSize: 11, color: '#64748b' }}>{sub.studentCode}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 184, overflow: 'hidden' }}>
+          <Avatar src={sub.studentAvatar || undefined} style={{ backgroundColor: '#7c3aed', fontWeight: 700, flexShrink: 0 }}>
+            {(sub.primaryStudentName || 'S').charAt(0).toUpperCase()}
+          </Avatar>
+          <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+            <Text
+              strong
+              data-testid={`submission-primary-name-${sub.studentId}`}
+              style={{
+                color: '#0f172a',
+                fontSize: 14,
+                display: 'block',
+                lineHeight: 1.3,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {sub.primaryStudentName}
+            </Text>
+            {(sub.secondaryStudentName || sub.studentCode) && (
+              <div
+                style={{
+                  fontSize: 11,
+                  color: '#64748b',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+                title={[sub.secondaryStudentName, sub.studentCode].filter(Boolean).join(' • ')}
+              >
+                {[sub.secondaryStudentName, sub.studentCode].filter(Boolean).join(' • ')}
+              </div>
             )}
           </div>
-        </Space>
+        </div>
       ),
     },
     {
@@ -489,49 +578,46 @@ export const ExercisesPage = () => {
       title: t('exercises.colClass', isEnglish ? 'Class' : 'Lớp Học'),
       dataIndex: 'className',
       key: 'className',
-      render: (v) => <Tag color="blue">{v}</Tag>,
+      width: 170,
+      render: (v) => <Tag color="blue" style={{ whiteSpace: 'normal', lineHeight: 1.35, padding: '2px 6px', margin: 0 }}>{v}</Tag>,
     },
     {
-      title: t('exercises.colAutoScore', isEnglish ? 'Auto Score' : 'Điểm Tự Động'),
-      key: 'autoScore',
-      align: 'center',
+      title: isEnglish ? 'Assigned Date' : 'Ngày Giao',
+      key: 'assignedAt',
+      width: 135,
       render: (_, sub) => (
-        <Text strong style={{ color: '#0284c7' }}>
-          {sub.autoScore || 0}/{sub.autoTotal || 0}
-        </Text>
+        <span style={{ fontSize: 12, color: '#334155', whiteSpace: 'nowrap' }}>
+          {sub.assignedAt ? formatVietnamDateTime(sub.assignedAt, isEnglish) : '—'}
+        </span>
       ),
     },
     {
-      title: t('exercises.colManualScore', isEnglish ? 'Teacher Score' : 'Điểm GV Chấm'),
-      key: 'manualScore',
-      align: 'center',
-      render: (_, sub) => (
-        sub.manualScore != null ? (
-          <Tag color="purple" style={{ fontWeight: 700 }}>+{sub.manualScore}</Tag>
-        ) : (
-          <Text type="secondary">—</Text>
-        )
-      ),
-    },
-    {
-      title: t('exercises.colFinalScore', isEnglish ? 'Final Score' : 'Tổng Điểm'),
+      title: t('exercises.colFinalScore', isEnglish ? 'Score' : 'Điểm Số'),
       key: 'finalScore',
+      width: 115,
       align: 'center',
       render: (_, sub) => (
-        <Tag color="cyan" style={{ fontSize: 13, fontWeight: 700 }}>
-          {sub.finalScore} pts
-        </Tag>
+        <div style={{ lineHeight: 1.3 }}>
+          <Tag color="cyan" style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', margin: 0 }}>
+            {sub.finalScore} pts
+          </Tag>
+          <div style={{ fontSize: 11, color: '#64748b', marginTop: 2, whiteSpace: 'nowrap' }}>
+            {isEnglish ? 'Auto:' : 'Máy:'} {sub.autoScore || 0}/{sub.autoTotal || 0}
+            {sub.manualScore != null ? ` (+${sub.manualScore})` : ''}
+          </div>
+        </div>
       ),
     },
     {
       title: t('exercises.colStatus', isEnglish ? 'Status' : 'Trạng Thái'),
       dataIndex: 'status',
       key: 'status',
+      width: 125,
       render: (status) => (
         <Tag
           color={status === 'NEEDS_REVIEW' ? 'orange' : 'green'}
           icon={status === 'NEEDS_REVIEW' ? <ClockCircleOutlined /> : <CheckCircleOutlined />}
-          style={{ borderRadius: 4, fontWeight: 600 }}
+          style={{ borderRadius: 4, fontWeight: 600, whiteSpace: 'nowrap', margin: 0 }}
         >
           {status === 'NEEDS_REVIEW'
             ? t('exercises.filterNeedsReview', isEnglish ? 'Awaiting Review' : 'Chờ Chấm')
@@ -542,12 +628,13 @@ export const ExercisesPage = () => {
     {
       title: t('exercises.colActions', isEnglish ? 'Actions' : 'Thao Tác'),
       key: 'actions',
-      width: 140,
-      fixed: 'right',
+      width: 95,
+      align: 'right',
       render: (_, item) => (
         <Button
           type={item.status === 'NEEDS_REVIEW' ? 'primary' : 'default'}
           size="small"
+          data-testid={`btn-review-submission-${item.id}`}
           style={{
             borderRadius: 6,
             fontWeight: 600,
@@ -575,8 +662,8 @@ export const ExercisesPage = () => {
         studentStatusFilter === 'ALL'
           ? true
           : studentStatusFilter === 'TODO'
-          ? !isCompleted
-          : isCompleted;
+            ? !isCompleted
+            : isCompleted;
 
       const matchKeyword =
         !studentSearchKeyword ||
@@ -602,10 +689,26 @@ export const ExercisesPage = () => {
       render: (value) => <Tag color="purple">{value}</Tag>,
     },
     {
+      title: isEnglish ? 'Assigned Date' : 'Ngày Giao Bài',
+      dataIndex: 'createdAt',
+      key: 'createdAt',
+      width: 155,
+      render: (value) => (
+        <span style={{ whiteSpace: 'nowrap', color: '#334155', fontWeight: 500 }}>
+          {value ? formatVietnamDateTime(value, isEnglish) : '—'}
+        </span>
+      ),
+    },
+    {
       title: t('exercises.colDue', isEnglish ? 'Due Date' : 'Hạn Nộp'),
       dataIndex: 'dueAt',
       key: 'dueAt',
-      render: (value) => (value ? new Date(value).toLocaleString() : '—'),
+      width: 155,
+      render: (value) => (
+        <span style={{ whiteSpace: 'nowrap', color: '#0f172a' }}>
+          {value ? formatVietnamDateTime(value, isEnglish) : '—'}
+        </span>
+      ),
     },
     {
       title: t('exercises.colAttempts', isEnglish ? 'Attempts' : 'Lần Làm'),
@@ -638,6 +741,7 @@ export const ExercisesPage = () => {
           <Button
             type="primary"
             disabled={locked}
+            data-testid={`btn-start-assignment-${assignment.id}`}
             style={{
               borderRadius: 6,
               fontWeight: 600,
@@ -654,8 +758,8 @@ export const ExercisesPage = () => {
             {overdue
               ? t('exercises.closedOverdue', isEnglish ? 'Closed / Overdue' : 'Đã Quá Hạn')
               : locked
-              ? t('exercises.limitReached', isEnglish ? 'Limit reached' : 'Đã Đủ Lần')
-              : t('exercises.start', isEnglish ? 'Start' : 'Làm Bài')}
+                ? t('exercises.limitReached', isEnglish ? 'Limit reached' : 'Đã Đủ Lần')
+                : t('exercises.start', isEnglish ? 'Start' : 'Làm Bài')}
           </Button>
         );
       },
@@ -824,9 +928,20 @@ export const ExercisesPage = () => {
                                 )}
 
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-                                  <Tag color="geekblue" style={{ borderRadius: 4, margin: 0, fontWeight: 600 }}>
-                                    📝 {item.questions?.length || 0} {isEnglish ? 'questions' : 'câu'}
-                                  </Tag>
+                                  {isManualNoteExercise(item) ? (
+                                    <Tag color="purple" style={{ borderRadius: 4, margin: 0, fontWeight: 600 }}>
+                                      📋 {isEnglish ? 'Manual Note' : 'Nhập Tay'}
+                                    </Tag>
+                                  ) : (
+                                    <Tag color="geekblue" style={{ borderRadius: 4, margin: 0, fontWeight: 600 }}>
+                                      📝 {item.questions?.length || 0} {isEnglish ? 'questions' : 'câu'}
+                                    </Tag>
+                                  )}
+                                  {latestAssignmentMap[item.id] && (
+                                    <Tag color="blue" style={{ borderRadius: 4, margin: 0 }}>
+                                      📅 {formatVietnamDateTime(latestAssignmentMap[item.id].createdAt, isEnglish)}
+                                    </Tag>
+                                  )}
                                   {item.estimatedMinutes && (
                                     <Tag color="cyan" style={{ borderRadius: 4, margin: 0 }}>
                                       ⏱️ {item.estimatedMinutes} {isEnglish ? 'mins' : 'phút'}
@@ -1009,11 +1124,21 @@ export const ExercisesPage = () => {
                                   }}
                                 >
                                   <Space size={8}>
-                                    <Avatar src={sub.studentAvatar} icon={<UserOutlined />} style={{ backgroundColor: '#7c3aed' }} />
+                                    <Avatar src={sub.studentAvatar || undefined} style={{ backgroundColor: '#7c3aed', fontWeight: 700, flexShrink: 0 }}>
+                                      {(sub.primaryStudentName || 'S').charAt(0).toUpperCase()}
+                                    </Avatar>
                                     <div>
-                                      <Text strong style={{ color: '#0f172a', fontSize: 14 }}>{sub.studentName}</Text>
-                                      {sub.studentCode && (
-                                        <div style={{ fontSize: 11, color: '#64748b' }}>{sub.studentCode}</div>
+                                      <Text
+                                        strong
+                                        data-testid={`submission-primary-name-${sub.studentId}`}
+                                        style={{ color: '#0f172a', fontSize: 14, display: 'block', lineHeight: 1.3 }}
+                                      >
+                                        {sub.primaryStudentName}
+                                      </Text>
+                                      {(sub.secondaryStudentName || sub.studentCode) && (
+                                        <div style={{ fontSize: 11, color: '#64748b' }}>
+                                          {[sub.secondaryStudentName, sub.studentCode].filter(Boolean).join(' • ')}
+                                        </div>
                                       )}
                                     </div>
                                   </Space>
@@ -1029,12 +1154,19 @@ export const ExercisesPage = () => {
                                 </div>
 
                                 <div style={{ marginBottom: 10 }}>
-                                  <Text strong style={{ color: '#4338ca', fontSize: 13, display: 'block', marginBottom: 2 }}>
+                                  <Text strong style={{ color: '#4338ca', fontSize: 13, display: 'block', marginBottom: 4 }}>
                                     {sub.exerciseTitle}
                                   </Text>
-                                  <Tag color="blue" style={{ borderRadius: 4, margin: 0 }}>
-                                    🏫 {sub.className}
-                                  </Tag>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <Tag color="blue" style={{ borderRadius: 4, margin: 0 }}>
+                                      🏫 {sub.className}
+                                    </Tag>
+                                    {sub.assignedAt && (
+                                      <span style={{ fontSize: 11, color: '#64748b', whiteSpace: 'nowrap' }}>
+                                        📅 {isEnglish ? 'Assigned:' : 'Giao:'} {formatVietnamDateTime(sub.assignedAt, isEnglish)}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
 
                                 {/* Điểm Tự Động & Điểm Chấm */}
@@ -1101,7 +1233,7 @@ export const ExercisesPage = () => {
                           rowKey="id"
                           columns={submissionColumns}
                           dataSource={filteredSubmissions}
-                          scroll={{ x: 880 }}
+                          scroll={{ x: 920 }}
                           pagination={{ pageSize: 8, showSizeChanger: true }}
                           locale={{
                             emptyText: (
@@ -1122,130 +1254,141 @@ export const ExercisesPage = () => {
           /* ========================================================================= */
           /* GIAO DIỆN DÀNH CHO HỌC VIÊN (LEARNER ASSIGNED EXERCISES VIEW)             */
           /* ========================================================================= */
-          <Card bordered={false} style={{ borderRadius: 14, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-            <Row gutter={[10, 10]} style={{ marginBottom: 16 }}>
-              <Col xs={24} sm={12} md={8}>
-                <Input
-                  placeholder={t('exercises.searchPlaceholder', isEnglish ? 'Search assigned exercises...' : 'Tìm bài tập được giao...')}
-                  prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-                  value={studentSearchKeyword}
-                  onChange={(e) => setStudentSearchKeyword(e.target.value)}
-                  allowClear
-                  style={{ height: 40, borderRadius: 8, width: '100%' }}
-                />
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Select
-                  value={studentStatusFilter}
-                  onChange={setStudentStatusFilter}
-                  style={{ width: '100%', height: 40 }}
-                  options={[
-                    { value: 'ALL', label: t('exercises.allStatuses', isEnglish ? 'All Exercises' : 'Tất Cả Bài Tập') },
-                    { value: 'TODO', label: `📝 ${isEnglish ? 'To-Do' : 'Chưa Làm'}` },
-                    { value: 'COMPLETED', label: `✅ ${isEnglish ? 'Completed' : 'Đã Hoàn Thành'}` },
-                  ]}
-                />
-              </Col>
-            </Row>
-
-            {/* Hiển Thị Bài Tập Của Học Viên: Mobile Card Stack hoặc Desktop Table */}
-            {isMobile ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {filteredStudentAssignments.length === 0 ? (
-                  <Empty
-                    description={t('exercises.emptyAssigned', isEnglish ? 'No assigned exercises' : 'Chưa có bài tập nào được giao')}
+          <>
+            <StudentIxlAccountBanner studentUser={currentUser} style={{ marginBottom: 16 }} />
+            <Card bordered={false} style={{ borderRadius: 14, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+              <Row gutter={[10, 10]} style={{ marginBottom: 16 }}>
+                <Col xs={24} sm={12} md={8}>
+                  <Input
+                    placeholder={t('exercises.searchPlaceholder', isEnglish ? 'Search assigned exercises...' : 'Tìm bài tập được giao...')}
+                    prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+                    value={studentSearchKeyword}
+                    onChange={(e) => setStudentSearchKeyword(e.target.value)}
+                    allowClear
+                    style={{ height: 40, borderRadius: 8, width: '100%' }}
                   />
-                ) : (
-                  filteredStudentAssignments.map((assignment) => {
-                    const userAttempts = attempts.filter(
-                      (item) => item.assignmentId === assignment.id && item.studentId === currentUser?.id
-                    );
-                    const count = userAttempts.length;
-                    const overdue = assignment.dueAt && new Date(assignment.dueAt) < new Date();
-                    const locked = overdue || count >= (assignment.attemptsAllowed || 1);
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Select
+                    value={studentStatusFilter}
+                    onChange={setStudentStatusFilter}
+                    style={{ width: '100%', height: 40 }}
+                    options={[
+                      { value: 'ALL', label: t('exercises.allStatuses', isEnglish ? 'All Exercises' : 'Tất Cả Bài Tập') },
+                      { value: 'TODO', label: `📝 ${isEnglish ? 'To-Do' : 'Chưa Làm'}` },
+                      { value: 'COMPLETED', label: `✅ ${isEnglish ? 'Completed' : 'Đã Hoàn Thành'}` },
+                    ]}
+                  />
+                </Col>
+              </Row>
 
-                    return (
-                      <Card
-                        key={assignment.id}
-                        size="small"
-                        style={{
-                          borderRadius: 12,
-                          border: '1px solid #e2e8f0',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                        }}
-                        styles={{ body: { padding: '14px 14px' } }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            gap: 8,
-                            marginBottom: 6,
-                          }}
-                        >
-                          <Text strong style={{ fontSize: 15, color: '#1e1b4b', lineHeight: 1.35 }}>
-                            {assignment.title}
-                          </Text>
-                          <Tag color="geekblue" style={{ borderRadius: 4, margin: 0, fontWeight: 600, flexShrink: 0 }}>
-                            {count}/{assignment.attemptsAllowed || 1} {isEnglish ? 'attempts' : 'lần'}
-                          </Tag>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-                          <Tag color="purple" style={{ borderRadius: 4, margin: 0 }}>
-                            🏫 {assignment.className}
-                          </Tag>
-                          <span style={{ fontSize: 12, color: '#64748b' }}>
-                            ⏰ {assignment.dueAt ? new Date(assignment.dueAt).toLocaleString('vi-VN') : (isEnglish ? 'No deadline' : 'Không giới hạn')}
-                          </span>
-                        </div>
-
-                        <Button
-                          type="primary"
-                          disabled={locked}
-                          block
-                          style={{
-                            height: 40,
-                            borderRadius: 8,
-                            fontWeight: 600,
-                            ...(!locked ? { backgroundColor: '#7c3aed', borderColor: '#7c3aed' } : {}),
-                          }}
-                          onClick={() =>
-                            setPlaying({
-                              assignment,
-                              exercise: items.find((item) => item.id === assignment.exerciseId),
-                            })
-                          }
-                        >
-                          {overdue
-                            ? t('exercises.closedOverdue', isEnglish ? 'Closed / Overdue' : 'Đã Quá Hạn')
-                            : locked
-                            ? t('exercises.limitReached', isEnglish ? 'Limit reached' : 'Đã Đủ Lần Làm')
-                            : t('exercises.start', isEnglish ? 'Start Exercise' : '🚀 Làm Bài Trực Tuyến')}
-                        </Button>
-                      </Card>
-                    );
-                  })
-                )}
-              </div>
-            ) : (
-              <Table
-                rowKey="id"
-                columns={studentColumns}
-                dataSource={filteredStudentAssignments}
-                scroll={{ x: 720 }}
-                pagination={{ pageSize: 6 }}
-                locale={{
-                  emptyText: (
+              {/* Hiển Thị Bài Tập Của Học Viên: Mobile Card Stack hoặc Desktop Table */}
+              {isMobile ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {filteredStudentAssignments.length === 0 ? (
                     <Empty
                       description={t('exercises.emptyAssigned', isEnglish ? 'No assigned exercises' : 'Chưa có bài tập nào được giao')}
                     />
-                  ),
-                }}
-              />
-            )}
-          </Card>
+                  ) : (
+                    filteredStudentAssignments.map((assignment) => {
+                      const userAttempts = attempts.filter(
+                        (item) => item.assignmentId === assignment.id && item.studentId === currentUser?.id
+                      );
+                      const count = userAttempts.length;
+                      const overdue = assignment.dueAt && new Date(assignment.dueAt) < new Date();
+                      const locked = overdue || count >= (assignment.attemptsAllowed || 1);
+
+                      return (
+                        <Card
+                          key={assignment.id}
+                          size="small"
+                          style={{
+                            borderRadius: 12,
+                            border: '1px solid #e2e8f0',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                          }}
+                          styles={{ body: { padding: '14px 14px' } }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'flex-start',
+                              gap: 8,
+                              marginBottom: 6,
+                            }}
+                          >
+                            <Text strong style={{ fontSize: 15, color: '#1e1b4b', lineHeight: 1.35 }}>
+                              {assignment.title}
+                            </Text>
+                            <Tag color="geekblue" style={{ borderRadius: 4, margin: 0, fontWeight: 600, flexShrink: 0 }}>
+                              {count}/{assignment.attemptsAllowed || 1} {isEnglish ? 'attempts' : 'lần'}
+                            </Tag>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                            <Tag color="purple" style={{ borderRadius: 4, margin: 0 }}>
+                              🏫 {assignment.className}
+                            </Tag>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 10, fontSize: 12, color: '#475569' }}>
+                            <span style={{ whiteSpace: 'nowrap' }}>
+                              📅 {isEnglish ? 'Assigned:' : 'Ngày giao:'}{' '}
+                              {assignment.createdAt ? formatVietnamDateTime(assignment.createdAt, isEnglish) : '—'}
+                            </span>
+                            <span style={{ whiteSpace: 'nowrap', color: '#64748b' }}>
+                              ⏰ {isEnglish ? 'Due:' : 'Hạn nộp:'}{' '}
+                              {assignment.dueAt ? formatVietnamDateTime(assignment.dueAt, isEnglish) : (isEnglish ? 'No deadline' : 'Không giới hạn')}
+                            </span>
+                          </div>
+
+                          <Button
+                            type="primary"
+                            disabled={locked}
+                            block
+                            style={{
+                              height: 40,
+                              borderRadius: 8,
+                              fontWeight: 600,
+                              ...(!locked ? { backgroundColor: '#7c3aed', borderColor: '#7c3aed' } : {}),
+                            }}
+                            onClick={() =>
+                              setPlaying({
+                                assignment,
+                                exercise: items.find((item) => item.id === assignment.exerciseId),
+                              })
+                            }
+                          >
+                            {overdue
+                              ? t('exercises.closedOverdue', isEnglish ? 'Closed / Overdue' : 'Đã Quá Hạn')
+                              : locked
+                                ? t('exercises.limitReached', isEnglish ? 'Limit reached' : 'Đã Đủ Lần Làm')
+                                : t('exercises.start', isEnglish ? 'Start Exercise' : '🚀 Làm Bài Trực Tuyến')}
+                          </Button>
+                        </Card>
+                      );
+                    })
+                  )}
+                </div>
+              ) : (
+                <Table
+                  rowKey="id"
+                  columns={studentColumns}
+                  dataSource={filteredStudentAssignments}
+                  scroll={{ x: 820 }}
+                  pagination={{ pageSize: 6 }}
+                  locale={{
+                    emptyText: (
+                      <Empty
+                        description={t('exercises.emptyAssigned', isEnglish ? 'No assigned exercises' : 'Chưa có bài tập nào được giao')}
+                      />
+                    ),
+                  }}
+                />
+              )}
+            </Card>
+          </>
         )}
       </Spin>
 

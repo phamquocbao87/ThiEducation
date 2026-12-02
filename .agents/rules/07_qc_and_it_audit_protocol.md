@@ -168,7 +168,7 @@ Mỗi khi báo cáo hoàn thành cho Sếp Bảo, Agent bắt buộc phải đí
    - **Bước 1 (Git Diff Impact Analysis — So Sánh Code Cũ & Mới):**
      * Chạy `git diff HEAD` (hoặc commit gần nhất) để bóc tách: *Code thay đổi thuộc tính năng mới nào? Fix bug ở function nào?*
      * Xác định phạm vi ảnh hưởng (Impact Scope) và lập ma trận Test Case & Integration Test.
-   - **Bước 2 (DEV E2E & Integration Test):** Chạy kiểm thử tự động toàn diện các Test Case đã lập trên `localhost:3000` (`lakeducation-dev`) trên cả Desktop (`1366x850`) và Mobile (`390x844`), bảo đảm zero regression.
+   - **Bước 2 (DEV E2E & Integration Test — Master Deploy Gate):** Chạy kiểm thử tự động toàn diện các Test Case đã lập trên `localhost:3000` (`lakeducation-dev`) trên cả Desktop (`1366x850`) và Mobile (`390x844`), bảo đảm zero regression. Bắt buộc chạy cổng kiểm thử tổng hợp [`docs/quality/MASTER_DEPLOY_TEST_CASES.md`](file:///Volumes/DATA/projects/ThiEducation/docs/quality/MASTER_DEPLOY_TEST_CASES.md) qua lệnh `npm run test:deploy-gate` (`scripts/qc_master_pre_post_deploy_suite.py`).
    - **Bước 3 (DEV Zero Test-Data Residue):** Xóa sạch 100% dữ liệu tạm / dữ liệu thử nghiệm trên DEV sau khi test xong.
    - **Bước 4 (Pre-deploy Database Migration Check & Pre-backup):**
      * Rà soát: Tính năng mới / Bug fix có đòi hỏi các Document cũ trên PROD phải có thêm field mới nào không?

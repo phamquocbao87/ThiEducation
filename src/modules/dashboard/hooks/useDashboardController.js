@@ -24,11 +24,16 @@ export const useDashboardController = () => {
     const fetchRealDbData = async () => {
       setLoading(true);
       try {
+        const canReadTuition = PermissionService.canAccessModule(role, 'tuition');
+        const canReadPayrolls = PermissionService.canAccessModule(role, 'contracts');
+        const studentOnlyId = role === 'student' ? (currentUser?.id || currentUser?.code) : null;
+        const teacherOnlyId = role === 'teacher' ? (currentUser?.id || currentUser?.code) : null;
+
         const [cList, clsList, tList, pList] = await Promise.all([
           CourseService.getAllCourses(),
           PermissionService.canAccessModule(role, 'classroom') ? Promise.resolve(null) : ClassService.getAllClasses(),
-          TuitionBillingService.getAllTuitionBills(),
-          TeacherPayrollService.getAllPayrolls(),
+          canReadTuition ? TuitionBillingService.getAllTuitionBills({ studentId: studentOnlyId }) : Promise.resolve([]),
+          canReadPayrolls ? TeacherPayrollService.getAllPayrolls({ teacherId: teacherOnlyId }) : Promise.resolve([]),
         ]);
         if (isMounted) {
           setCourses(cList || []);
