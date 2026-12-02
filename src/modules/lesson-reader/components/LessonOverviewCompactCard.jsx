@@ -52,11 +52,14 @@ export const LessonOverviewCompactCard = ({
 
   const minRequiredSeconds = computeMinRequiredSeconds(objectives.length);
   const preSeconds = Number(readingLog?.preClassActiveSeconds) || 0;
+  const postSeconds = Number(readingLog?.postClassActiveSeconds) || 0;
   const totalSeconds = Number(readingLog?.totalActiveSeconds) || 0;
   const maxScrollPct = Number(readingLog?.maxScrollPercent) || 0;
   const prepStatus = readingLog?.prepStatus || PREP_STATUS.NOT_STARTED;
   const statusMeta = getPrepStatusMeta(prepStatus, isEnglish);
-  const readingPercent = Math.min(100, Math.round((preSeconds / minRequiredSeconds) * 100));
+  const showTotalBasis = postSeconds > 0 && preSeconds < minRequiredSeconds;
+  const progressSeconds = showTotalBasis ? totalSeconds : preSeconds;
+  const readingPercent = Math.min(100, Math.round((progressSeconds / minRequiredSeconds) * 100));
 
   const handleTriggerOpen = () => {
     if (lessonPrep && onOpenReader) {
@@ -277,7 +280,11 @@ export const LessonOverviewCompactCard = ({
             >
               <ClockCircleOutlined style={{ color: '#7e22ce', fontSize: 13 }} />
               <Text style={{ fontSize: 12, color: '#334155', fontWeight: 600 }}>
-                {isEnglish
+                {showTotalBasis
+                  ? isEnglish
+                    ? `Reading progress (post-class): ${formatHumanDuration(totalSeconds, true)} / ${formatHumanDuration(minRequiredSeconds, true)}`
+                    : `Tiến độ đọc bài (sau giờ): ${formatHumanDuration(totalSeconds, false)} / ${formatHumanDuration(minRequiredSeconds, false)}`
+                  : isEnglish
                   ? `Pre-class reading goal: ${formatHumanDuration(preSeconds, true)} / ${formatHumanDuration(minRequiredSeconds, true)}`
                   : `Tiến độ đọc bài trước giờ: ${formatHumanDuration(preSeconds, false)} / ${formatHumanDuration(minRequiredSeconds, false)}`}
               </Text>

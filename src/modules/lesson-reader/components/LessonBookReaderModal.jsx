@@ -250,19 +250,28 @@ export const LessonBookReaderModal = ({
   }, [objectives]);
 
   const handleConfirmFinished = async () => {
-    await timer.confirmCompleted();
-    if (timer.preClassSeconds >= timer.minRequiredSeconds) {
+    const saved = await timer.confirmCompleted();
+    const savedPre = Number(saved?.preClassActiveSeconds ?? timer.preClassSeconds) || 0;
+    const savedTotal = Number(saved?.totalActiveSeconds ?? timer.totalSeconds) || 0;
+    if (savedPre >= timer.minRequiredSeconds) {
       message.success(
         isEnglish
           ? 'Awesome! Your pre-class reading completion has been saved.'
           : 'Tuyệt vời! Hệ thống đã ghi nhận con hoàn thành đọc chuẩn bị bài trước giờ học.'
       );
+    } else if (timer.isPostClassSession && savedTotal >= timer.minRequiredSeconds) {
+      message.success(
+        isEnglish
+          ? 'Awesome! Your post-class reading review has been saved.'
+          : 'Tuyệt vời! Hệ thống đã ghi nhận con hoàn thành đọc ôn tập bài sau giờ học.'
+      );
     } else {
-      const remaining = Math.max(1, timer.minRequiredSeconds - timer.preClassSeconds);
+      const currentBasis = timer.isPostClassSession ? savedTotal : savedPre;
+      const remaining = Math.max(1, timer.minRequiredSeconds - currentBasis);
       message.info(
         isEnglish
-          ? `Progress saved! Read ${formatHumanDuration(remaining, true)} more to reach the full Pre-Class Prepared goal.`
-          : `Đã lưu tiến độ! Con hãy đọc kỹ thêm ${formatHumanDuration(remaining, false)} để đạt trọn mốc Chuẩn bị bài tốt nhé.`
+          ? `Progress saved! Read ${formatHumanDuration(remaining, true)} more to reach the full reading goal.`
+          : `Đã lưu tiến độ! Con hãy đọc kỹ thêm ${formatHumanDuration(remaining, false)} để đạt trọn mốc thời gian đọc bài nhé.`
       );
     }
   };
@@ -1028,9 +1037,22 @@ export const LessonBookReaderModal = ({
                         : `Tiêu chuẩn đạt: Đọc thực tế tối thiểu ${formatHumanDuration(timer.minRequiredSeconds, false)} & xem ≥ 80% nội dung bài học.`}
                     </Text>
                   </div>
-                  <Text strong style={{ color: '#7e22ce', fontSize: 13, whiteSpace: 'nowrap' }}>
-                    {formatHumanDuration(timer.preClassSeconds, isEnglish)} / {formatHumanDuration(timer.minRequiredSeconds, isEnglish)} • {timer.maxScrollPercent}%
-                  </Text>
+                  <div style={{ textAlign: isMobile ? 'left' : 'right' }}>
+                    <Text strong style={{ color: '#7e22ce', fontSize: 13, whiteSpace: 'nowrap', display: 'block' }} data-testid="lesson-reader-card-duration">
+                      {formatHumanDuration(
+                        timer.isPostClassSession || timer.postClassSeconds > 0 ? timer.totalSeconds : timer.preClassSeconds,
+                        isEnglish
+                      )}{' '}
+                      / {formatHumanDuration(timer.minRequiredSeconds, isEnglish)} • {timer.maxScrollPercent}%
+                    </Text>
+                    {timer.postClassSeconds > 0 && (
+                      <Text style={{ color: theme.textSecondary, fontSize: 11, whiteSpace: 'nowrap' }}>
+                        {isEnglish
+                          ? `Pre-class: ${formatHumanDuration(timer.preClassSeconds, true)} • Post-class: ${formatHumanDuration(timer.postClassSeconds, true)}`
+                          : `Trước giờ: ${formatHumanDuration(timer.preClassSeconds, false)} • Sau giờ: ${formatHumanDuration(timer.postClassSeconds, false)}`}
+                      </Text>
+                    )}
+                  </div>
                 </div>
 
                 <Progress

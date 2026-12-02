@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-02T10:57:40.836Z",
+  "updatedAt": "2026-12-02T12:46:55.448Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -312,6 +312,16 @@
       "route": "/lesson-plans,/classroom/LH002",
       "title": "Thống nhất 1 component LessonPlanEditorModal dùng chung giữa /lesson-plans và /classroom/:classId",
       "assertionSummary": "Mở /lesson-plans bấm btn-open-class-plan-LH002 hiển thị LessonPlanEditorModal thống nhất (lesson-plan-modal-title chứa Author Lesson Plan:, btn-template-wonders, select-schedule-session, input-lesson-plan-unit-week, input-lesson-plan-title, lesson-objectives-editor, input-reading-lesson-goals, input-writing-lesson-goals, btn-save-lesson-plan), 0 overflow-x trên 1366px & 390px, không vỡ /classroom/LH002",
+      "addedAt": "2026-12-02"
+    },
+    {
+      "id": "BUG-20261202-03",
+      "category": "BUG_FIX",
+      "sourceRef": "Incremental Task",
+      "role": "student",
+      "route": "/dashboard",
+      "title": "Post-class active reading timer must remain monotonic without resetting to preClassSeconds on flush",
+      "assertionSummary": "check_reading_timer_post_class_bug_20261202_03",
       "addedAt": "2026-12-02"
     }
   ]

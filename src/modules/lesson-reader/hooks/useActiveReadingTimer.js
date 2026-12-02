@@ -309,9 +309,14 @@ export function useActiveReadingTimer({
     return flushNow({ markCompleted: true, force: true });
   }, [flushNow]);
 
-  // Tính live metrics tức thì (0ms) bao gồm cả tiến độ tài liệu đính kèm (nếu có)
-  const effectivePreSeconds = basePreSeconds + sessionDeltaSeconds;
-  const totalSeconds = effectivePreSeconds + basePostSeconds;
+  // Tính live metrics tức thì (0ms) phân tách đúng Pre-Class vs Post-Class để không tụt tiến độ khi flush
+  const effectiveSessionStartMs =
+    initialLog?.sessionStartMs ||
+    LessonReadingTrackerService.resolveEffectiveSessionStartMs(classItem, lessonPrep);
+  const isPostClassSession = Boolean(effectiveSessionStartMs && Date.now() > effectiveSessionStartMs);
+  const effectivePreSeconds = isPostClassSession ? basePreSeconds : basePreSeconds + sessionDeltaSeconds;
+  const effectivePostSeconds = isPostClassSession ? basePostSeconds + sessionDeltaSeconds : basePostSeconds;
+  const totalSeconds = effectivePreSeconds + effectivePostSeconds;
   const attachedMaterials = Array.isArray(lessonPrep?.attachedMaterials)
     ? lessonPrep.attachedMaterials
     : [];
@@ -319,7 +324,7 @@ export function useActiveReadingTimer({
 
   const { prepStatus, prepScore } = evaluatePrepStatus({
     preClassActiveSeconds: effectivePreSeconds,
-    postClassActiveSeconds: basePostSeconds,
+    postClassActiveSeconds: effectivePostSeconds,
     maxScrollPercent,
     minRequiredSeconds,
     materialsTotalCount: matSummary.materialsTotalCount,
@@ -328,12 +333,15 @@ export function useActiveReadingTimer({
     materialRatio: matSummary.materialRatio,
   });
 
-  const progressPercent = Math.min(100, Math.round((effectivePreSeconds / minRequiredSeconds) * 100));
+  const progressBasisSeconds =
+    isPostClassSession || effectivePostSeconds > 0 ? totalSeconds : effectivePreSeconds;
+  const progressPercent = Math.min(100, Math.round((progressBasisSeconds / minRequiredSeconds) * 100));
 
   return {
     totalSeconds,
     preClassSeconds: effectivePreSeconds,
-    postClassSeconds: basePostSeconds,
+    postClassSeconds: effectivePostSeconds,
+    isPostClassSession,
     minRequiredSeconds,
     maxScrollPercent,
     progressPercent,

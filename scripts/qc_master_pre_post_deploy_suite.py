@@ -283,6 +283,45 @@ def check_phase1_auth_resilience(browser, base_url, shot_dir=None):
         ctx_leg.close()
 
 
+def check_reading_timer_post_class_bug_20261202_03(browser, base_url, shot_dir=None):
+    """BUG-20261202-03: HV891 (Billy) post-class reading progress & Book Reader timer must not reset to 3s."""
+    for vp_name, vp in (('desktop', {'width': 1366, 'height': 840}), ('mobile', {'width': 390, 'height': 844})):
+        ctx = browser.new_context(viewport=vp)
+        set_english_init(ctx)
+        page = ctx.new_page()
+        try:
+            login_sso(page, base_url, 'HV891')
+            page.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
+            mini = page.locator('[data-testid="lesson-prep-mini-progress"]')
+            mini.wait_for(state='visible', timeout=15000)
+            page.wait_for_function(
+                '() => { const el = document.querySelector("[data-testid=\\"lesson-prep-mini-progress\\"]"); return el && !el.innerText.includes("0s / 1m 52s"); }',
+                timeout=15000,
+            )
+            mini_txt = mini.inner_text()
+            assert '3s /' not in mini_txt, f'[BUG-20261202-03] Mini progress still showing 3s on {vp_name}: {mini_txt}'
+            assert_no_overflow(page, vp['width'], f'BUG-20261202-03 Dashboard {vp_name}')
+
+            open_btn = page.locator('[data-testid="btn-open-lesson-book-reader"]').first
+            open_btn.scroll_into_view_if_needed()
+            open_btn.click()
+            dur = page.locator('[data-testid="lesson-reader-card-duration"]')
+            dur.wait_for(state='visible', timeout=15000)
+            dur.scroll_into_view_if_needed()
+            page.wait_for_timeout(2000)
+            dur_txt = dur.inner_text()
+            assert '3s /' not in dur_txt and '100%' in dur_txt, (
+                f'[BUG-20261202-03] Book Reader duration/percent invalid on {vp_name}: {dur_txt}'
+            )
+            assert_no_overflow(page, vp['width'], f'BUG-20261202-03 Reader {vp_name}')
+            if vp_name == 'mobile':
+                save_shot(page, shot_dir, 'bug_20261202_03_billy_reader_mobile.png')
+            page.keyboard.press('Escape')
+        finally:
+            ctx.close()
+    print('  [PASS] BUG-20261202-03: HV891 post-class reading timer & progress monotonic on Desktop & Mobile')
+
+
 def check_lesson_planner_dashboard_bug_20261202_02(browser, base_url, shot_dir=None):
     """BUG-20261202-02: LP001 /dashboard banner & LessonPlannerOverviewPanel (EN/VI, Desktop/Mobile) + DIR505 regression."""
     forbidden_director_tokens = [
@@ -486,6 +525,7 @@ def run_master_suite(base_url: str, shot_dir: str = None):
         try:
             check_lesson_planner_ui(browser, base_url)
             check_lesson_planner_dashboard_bug_20261202_02(browser, base_url, shot_dir)
+            check_reading_timer_post_class_bug_20261202_03(browser, base_url, shot_dir)
             check_unified_lesson_plan_editor_fb_20261202_01(browser, base_url, shot_dir)
             check_tiptap_eval_session_switch(browser, base_url, shot_dir)
             check_phase1_auth_resilience(browser, base_url, shot_dir)
