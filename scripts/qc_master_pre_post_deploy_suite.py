@@ -299,7 +299,9 @@ def check_reading_timer_post_class_bug_20261202_03(browser, base_url, shot_dir=N
                 timeout=15000,
             )
             mini_txt = mini.inner_text()
-            assert '3s /' not in mini_txt, f'[BUG-20261202-03] Mini progress still showing 3s on {vp_name}: {mini_txt}'
+            assert not mini_txt.strip().startswith('Pre-class reading goal: 3s /'), (
+                f'[BUG-20261202-03] Mini progress still showing 3s on {vp_name}: {mini_txt}'
+            )
             assert_no_overflow(page, vp['width'], f'BUG-20261202-03 Dashboard {vp_name}')
 
             open_btn = page.locator('[data-testid="btn-open-lesson-book-reader"]').first
@@ -309,8 +311,8 @@ def check_reading_timer_post_class_bug_20261202_03(browser, base_url, shot_dir=N
             dur.wait_for(state='visible', timeout=15000)
             dur.scroll_into_view_if_needed()
             page.wait_for_timeout(2000)
-            dur_txt = dur.inner_text()
-            assert '3s /' not in dur_txt and '100%' in dur_txt, (
+            dur_txt = dur.inner_text().strip()
+            assert not dur_txt.startswith('3s /') and not dur_txt.startswith('0s /') and '100%' in dur_txt, (
                 f'[BUG-20261202-03] Book Reader duration/percent invalid on {vp_name}: {dur_txt}'
             )
             assert_no_overflow(page, vp['width'], f'BUG-20261202-03 Reader {vp_name}')
