@@ -3,10 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { message } from 'antd';
 import dayjs from 'dayjs';
 import { LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
-import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
+import { findClassSession, generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
 import { LessonPlanManagementService } from '../services/LessonPlanManagementService';
 import { LessonPlanMaterialService } from '../services/LessonPlanMaterialService';
-import { buildPrivateAttachmentItem } from '../models/lessonPlans.model';
 import { useMaterialVaultController } from './useMaterialVaultController';
 
 const PLAN_AUTHOR_ROLES = new Set(['admin', 'director', 'academic', 'lesson_planner', 'teacher']);
@@ -30,22 +29,9 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
 
   const [editingClass, setEditingClass] = useState(null);
   const [sessionIndex, setSessionIndex] = useState(1);
-  const [unitWeek, setUnitWeek] = useState('');
-  const [lessonTitle, setLessonTitle] = useState('');
-  const [objectives, setObjectives] = useState('');
-  const [readingLessonGoals, setReadingLessonGoals] = useState('');
-  const [writingLessonGoals, setWritingLessonGoals] = useState('');
-  const [studentPrep, setStudentPrep] = useState('');
-  const [homework, setHomework] = useState('');
-  const [teacherNotes, setTeacherNotes] = useState('');
-  const [slideLink, setSlideLink] = useState('');
-  const [planStatus, setPlanStatus] = useState(LESSON_PLAN_STATUS.READY);
-  const [attachedPrivateMaterials, setAttachedPrivateMaterials] = useState([]);
-  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(null);
   const [savingPlan, setSavingPlan] = useState(false);
   const [conflictBanner, setConflictBanner] = useState('');
 
-  const localEditsRef = useRef({ dirty: false, lastTypedAt: 0 });
   const classesRef = useRef([]);
   useEffect(() => {
     classesRef.current = classes;
@@ -66,21 +52,6 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
     },
     [searchParams, setSearchParams]
   );
-
-  const touchTypingStamp = useCallback(() => {
-    localEditsRef.current = { dirty: true, lastTypedAt: Date.now() };
-  }, []);
-
-  const markTyped = useCallback((setter) => (eOrVal) => {
-    localEditsRef.current = { dirty: true, lastTypedAt: Date.now() };
-    if (typeof setter === 'function') {
-      const nextVal =
-        eOrVal && typeof eOrVal === 'object' && 'target' in eOrVal
-          ? eOrVal.target.value
-          : eOrVal;
-      setter(nextVal);
-    }
-  }, []);
 
   const loadClasses = useCallback(async () => {
     setLoadingClasses(true);
@@ -117,118 +88,90 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
     });
   }, [loadClasses, loadMaterials]);
 
-  const populateEditorForSession = useCallback((cls, nextSessionIndex) => {
-    const plan = cls?.lessonPlans?.[nextSessionIndex] || cls?.lessonPlans?.[String(nextSessionIndex)] || {};
-    setConflictBanner('');
-    localEditsRef.current = { dirty: false, lastTypedAt: 0 };
-    setSessionIndex(nextSessionIndex);
-    setUnitWeek(plan.unitWeek || '');
-    setLessonTitle(plan.lessonTitle || '');
-    setObjectives(Array.isArray(plan.objectives) ? plan.objectives.join('\n') : (plan.objectives || ''));
-    setReadingLessonGoals(plan.readingLessonGoals || '');
-    setWritingLessonGoals(plan.writingLessonGoals || '');
-    setStudentPrep(plan.studentPrep || '');
-    setHomework(plan.homework || '');
-    setTeacherNotes(plan.teacherNotes || '');
-    setSlideLink(plan.slideLink || '');
-    setPlanStatus(plan.status || LESSON_PLAN_STATUS.READY);
-    setAttachedPrivateMaterials(Array.isArray(plan.attachedMaterials) ? plan.attachedMaterials : []);
-    setExpectedUpdatedAt(plan.updatedAt || null);
-  }, []);
-
   const openEditor = useCallback(
-    (cls, targetSession = 1) => {
+    (cls, targetSession = null) => {
+      let resolvedSession = targetSession !== null && targetSession !== undefined ? Number(targetSession) : null;
+      if (!resolvedSession && sessionFilter !== 'ALL') {
+        resolvedSession = Number(sessionFilter);
+      }
+      if (!resolvedSession && cls) {
+        const currentSlot = findClassSession(cls);
+        const total = Math.max(Number(cls.totalSessions) || 12, 30);
+        const schedSessions = generateClassSessionDates(cls, total, isEnglish);
+        const matchedSlot = currentSlot?.start
+          ? schedSessions.find((s) => Math.abs(s.dateMs - currentSlot.start) < 60000)
+          : null;
+        resolvedSession = matchedSlot?.sessionIndex || currentSlot?.sessionIndex || 1;
+      }
+      setConflictBanner('');
+      setSessionIndex(resolvedSession || 1);
       setEditingClass(cls);
-      populateEditorForSession(cls, targetSession);
     },
-    [populateEditorForSession]
+    [sessionFilter, isEnglish]
   );
 
   const closeEditor = useCallback(() => {
-    localEditsRef.current = { dirty: false, lastTypedAt: 0 };
+    setConflictBanner('');
     setEditingClass(null);
   }, []);
 
   useEffect(() => {
     const qClassId = searchParams.get('classId');
-    const qSession = Number(searchParams.get('session')) || 1;
+    const rawSession = searchParams.get('session');
+    const qSession = rawSession ? Number(rawSession) : null;
     if (qClassId && classes.length > 0 && !editingClass) {
       const target = classes.find((c) => c.id === qClassId || c.code === qClassId);
       if (target) queueMicrotask(() => openEditor(target, qSession));
     }
   }, [classes, searchParams, editingClass, openEditor]);
 
-  const handlePlanStatusChange = useCallback((nextStatus) => {
-    touchTypingStamp();
-    setPlanStatus(nextStatus);
-  }, [touchTypingStamp]);
-
-  const handleAttachedMaterialChange = useCallback(
-    (selectedIds) => {
-      touchTypingStamp();
-      const next = (selectedIds || []).map((id) => {
-        const found = materials.find((m) => m.id === id);
-        return found ? buildPrivateAttachmentItem(found) : { id, materialId: id, title: id, url: '', matchScope: 'PRIVATE_VAULT' };
-      });
-      setAttachedPrivateMaterials(next.filter(Boolean));
+  const handleReloadConflictSession = useCallback(
+    async (overrideSessionIndex = null) => {
+      if (!editingClass) return;
+      await loadClasses();
+      const fresh = classesRef.current.find((c) => c.id === editingClass.id);
+      if (fresh) {
+        setConflictBanner('');
+        setEditingClass(fresh);
+        if (overrideSessionIndex) setSessionIndex(Number(overrideSessionIndex));
+      }
     },
-    [materials, touchTypingStamp]
+    [editingClass, loadClasses]
   );
 
-  const handleReloadConflictSession = useCallback(async () => {
-    if (!editingClass) return;
-    await loadClasses();
-    const fresh = classesRef.current.find((c) => c.id === editingClass.id);
-    if (fresh) {
-      setEditingClass(fresh);
-      populateEditorForSession(fresh, sessionIndex);
-    }
-  }, [editingClass, sessionIndex, loadClasses, populateEditorForSession]);
-
-  const handleSavePlan = useCallback(async () => {
-    if (!editingClass) return;
-    if (!String(lessonTitle || '').trim()) {
-      message.warning(isEnglish ? 'Please enter Lesson Title' : 'Vui lòng nhập Tên bài học');
-      return;
-    }
-    setSavingPlan(true);
-    setConflictBanner('');
-    try {
-      const prev = editingClass.lessonPlans?.[sessionIndex] || {};
-      const payload = {
-        ...prev,
-        unitWeek, lessonTitle, objectives, readingLessonGoals, writingLessonGoals,
-        studentPrep, homework, teacherNotes, slideLink, status: planStatus,
-        attachedMaterials: attachedPrivateMaterials, expectedUpdatedAt,
-      };
-      const saved = await LessonPlanManagementService.save(editingClass.id, sessionIndex, payload, currentUser);
-      setClasses((list) =>
-        list.map((c) => (c.id === editingClass.id ? { ...c, lessonPlans: { ...c.lessonPlans, [sessionIndex]: saved } } : c))
-      );
-      localEditsRef.current = { dirty: false, lastTypedAt: 0 };
-      message.success(isEnglish ? 'Lesson plan saved' : 'Đã lưu giáo án thành công');
-      setEditingClass(null);
-    } catch (err) {
-      const msg = err?.message || 'Không thể lưu giáo án';
-      if (msg.includes('cập nhật')) setConflictBanner(msg);
-      message.error(msg);
-    } finally {
-      setSavingPlan(false);
-    }
-  }, [
-    editingClass, sessionIndex, unitWeek, lessonTitle, objectives, readingLessonGoals,
-    writingLessonGoals, studentPrep, homework, teacherNotes, slideLink, planStatus,
-    attachedPrivateMaterials, expectedUpdatedAt, currentUser, isEnglish,
-  ]);
-
-  const sessionOptions = useMemo(() => {
-    if (!editingClass) return [];
-    const total = Math.max(1, Number(editingClass.totalSessions) || 12);
-    return generateClassSessionDates(editingClass, total, isEnglish).map((s) => ({
-      value: s.sessionIndex,
-      label: `${isEnglish ? 'Session' : 'Buổi'} ${s.sessionIndex} • ${s.date}`,
-    }));
-  }, [editingClass, isEnglish]);
+  const handleSavePlan = useCallback(
+    async (actualSessionIndex, payloadFromModal = {}) => {
+      if (!editingClass) return;
+      const targetIdx = Number(actualSessionIndex) || Number(sessionIndex) || 1;
+      setSavingPlan(true);
+      setConflictBanner('');
+      try {
+        const prev = editingClass.lessonPlans?.[targetIdx] || editingClass.lessonPlans?.[String(targetIdx)] || {};
+        const payload = {
+          ...prev,
+          ...payloadFromModal,
+          sessionIndex: targetIdx,
+        };
+        const saved = await LessonPlanManagementService.save(editingClass.id, targetIdx, payload, currentUser);
+        setClasses((list) =>
+          list.map((c) =>
+            c.id === editingClass.id
+              ? { ...c, lessonPlans: { ...c.lessonPlans, [targetIdx]: saved } }
+              : c
+          )
+        );
+        message.success(isEnglish ? 'Lesson plan saved' : 'Đã lưu giáo án thành công');
+        setEditingClass(null);
+      } catch (err) {
+        const msg = err?.message || 'Không thể lưu giáo án';
+        if (msg.includes('cập nhật')) setConflictBanner(msg);
+        message.error(msg);
+      } finally {
+        setSavingPlan(false);
+      }
+    },
+    [editingClass, sessionIndex, currentUser, isEnglish]
+  );
 
   const classSummaryItems = useMemo(() => {
     const q = queryText.trim().toLowerCase();
@@ -268,12 +211,7 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
     queryText, setQueryText, selectedClassFilter, setSelectedClassFilter,
     sessionFilter, setSessionFilter, statusFilter, setStatusFilter, dateFilter, setDateFilter,
     canAuthorPlans, canUploadPrivate, editingClass, openEditor, closeEditor,
-    populateEditorForSession, handleSavePlan, savingPlan, conflictBanner, handleReloadConflictSession,
-    sessionIndex, sessionOptions, unitWeek, setUnitWeek, lessonTitle, setLessonTitle,
-    objectives, setObjectives, readingLessonGoals, setReadingLessonGoals,
-    writingLessonGoals, setWritingLessonGoals, studentPrep, setStudentPrep,
-    homework, setHomework, teacherNotes, setTeacherNotes, slideLink, setSlideLink,
-    planStatus, handlePlanStatusChange, attachedPrivateMaterials, handleAttachedMaterialChange,
-    markTyped, ...vault,
+    handleSavePlan, savingPlan, conflictBanner, handleReloadConflictSession,
+    sessionIndex, ...vault,
   };
 }

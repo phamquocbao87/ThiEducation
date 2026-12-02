@@ -3,6 +3,9 @@ import { TUITION_STATUS } from '../../tuition/models/tuition.model';
 import { PAYROLL_STATUS } from '../../contracts/models/contracts.model';
 import { checkClassDateAndSchedule } from '../utils/classTimeUtils';
 import { sortClassesSmartly } from '../../../shared/utils/scheduleUtils';
+import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
+import { LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
+import { LessonPlanAlertService } from './LessonPlanAlertService';
 
 /**
  * DashboardDataService: Tổng hợp và tính toán toàn bộ chỉ số thời gian thực
@@ -315,6 +318,86 @@ export class DashboardDataService extends BaseModuleService {
       totalActiveUsers: activeUsers.length,
       totalDisabledUsers: disabledUsers.length,
       countsByRole,
+    };
+  }
+
+  /**
+   * 7. DÀNH CHO CHUYÊN VIÊN SOẠN GIÁO ÁN (Lesson Planner Workspace Overview)
+   * Chỉ đọc từ danh sách `classes` và tiến độ `lessonPlans` — 0 chạm lương/học phí.
+   */
+  static getLessonPlannerOverviewData({ classes = [], isEnglish = false } = {}) {
+    const activeClasses = sortClassesSmartly(
+      (classes || []).filter(
+        (c) =>
+          c &&
+          !c.isDeleted &&
+          !['Deleted', 'Đã xóa', 'Completed', 'Đã hoàn thành', 'Cancelled', 'Tạm hoãn'].includes(c.status)
+      )
+    );
+
+    const alertSummary = LessonPlanAlertService.getLessonPlanAlerts({
+      classes: activeClasses,
+      userRole: 'lesson_planner',
+      isEnglish,
+    });
+
+    let totalSessionsAll = 0;
+    let totalReadyAll = 0;
+    let totalDraftAll = 0;
+
+    const classProgressList = activeClasses.map((cls) => {
+      const total = Math.max(1, Number(cls.totalSessions) || 12);
+      const sessions = generateClassSessionDates(cls, total, isEnglish);
+      const plansMap = cls.lessonPlans || {};
+      const readyCount = sessions.filter((s) => {
+        const p = plansMap[s.sessionIndex] || plansMap[String(s.sessionIndex)];
+        return p?.status === LESSON_PLAN_STATUS.READY;
+      }).length;
+      const draftCount = sessions.filter((s) => {
+        const p = plansMap[s.sessionIndex] || plansMap[String(s.sessionIndex)];
+        return p?.status === LESSON_PLAN_STATUS.DRAFT;
+      }).length;
+      const unplannedCount = Math.max(0, total - readyCount - draftCount);
+      const completionPct = Math.round((readyCount / total) * 100);
+      const nextUnplanned = sessions.find((s) => {
+        const p = plansMap[s.sessionIndex] || plansMap[String(s.sessionIndex)];
+        return p?.status !== LESSON_PLAN_STATUS.READY;
+      });
+
+      totalSessionsAll += total;
+      totalReadyAll += readyCount;
+      totalDraftAll += draftCount;
+
+      return {
+        id: cls.id,
+        code: cls.code || cls.id,
+        name: cls.name || cls.code || cls.id,
+        teacherName: cls.teacherName || '',
+        schedule: cls.schedule || cls.studyDays || '',
+        timeRange: cls.timeRange || cls.studyTime || '',
+        totalSessions: total,
+        readyCount,
+        draftCount,
+        unplannedCount,
+        completionPct,
+        nextUnplannedSession: nextUnplanned?.sessionIndex || 1,
+      };
+    });
+
+    const totalUnplannedAll = Math.max(0, totalSessionsAll - totalReadyAll - totalDraftAll);
+    const overallCompletionPct = totalSessionsAll > 0 ? Math.round((totalReadyAll / totalSessionsAll) * 100) : 0;
+
+    return {
+      totalClasses: activeClasses.length,
+      totalSessionsAll,
+      totalReadyAll,
+      totalDraftAll,
+      totalUnplannedAll,
+      overallCompletionPct,
+      urgentAlerts: alertSummary.urgentAlerts || [],
+      pastMissingCount: alertSummary.pastMissingCount || 0,
+      complianceRate: alertSummary.complianceRate ?? 100,
+      classProgressList,
     };
   }
 }

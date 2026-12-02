@@ -142,65 +142,50 @@ export function LessonPlanClassListTab({
                 borderRadius: 12,
                 padding: isMobile ? '12px 14px' : '14px 18px',
                 marginBottom: 12,
+                display: 'flex',
                 flexDirection: isMobile ? 'column' : 'row',
                 alignItems: isMobile ? 'stretch' : 'center',
-                gap: isMobile ? 10 : 0,
+                justifyContent: 'space-between',
+                gap: isMobile ? 12 : 16,
               }}
-              actions={
-                canAuthorPlans && !isMobile
-                  ? [
-                      <Button
-                        key="open"
-                        type="primary"
-                        icon={<EditOutlined />}
-                        onClick={() => onOpenEditor(item, 1)}
-                        data-testid={`btn-open-class-plan-${item.id}`}
-                      >
-                        {isEnglish ? 'Edit Plans' : 'Mở giáo án'}
-                      </Button>,
-                    ]
-                  : []
-              }
             >
-              <List.Item.Meta
-                title={
-                  <Space wrap>
-                    <Text strong style={{ fontSize: 15 }}>
-                      {item.name || item.id}
-                    </Text>
-                    <Tag color="blue">{item.code || item.id}</Tag>
-                    {item.teacherName && <Tag color="geekblue">{item.teacherName}</Tag>}
-                  </Space>
-                }
-                description={
-                  <Space wrap size={[6, 6]} style={{ marginTop: 6 }}>
-                    <Tag color="green">
+              <div style={{ flex: isMobile ? '0 0 auto' : 1, minWidth: 0 }}>
+                <Space wrap size={[6, 6]}>
+                  <Text strong style={{ fontSize: 15 }}>
+                    {item.name || item.id}
+                  </Text>
+                  <Tag color="blue" style={{ margin: 0 }}>{item.code || item.id}</Tag>
+                  {item.teacherName && <Tag color="geekblue" style={{ margin: 0 }}>{item.teacherName}</Tag>}
+                </Space>
+                <div style={{ marginTop: 8 }}>
+                  <Space wrap size={[6, 6]}>
+                    <Tag color="green" style={{ margin: 0, whiteSpace: 'nowrap' }}>
                       🟢 {isEnglish ? 'Ready' : 'Đã soạn'}: {item.readyCount}/
                       {item.totalSessionsCount}
                     </Tag>
                     {item.draftCount > 0 && (
-                      <Tag color="orange">
+                      <Tag color="orange" style={{ margin: 0, whiteSpace: 'nowrap' }}>
                         ✏️ {isEnglish ? 'Draft' : 'Nháp'}: {item.draftCount}
                       </Tag>
                     )}
-                    <Tag color="default">
+                    <Tag color="default" style={{ margin: 0, whiteSpace: 'nowrap' }}>
                       ⚪ {isEnglish ? 'Unplanned' : 'Chưa soạn'}: {item.unplannedCount}
                     </Tag>
                     {scheduleLabel && (
-                      <Text type="secondary" style={{ whiteSpace: 'nowrap' }}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
                         • {scheduleLabel}
                       </Text>
                     )}
                   </Space>
-                }
-              />
-              {canAuthorPlans && isMobile && (
+                </div>
+              </div>
+              {canAuthorPlans && (
                 <Button
                   type="primary"
-                  block
-                  style={{ height: 40, borderRadius: 8 }}
+                  block={isMobile}
+                  style={isMobile ? { height: 40, borderRadius: 8, fontWeight: 600 } : { minHeight: 36, borderRadius: 8, fontWeight: 600, flexShrink: 0 }}
                   icon={<EditOutlined />}
-                  onClick={() => onOpenEditor(item, 1)}
+                  onClick={() => onOpenEditor(item)}
                   data-testid={`btn-open-class-plan-${item.id}`}
                 >
                   {isEnglish ? 'Edit Plans' : 'Mở giáo án'}

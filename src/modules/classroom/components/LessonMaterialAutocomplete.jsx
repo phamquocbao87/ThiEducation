@@ -256,14 +256,17 @@ export const LessonMaterialAutocomplete = ({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1.15fr) minmax(0, 1fr)',
+                gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1.15fr) minmax(0, 1fr)',
                 gap: 8,
                 alignItems: 'center',
+                width: '100%',
+                minWidth: 0,
               }}
             >
               <Select
                 showSearch
                 allowClear
+                style={{ width: '100%', minWidth: 0 }}
                 loading={loading}
                 value={row.id || undefined}
                 onChange={(val) => handleSelectMaterial(idx, val)}

@@ -59,7 +59,7 @@ export const useDashboardController = () => {
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isCuttingOff, setIsCuttingOff] = useState(false);
   const [recentDriveArchives, setRecentDriveArchives] = useState([]);
-  const bannerInfo = ROLE_BANNERS[role] || ROLE_BANNERS.director;
+  const bannerInfo = ROLE_BANNERS[role] || ROLE_BANNERS.default;
   // 1. Dữ liệu chuyên biệt cho Giám đốc (Director)
   const directorData = useMemo(
     () =>
@@ -124,6 +124,15 @@ export const useDashboardController = () => {
     [allSystemUsers]
   );
 
+  // 7. Dữ liệu chuyên biệt cho Chuyên viên Soạn Giáo Án (Lesson Planner)
+  const lessonPlannerData = useMemo(
+    () =>
+      DashboardDataService.getLessonPlannerOverviewData({
+        classes,
+      }),
+    [classes]
+  );
+
   const handleRunDiagnostic = () => {
     setHealthData((prev) => ({
       ...prev,
@@ -173,6 +182,7 @@ export const useDashboardController = () => {
     accountantData,
     teacherWorkspaceData,
     studentPortalData,
+    lessonPlannerData,
     selectedCutoffYear,
     setSelectedCutoffYear,
     isBackingUp,

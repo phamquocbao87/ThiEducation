@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Form, Input, Modal, Radio, Select, Space, Tag, Typography, Row, Col } from 'antd';
+import { Alert, Button, Form, Input, Modal, Radio, Select, Space, Tag, Typography, Row, Col } from 'antd';
 import { BookOutlined, CalendarOutlined, CopyOutlined, FolderOpenOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
+import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 import { LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
 import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
 import { MaterialService } from '../../materials/services/MaterialService';
@@ -20,13 +21,18 @@ export const LessonPlanEditorModal = ({
   loading = false,
   onSave,
   onCancel,
+  privateMaterials = [],
+  conflictBanner = '',
+  onReloadConflict = null,
 }) => {
   const { t, isEnglish } = useLanguage();
+  const isMobile = useIsMobile();
   const [form] = Form.useForm();
   const [isManualSchedule, setIsManualSchedule] = useState(false);
   const [selectedSessionVal, setSelectedSessionVal] = useState(sessionIndex);
   const [classSharedMaterials, setClassSharedMaterials] = useState([]);
   const [loadingMaterials, setLoadingMaterials] = useState(false);
+  const [reloadSeq, setReloadSeq] = useState(0);
   const initializedKey = useRef(null);
   const planVersion = useRef(null);
 
@@ -55,8 +61,36 @@ export const LessonPlanEditorModal = ({
 
   // Sinh danh sách các buổi học chuẩn theo thời khóa biểu của lớp học
   const scheduleSessions = useMemo(() => {
-    return generateClassSessionDates(cls, 30, isEnglish);
-  }, [cls, isEnglish]);
+    const total = Math.max(Number(cls?.totalSessions) || 12, Number(selectedSessionVal) || 1, Number(sessionIndex) || 1, 30);
+    return generateClassSessionDates(cls, total, isEnglish);
+  }, [cls, isEnglish, selectedSessionVal, sessionIndex]);
+
+  const combinedMaterials = useMemo(() => {
+    const merged = [...classSharedMaterials];
+    const seen = new Set(merged.map((m) => String(m?.id || '')));
+    (privateMaterials || []).forEach((pm) => {
+      if (pm?.id && !seen.has(String(pm.id))) {
+        merged.push({
+          ...pm,
+          matchScope: 'PRIVATE_VAULT',
+          type: pm.type || 'PRIVATE',
+          url: pm.url || '',
+        });
+        seen.add(String(pm.id));
+      }
+    });
+    return merged;
+  }, [classSharedMaterials, privateMaterials]);
+
+  const effectivePreviousPlan = useMemo(() => {
+    const prevIdx = Math.max(1, Number(selectedSessionVal || sessionIndex) - 1);
+    if (Number(selectedSessionVal || sessionIndex) <= 1) return null;
+    return (
+      cls?.lessonPlans?.[prevIdx] ||
+      cls?.lessonPlans?.[String(prevIdx)] ||
+      (selectedSessionVal === sessionIndex ? previousPlan : null)
+    );
+  }, [cls?.lessonPlans, selectedSessionVal, sessionIndex, previousPlan]);
 
   useEffect(() => {
     if (!open) {
@@ -65,7 +99,7 @@ export const LessonPlanEditorModal = ({
     }
     if (open) {
       const targetSession = initialPlan?.sessionIndex || sessionIndex || 1;
-      const key = `${cls?.id || ''}:${targetSession}`;
+      const key = `${cls?.id || ''}:${targetSession}:${reloadSeq}`;
       if (initializedKey.current === key) return;
       initializedKey.current = key;
       setSelectedSessionVal(targetSession);
@@ -108,12 +142,12 @@ export const LessonPlanEditorModal = ({
         });
       }
     }
-  }, [open, initialPlan, sessionIndex, form, scheduleSessions, cls?.lessonPlans]);
+  }, [open, initialPlan, sessionIndex, form, scheduleSessions, cls?.lessonPlans, reloadSeq]);
 
   const handleSelectScheduleSession = (val) => {
     setSelectedSessionVal(val);
     const matched = scheduleSessions.find((s) => s.sessionIndex === val);
-    const targetPlan = cls?.lessonPlans?.[val] || null;
+    const targetPlan = cls?.lessonPlans?.[val] || cls?.lessonPlans?.[String(val)] || null;
     planVersion.current = targetPlan?.updatedAt || null;
 
     if (targetPlan) {
@@ -177,15 +211,19 @@ export const LessonPlanEditorModal = ({
   };
 
   const handleCopyPrevious = () => {
-    if (previousPlan) {
+    if (effectivePreviousPlan) {
       form.setFieldsValue({
-        unitWeek: previousPlan.unitWeek || form.getFieldValue('unitWeek'),
-        studentPrep: previousPlan.studentPrep || '',
-        homework: previousPlan.homework || '',
-        readingLessonGoals: previousPlan.readingLessonGoals || '',
-        writingLessonGoals: previousPlan.writingLessonGoals || '',
-        objectives: Array.isArray(previousPlan.objectives) ? previousPlan.objectives.join('\n') : (previousPlan.objectives || ''),
-        attachedMaterials: Array.isArray(previousPlan.attachedMaterials) ? previousPlan.attachedMaterials : [],
+        unitWeek: effectivePreviousPlan.unitWeek || form.getFieldValue('unitWeek'),
+        studentPrep: effectivePreviousPlan.studentPrep || '',
+        homework: effectivePreviousPlan.homework || '',
+        readingLessonGoals: effectivePreviousPlan.readingLessonGoals || '',
+        writingLessonGoals: effectivePreviousPlan.writingLessonGoals || '',
+        objectives: Array.isArray(effectivePreviousPlan.objectives)
+          ? effectivePreviousPlan.objectives.join('\n')
+          : (effectivePreviousPlan.objectives || ''),
+        attachedMaterials: Array.isArray(effectivePreviousPlan.attachedMaterials)
+          ? effectivePreviousPlan.attachedMaterials
+          : [],
       });
     }
   };
@@ -231,9 +269,10 @@ export const LessonPlanEditorModal = ({
         </Space>
       }
       onCancel={onCancel}
-      width={740}
+      width={isMobile ? 'calc(100vw - 16px)' : 740}
+      styles={{ body: { overflowX: 'hidden', paddingInline: isMobile ? 12 : undefined } }}
       footer={[
-        <Button key="cancel" onClick={onCancel}>
+        <Button key="cancel" onClick={onCancel} style={isMobile ? { minHeight: 38 } : undefined}>
           {t('common.cancel') || 'Hủy'}
         </Button>,
         <Button
@@ -242,12 +281,35 @@ export const LessonPlanEditorModal = ({
           loading={loading}
           data-testid="btn-save-lesson-plan"
           onClick={() => form.submit()}
+          style={isMobile ? { minHeight: 38 } : undefined}
         >
           {t('classroom.saveLessonPlanAction') || 'Lưu Giáo Án (0ms)'}
         </Button>,
       ]}
-      destroyOnClose
+      destroyOnHidden
     >
+      {conflictBanner && (
+        <Alert
+          type="error"
+          showIcon
+          message={conflictBanner}
+          style={{ marginBottom: 12 }}
+          action={
+            onReloadConflict ? (
+              <Button
+                size="small"
+                onClick={async () => {
+                  await onReloadConflict(selectedSessionVal);
+                  setReloadSeq((n) => n + 1);
+                }}
+              >
+                {isEnglish ? 'Reload Latest' : 'Tải bản mới'}
+              </Button>
+            ) : null
+          }
+        />
+      )}
+
       <div
         style={{
           display: 'flex',
@@ -274,7 +336,7 @@ export const LessonPlanEditorModal = ({
           >
             {isEnglish ? 'Load Wonders Template' : 'Nạp Mẫu Wonders'}
           </Button>
-          {previousPlan && (
+          {effectivePreviousPlan && (
             <Button
               size="small"
               icon={<CopyOutlined />}
@@ -304,18 +366,18 @@ export const LessonPlanEditorModal = ({
         {/* 1. KHUNG BÀI HỌC & NGÀY GIẢNG DẠY (GỘP 1 Ô CHỌN THÔNG MINH THEO TKB) */}
         <Form.Item
           label={
-            <Space size={6}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <CalendarOutlined style={{ color: '#1890ff' }} />
               <span style={{ fontWeight: 600 }}>
                 {isEnglish ? 'Class Schedule Session & Planned Date' : 'Khung Bài Học & Ngày Giảng Dạy (Theo Thời Khóa Biểu)'}
               </span>
-              <Tag color="blue" style={{ fontSize: 10, margin: 0, padding: '0 4px', borderRadius: 4 }}>
+              <Tag color="blue" style={{ fontSize: 10, margin: 0, padding: '0 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
                 {isEnglish ? 'Auto-Calculated' : 'Tự Động Tính'}
               </Tag>
-            </Space>
+            </span>
           }
           extra={
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
               <span style={{ fontSize: 11, color: '#8c8c8c' }}>
                 {isEnglish
                   ? 'Select session from class timetable to link date automatically.'
@@ -324,7 +386,7 @@ export const LessonPlanEditorModal = ({
               <Button
                 type="link"
                 size="small"
-                style={{ fontSize: 11, padding: 0 }}
+                style={{ fontSize: 11, padding: 0, whiteSpace: 'nowrap' }}
                 onClick={() => setIsManualSchedule((prev) => !prev)}
                 data-testid="btn-toggle-manual-schedule"
               >
@@ -354,7 +416,7 @@ export const LessonPlanEditorModal = ({
           )}
         </Form.Item>
 
-        <Row gutter={16}>
+        <Row gutter={isMobile ? 0 : 12}>
           <Col xs={24} sm={10}>
             <Form.Item
               name="unitWeek"
@@ -414,14 +476,14 @@ export const LessonPlanEditorModal = ({
         <Form.Item
           name="objectives"
           label={
-            <Space size={6}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 600 }}>
                 {isEnglish ? 'Lesson Objectives & Phonics (Simple Editor)' : 'Mục Tiêu Bài Học & Ngữ Âm (Trình Soạn Thảo Đơn Giản)'}
               </span>
-              <Tag color="cyan" style={{ fontSize: 10, margin: 0, padding: '0 4px', borderRadius: 4 }}>
+              <Tag color="cyan" style={{ fontSize: 10, margin: 0, padding: '0 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
                 {isEnglish ? '1-Touch Snippets' : 'Phím Tắt 1 Chạm'}
               </Tag>
-            </Space>
+            </span>
           }
         >
           <SimpleObjectivesEditor
@@ -432,7 +494,7 @@ export const LessonPlanEditorModal = ({
           />
         </Form.Item>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0 16px', alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '0 16px', alignItems: 'start' }}>
           <Form.Item
             name="studentPrep"
             label={<span style={{ fontWeight: 600 }}>{isEnglish ? 'Student Pre-Class Reading' : 'Học Sinh Đọc Chuẩn Bị (Student Prep)'}</span>}
@@ -467,7 +529,7 @@ export const LessonPlanEditorModal = ({
         </div>
 
         {/* 3. MỤC TIÊU ĐỌC HIỂU & VIẾT CHUẨN MCGRAW-HILL WONDERS (READING & WRITING LESSON GOALS) */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0 16px', alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '0 16px', alignItems: 'start' }}>
           <Form.Item
             name="readingLessonGoals"
             label={
@@ -523,7 +585,7 @@ export const LessonPlanEditorModal = ({
                 {isEnglish ? 'Attached Class Materials (Autocomplete)' : 'Tài Liệu Đính Kèm Cho Buổi Học (Gõ Chọn Tài Liệu Đã Share Cho Lớp)'}
               </span>
               <Tag color="purple" style={{ fontSize: 10, margin: 0, padding: '0 6px', borderRadius: 4 }}>
-                {classSharedMaterials.length} {isEnglish ? 'available' : 'tài liệu khả dụng'}
+                {combinedMaterials.length} {isEnglish ? 'available' : 'tài liệu khả dụng'}
               </Tag>
             </Space>
           }
@@ -536,13 +598,13 @@ export const LessonPlanEditorModal = ({
           }
         >
           <LessonMaterialAutocomplete
-            materials={classSharedMaterials}
+            materials={combinedMaterials}
             loading={loadingMaterials}
             classId={cls?.id || cls?.code || ''}
           />
         </Form.Item>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0 16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '0 16px' }}>
           <Form.Item
             name="slideLink"
             label={isEnglish ? 'Presentation Slides Link (Google Slides)' : 'Link Slide Trình Chiếu (Google Slides)'}

@@ -1,6 +1,5 @@
 import React from 'react';
-import { Alert, Button, Spin, Tag } from 'antd';
-import { useNavigate } from 'react-router-dom';
+import { Alert, Spin, Tag } from 'antd';
 import { GlobalOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../core/context/LanguageContext';
 import { useIsMobile } from '../../shared/hooks/useIsMobile';
@@ -12,10 +11,10 @@ import { AccountantTreasuryPanel } from './components/AccountantTreasuryPanel';
 import { TeacherWorkspacePanel } from './components/TeacherWorkspacePanel';
 import { StudentPortalPanel } from './components/StudentPortalPanel';
 import { ClassMonitoringPanel } from './components/ClassMonitoringPanel';
+import { LessonPlannerOverviewPanel } from './components/LessonPlannerOverviewPanel';
 
 export const DashboardPage = () => {
   const { isEnglish, t } = useLanguage();
-  const navigate = useNavigate();
   const {
     currentUser,
     role,
@@ -29,6 +28,7 @@ export const DashboardPage = () => {
     accountantData,
     teacherWorkspaceData,
     studentPortalData,
+    lessonPlannerData,
     selectedCutoffYear,
     setSelectedCutoffYear,
     isBackingUp,
@@ -83,7 +83,7 @@ export const DashboardPage = () => {
       />
 
       <Spin spinning={loading} tip="Đang tải dữ liệu thực tế từ Cloud Firestore...">
-        {role === 'lesson_planner' && <Button type="primary" onClick={() => navigate('/lesson-plans')}>{isEnglish ? 'Manage Lesson Plans' : 'Quản Lý Giáo Án'}</Button>}
+        {role === 'lesson_planner' && <LessonPlannerOverviewPanel lessonPlannerData={lessonPlannerData} />}
         {classroomError && <Alert type="error" showIcon title={t('classroom.loadError')} />}
         {/* 1. VIEW DÀNH CHO IT ADMIN */}
         {role === 'admin' && (

@@ -23,6 +23,12 @@ export const ROLE_BANNERS = {
       'Check in to your assigned Zoom classes, view student profiles, take attendance, and write per-student evaluations & homework feedback.',
     type: 'success',
   },
+  lesson_planner: {
+    title: 'Không Gian Chuyên Viên Soạn Giáo Án (Lesson Planner Workspace)',
+    description:
+      'Theo dõi tiến độ giáo án theo từng lớp, ưu tiên xử lý các ca dạy sắp tới trong 24 giờ, quản lý tài liệu tham khảo nội bộ và giải đáp câu hỏi học viên.',
+    type: 'info',
+  },
   accountant: {
     title: 'Trung Tâm Kiểm Soát Tài Chính & Kế Toán (Finance & Payroll Control)',
     description:
@@ -34,6 +40,11 @@ export const ROLE_BANNERS = {
     description:
       'Xem hồ sơ cá nhân, các lớp đang tham gia, bài tập về nhà, nhận xét đánh giá từ Giáo viên nước ngoài và thông tin đóng học phí cá nhân.',
     type: 'success',
+  },
+  default: {
+    title: 'LAK EDUCATION ERP Portal',
+    description: 'Hệ thống Quản Trị Đào Tạo Trực Tuyến LAK EDUCATION.',
+    type: 'info',
   },
 };
 

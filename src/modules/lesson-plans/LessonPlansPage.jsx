@@ -5,7 +5,7 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useLanguage } from '../../core/context/LanguageContext';
 import { useLessonPlansController } from './hooks/useLessonPlansController';
 import { LessonPlanClassListTab } from './components/LessonPlanClassListTab';
-import { LessonPlanSessionEditorModal } from './components/LessonPlanSessionEditorModal';
+import { LessonPlanEditorModal } from '../classroom/components/LessonPlanEditorModal';
 import { PrivateMaterialVaultTab } from './components/PrivateMaterialVaultTab';
 import { PrivateMaterialFormModal } from './components/PrivateMaterialFormModal';
 import { PrivateMaterialPreviewModal } from './components/PrivateMaterialPreviewModal';
@@ -125,42 +125,28 @@ export default function LessonPlansPage() {
         />
       </Card>
 
-      <LessonPlanSessionEditorModal
-        isEnglish={isEnglish}
-        isMobile={isMobile}
-        editingClass={ctrl.editingClass}
-        onClose={ctrl.closeEditor}
+      <LessonPlanEditorModal
+        open={Boolean(ctrl.editingClass)}
+        cls={ctrl.editingClass}
+        sessionIndex={ctrl.sessionIndex}
+        initialPlan={
+          ctrl.editingClass?.lessonPlans?.[ctrl.sessionIndex] ||
+          ctrl.editingClass?.lessonPlans?.[String(ctrl.sessionIndex)] ||
+          null
+        }
+        previousPlan={
+          ctrl.sessionIndex > 1
+            ? ctrl.editingClass?.lessonPlans?.[ctrl.sessionIndex - 1] ||
+              ctrl.editingClass?.lessonPlans?.[String(ctrl.sessionIndex - 1)] ||
+              null
+            : null
+        }
+        loading={ctrl.savingPlan}
         onSave={ctrl.handleSavePlan}
-        savingPlan={ctrl.savingPlan}
+        onCancel={ctrl.closeEditor}
+        privateMaterials={ctrl.materials}
         conflictBanner={ctrl.conflictBanner}
         onReloadConflict={ctrl.handleReloadConflictSession}
-        sessionIndex={ctrl.sessionIndex}
-        sessionOptions={ctrl.sessionOptions}
-        onSessionChange={ctrl.populateEditorForSession}
-        unitWeek={ctrl.unitWeek}
-        setUnitWeek={ctrl.setUnitWeek}
-        lessonTitle={ctrl.lessonTitle}
-        setLessonTitle={ctrl.setLessonTitle}
-        objectives={ctrl.objectives}
-        setObjectives={ctrl.setObjectives}
-        readingLessonGoals={ctrl.readingLessonGoals}
-        setReadingLessonGoals={ctrl.setReadingLessonGoals}
-        writingLessonGoals={ctrl.writingLessonGoals}
-        setWritingLessonGoals={ctrl.setWritingLessonGoals}
-        studentPrep={ctrl.studentPrep}
-        setStudentPrep={ctrl.setStudentPrep}
-        homework={ctrl.homework}
-        setHomework={ctrl.setHomework}
-        teacherNotes={ctrl.teacherNotes}
-        setTeacherNotes={ctrl.setTeacherNotes}
-        slideLink={ctrl.slideLink}
-        setSlideLink={ctrl.setSlideLink}
-        planStatus={ctrl.planStatus}
-        onPlanStatusChange={ctrl.handlePlanStatusChange}
-        attachedPrivateMaterials={ctrl.attachedPrivateMaterials}
-        onAttachedMaterialChange={ctrl.handleAttachedMaterialChange}
-        materials={ctrl.materials}
-        markTyped={ctrl.markTyped}
       />
 
       <PrivateMaterialFormModal

@@ -4,7 +4,7 @@ MASTER PRE/POST-DEPLOY CUMULATIVE E2E REGRESSION GATE — LAK EDUCATION
 Registered Test IDs Verified:
   - Part A: U01-01, U01-02, U01-03, U01-04, U01-05, U01-06, U01-07, U01-08, U01-09
   - Part B: WT34-01, WT34-02, WT34-03, WT34-04, WT34-05, WT34-06
-  - Part C: INFRA-01, INFRA-02, INFRA-03, INFRA-04, INFRA-20261202-03
+  - Part C: INFRA-01, INFRA-02, INFRA-03, INFRA-04, INFRA-20261202-03, BUG-20261202-02, FB-20261202-01
 Read-only safe by default (--readonly safe on both DEV and PROD).
 """
 
@@ -44,18 +44,22 @@ def _local_api_init_js():
         return ''
 
 
-def set_english_init(context_or_page, defer_upgrade=True):
+def set_lang_init(context_or_page, lang='en', defer_upgrade=True):
     api_js = _local_api_init_js()
     defer_js = "sessionStorage.setItem('lak_token_upgrade_deferred', '1');" if defer_upgrade else "sessionStorage.removeItem('lak_token_upgrade_deferred');"
     context_or_page.add_init_script(
         f"""
-        localStorage.setItem('lak_language', 'en');
-        localStorage.setItem('lak_app_language', 'en');
-        localStorage.setItem('i18nextLng', 'en');
+        localStorage.setItem('lak_language', '{lang}');
+        localStorage.setItem('lak_app_language', '{lang}');
+        localStorage.setItem('i18nextLng', '{lang}');
         {defer_js}
         {api_js}
         """
     )
+
+
+def set_english_init(context_or_page, defer_upgrade=True):
+    set_lang_init(context_or_page, lang='en', defer_upgrade=defer_upgrade)
 
 
 def assert_no_overflow(page, max_width, label):
@@ -279,6 +283,163 @@ def check_phase1_auth_resilience(browser, base_url, shot_dir=None):
         ctx_leg.close()
 
 
+def check_lesson_planner_dashboard_bug_20261202_02(browser, base_url, shot_dir=None):
+    """BUG-20261202-02: LP001 /dashboard banner & LessonPlannerOverviewPanel (EN/VI, Desktop/Mobile) + DIR505 regression."""
+    forbidden_director_tokens = [
+        'Bảng Điều Hành Giám Đốc',
+        'Executive Director Dashboard',
+        '520',
+        '68',
+        'Thu học phí',
+        'Chi lương',
+    ]
+
+    def verify_lp_dashboard(lang, viewport, shot_name=None):
+        ctx = browser.new_context(viewport=viewport)
+        set_lang_init(ctx, lang=lang)
+        page = ctx.new_page()
+        page_errors = []
+        perm_denied_logs = []
+        page.on('pageerror', lambda err: page_errors.append(str(err)))
+        page.on(
+            'console',
+            lambda msg: perm_denied_logs.append(msg.text)
+            if 'PERMISSION_DENIED' in (msg.text or '')
+            else None,
+        )
+        try:
+            login_sso(page, base_url, 'LP001')
+            page.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
+            panel = page.locator('[data-testid="lesson-planner-overview-panel"]')
+            panel.wait_for(state='visible', timeout=20000)
+            open_plans_btn = page.locator('[data-testid="btn-lp-dashboard-open-plans"]')
+            open_plans_btn.wait_for(state='visible', timeout=15000)
+            page.wait_for_timeout(1800)
+
+            body_txt = page.locator('body').inner_text()
+            for token in forbidden_director_tokens:
+                assert token not in body_txt, (
+                    f'[BUG-20261202-02] Forbidden Director token "{token}" leaked to LP001 ({lang}, {viewport["width"]}px)!'
+                )
+
+            if viewport['width'] >= 1000:
+                expected_banner = (
+                    'Lesson Planner Workspace'
+                    if lang == 'en'
+                    else 'Không Gian Chuyên Viên Soạn Giáo Án'
+                )
+                assert expected_banner in body_txt, (
+                    f'[BUG-20261202-02] Missing banner "{expected_banner}" for LP001 ({lang})'
+                )
+
+            expected_progress_title = (
+                'Per-Class Lesson Plan Progress'
+                if lang == 'en'
+                else 'Tiến Độ Soạn Giáo Án Theo Từng Lớp'
+            )
+            assert expected_progress_title in body_txt, (
+                f'[BUG-20261202-02] Missing "{expected_progress_title}" in LessonPlannerOverviewPanel ({lang})'
+            )
+
+            assert len(page_errors) == 0, f'[BUG-20261202-02] PageErrors on LP001 /dashboard: {page_errors}'
+            assert len(perm_denied_logs) == 0, (
+                f'[BUG-20261202-02] Console PERMISSION_DENIED on LP001 /dashboard: {perm_denied_logs}'
+            )
+            assert_no_overflow(page, viewport['width'], f'LP001 /dashboard ({lang}, {viewport["width"]}px) [BUG-20261202-02]')
+            if shot_name:
+                save_shot(page, shot_dir, shot_name, full_page=True)
+        finally:
+            ctx.close()
+
+    # 1. LP001 Desktop EN + VI, Mobile EN (390x844)
+    verify_lp_dashboard('en', {'width': 1366, 'height': 840}, 'bug_20261202_02_lp001_dashboard_en_desktop.png')
+    verify_lp_dashboard('vi', {'width': 1366, 'height': 840}, 'bug_20261202_02_lp001_dashboard_vi_desktop.png')
+    verify_lp_dashboard('en', {'width': 390, 'height': 844}, 'bug_20261202_02_lp001_dashboard_en_mobile.png')
+
+    # 2. DIR505 Director banner intact regression check
+    ctx_dir = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_lang_init(ctx_dir, lang='en')
+    p_dir = ctx_dir.new_page()
+    try:
+        login_sso(p_dir, base_url, 'DIR505')
+        p_dir.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
+        p_dir.wait_for_timeout(1800)
+        dir_txt = p_dir.locator('body').inner_text()
+        assert 'Executive Director Dashboard' in dir_txt, (
+            '[BUG-20261202-02] Director DIR505 banner Executive Director Dashboard regressed!'
+        )
+        assert p_dir.locator('[data-testid="lesson-planner-overview-panel"]').count() == 0, (
+            '[BUG-20261202-02] LessonPlannerOverviewPanel must NOT render for Director DIR505!'
+        )
+    finally:
+        ctx_dir.close()
+
+    print('  [PASS] BUG-20261202-02: LP001 /dashboard EN/VI Desktop+Mobile & DIR505 Director banner verified')
+
+
+def check_unified_lesson_plan_editor_fb_20261202_01(browser, base_url, shot_dir=None):
+    """FB-20261202-01: /lesson-plans & /classroom/LH002 share the unified LessonPlanEditorModal."""
+    required_testids = [
+        'btn-template-wonders',
+        'select-schedule-session',
+        'input-lesson-plan-unit-week',
+        'input-lesson-plan-title',
+        'lesson-objectives-editor',
+        'input-reading-lesson-goals',
+        'input-writing-lesson-goals',
+        'btn-save-lesson-plan',
+    ]
+
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_lang_init(ctx, lang='en')
+    page = ctx.new_page()
+    page_errors = []
+    page.on('pageerror', lambda err: page_errors.append(str(err)))
+    try:
+        login_sso(page, base_url, 'LP001')
+        page.goto(f'{base_url}/lesson-plans', wait_until='domcontentloaded', timeout=45000)
+        open_btn = page.locator('[data-testid="btn-open-class-plan-LH002"]:visible').first
+        open_btn.wait_for(state='visible', timeout=20000)
+        open_btn.click()
+
+        modal_title = page.locator('[data-testid="lesson-plan-modal-title"]')
+        modal_title.wait_for(state='visible', timeout=15000)
+        page.wait_for_timeout(800)
+        title_text = modal_title.inner_text()
+        assert 'Author Lesson Plan:' in title_text, (
+            f'[FB-20261202-01] Expected unified modal title "Author Lesson Plan:", got: {title_text}'
+        )
+        for tid in required_testids:
+            loc = page.locator(f'[data-testid="{tid}"]').first
+            assert loc.is_visible(), f'[FB-20261202-01] Missing or hidden unified modal control [data-testid="{tid}"]'
+
+        assert_no_overflow(page, 1366, 'LP001 /lesson-plans Unified Modal Desktop [FB-20261202-01]')
+        save_shot(page, shot_dir, 'fb_20261202_01_unified_lesson_plan_modal.png')
+
+        # Close modal cleanly without saving (read-only), verify Mobile 390x844
+        page.locator('.lesson-plan-modal-wrapper .ant-modal-close').first.click()
+        modal_title.wait_for(state='detached', timeout=10000)
+
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.wait_for_timeout(500)
+        mob_btn = page.locator('[data-testid="btn-open-class-plan-LH002"]:visible').first
+        mob_btn.wait_for(state='visible', timeout=10000)
+        mob_btn.scroll_into_view_if_needed()
+        mob_btn.click()
+        modal_title.wait_for(state='visible', timeout=15000)
+        page.wait_for_timeout(600)
+        for tid in required_testids:
+            assert page.locator(f'[data-testid="{tid}"]').first.is_visible(), (
+                f'[FB-20261202-01] Mobile modal missing [data-testid="{tid}"]'
+            )
+        assert_no_overflow(page, 390, 'LP001 /lesson-plans Unified Modal Mobile 390px [FB-20261202-01]')
+        assert len(page_errors) == 0, f'[FB-20261202-01] PageErrors on unified LessonPlanEditorModal: {page_errors}'
+    finally:
+        ctx.close()
+
+    print('  [PASS] FB-20261202-01: Unified LessonPlanEditorModal on /lesson-plans (Desktop 1366px + Mobile 390px) verified')
+
+
 def run_master_suite(base_url: str, shot_dir: str = None):
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
@@ -324,6 +485,8 @@ def run_master_suite(base_url: str, shot_dir: str = None):
         )
         try:
             check_lesson_planner_ui(browser, base_url)
+            check_lesson_planner_dashboard_bug_20261202_02(browser, base_url, shot_dir)
+            check_unified_lesson_plan_editor_fb_20261202_01(browser, base_url, shot_dir)
             check_tiptap_eval_session_switch(browser, base_url, shot_dir)
             check_phase1_auth_resilience(browser, base_url, shot_dir)
             # ==================================================================

@@ -120,6 +120,9 @@ export const vi = {
     teacherTitle: 'Cổng Giảng Dạy Dành Cho Giáo Viên Bản Xứ — Lớp Học, Check-in & Đánh Giá',
     teacherDesc:
       'Check-in ca dạy trực tuyến được phân công, xem hồ sơ học viên, điểm danh chuyên cần và viết đánh giá 4 kỹ năng kèm nhận xét bài tập.',
+    lesson_plannerTitle: 'Không Gian Chuyên Viên Soạn Giáo Án',
+    lesson_plannerDesc:
+      'Theo dõi tiến độ giáo án các lớp, xử lý ca học sắp tới trong 24 giờ, quản lý tài liệu tham khảo nội bộ và giải đáp câu hỏi học viên.',
     accountantTitle: 'Bàn Làm Việc Kế Toán & Đối Soát Tài Chính',
     accountantDesc:
       'Theo dõi và đối soát bảng lương giáo viên bản xứ, lương nhân viên giáo vụ và tiến độ đóng học phí của học viên.',

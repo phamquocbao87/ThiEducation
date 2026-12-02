@@ -120,6 +120,9 @@ export const en = {
     teacherTitle: 'Native Teacher Portal — Classroom, Check-in & Student Evaluation',
     teacherDesc:
       'Check in to your assigned live classes, view student profiles, take attendance, and write per-student evaluations & homework feedback.',
+    lesson_plannerTitle: 'Lesson Planner Workspace',
+    lesson_plannerDesc:
+      'Track per-class lesson plan readiness, upcoming 24h teaching sessions, private reference materials, and student lesson Q&A.',
     accountantTitle: 'Finance & Payroll Reconciliation Center',
     accountantDesc:
       'Monitor and reconcile foreign teacher payrolls, academic staff salaries, and student tuition payments.',
