@@ -765,7 +765,7 @@ def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=No
                 p_aca.wait_for_timeout(800)
                 assert 'Created Slips (2)' in modal.inner_text(), '[FT-20261203-01] Expected Created Slips (2)'
                 modal.get_by_role('button', name='Done / Close').click()
-                modal.wait_for(state='detached', timeout=15000)
+                modal.wait_for(state='hidden', timeout=15000)
                 p_aca.wait_for_timeout(500)
 
                 # Verify Audit Log modal shows Academic multi-slip adjustment
@@ -776,7 +776,7 @@ def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=No
                 assert '[QC-TEST] FT-20261203-01 increase slip' in audit_txt, '[FT-20261203-01] Missing increase slip reason in Audit Log'
                 assert 'Added Adjustment Slip' in audit_txt, '[FT-20261203-01] Missing ADJUST_SLIP_ADD entry in Audit Log'
                 audit_modal.get_by_role('button', name='Close').first.click()
-                audit_modal.wait_for(state='detached', timeout=10000)
+                audit_modal.wait_for(state='hidden', timeout=10000)
 
                 # Submit to Director -> PENDING
                 p_aca.locator(f'[data-testid="btn-submit-review-{synth_doc_id}"]').first.click()
@@ -797,7 +797,7 @@ def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=No
                 p_aca.wait_for_timeout(300)
                 assert modal.is_visible(), '[FT-20261203-01] Adjust modal must reject empty reason!'
                 modal.get_by_role('button', name='Done / Close').click()
-                modal.wait_for(state='detached', timeout=10000)
+                modal.wait_for(state='hidden', timeout=10000)
 
             save_shot(p_aca, shot_dir, 'ft_20261203_01_academic_payroll_desktop.png')
             p_aca.set_viewport_size({'width': 390, 'height': 844})
@@ -857,8 +857,11 @@ def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=No
                 audit_modal = p_acc.locator('.ant-modal').filter(has_text='Payroll Audit Log').first
                 audit_modal.wait_for(state='visible', timeout=10000)
                 full_log_txt = audit_modal.inner_text()
+                assert (
+                    'Added Adjustment Slip' in full_log_txt
+                    or 'Salary Bonus / Deduction Adjusted' in full_log_txt
+                ), '[FT-20261203-01] Missing Step 1 adjustment entry in Audit Log'
                 for action_label in (
-                    'Salary Bonus / Deduction Adjusted',
                     'Academic Submitted to Director',
                     'Director Approved',
                     'Accountant Disbursed',
@@ -868,6 +871,7 @@ def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=No
                     )
                 save_shot(p_acc, shot_dir, 'ft_20261203_01_audit_log_4steps.png')
                 audit_modal.get_by_role('button', name='Close').first.click()
+                audit_modal.wait_for(state='hidden', timeout=10000)
 
             p_acc.set_viewport_size({'width': 390, 'height': 844})
             p_acc.wait_for_timeout(500)

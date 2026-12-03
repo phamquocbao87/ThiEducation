@@ -55,6 +55,7 @@ export const TeacherPayrollAuditModal = ({ open, payroll, onClose }) => {
   return (
     <Modal
       centered
+      destroyOnClose
       width={isMobile ? 'calc(100vw - 24px)' : 620}
       open={open}
       onCancel={onClose}

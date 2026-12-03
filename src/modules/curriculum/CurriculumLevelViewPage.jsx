@@ -27,7 +27,7 @@ import {
 } from '@ant-design/icons';
 import { useAuth } from '../../core/context/AuthContext';
 import { useLanguage } from '../../core/context/LanguageContext';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../../core/services/firebase';
 import { formatLocalizedAgeRange, formatLocalizedDuration } from '../../shared/utils/taxonomyUtils';
 import { PermissionService } from '../../core/services/PermissionService';
@@ -70,8 +70,9 @@ export const CurriculumLevelViewPage = () => {
       // Cô lập cấp độ giáo trình đối với Giáo viên bản xứ (chỉ được xem cấp độ mình đang dạy)
       if (String(currentUser?.role || '').toLowerCase() === 'teacher') {
         try {
+          const teacherUid = String(currentUser?.id || currentUser?.code || '');
           const [clsSnap, crsSnap] = await Promise.all([
-            getDocs(collection(db, 'classes')),
+            getDocs(query(collection(db, 'classes'), where('teacherId', '==', teacherUid))),
             getDocs(collection(db, 'courses')),
           ]);
           const clsList = clsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -90,7 +91,10 @@ export const CurriculumLevelViewPage = () => {
             return;
           }
         } catch {
-          // ignore network check fallback
+          if (isMounted) {
+            navigate('/courses-classes?tab=curriculum', { replace: true });
+          }
+          return;
         }
       }
 

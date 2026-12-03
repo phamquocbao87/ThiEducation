@@ -4,7 +4,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { message } from 'antd';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../../../core/services/firebase';
 import { CurriculumLevelService } from '../services/CurriculumLevelService';
 import { useLanguage } from '../../../core/context/LanguageContext';
@@ -42,8 +42,9 @@ export const useCurriculumLevelController = ({ scopedLevelsOverride = null } = {
     setLoading(true);
     try {
       if (isTeacherRole) {
+        const teacherUid = String(currentUser?.id || currentUser?.code || '');
         const [clsSnap, crsSnap] = await Promise.all([
-          getDocs(collection(db, 'classes')),
+          getDocs(query(collection(db, 'classes'), where('teacherId', '==', teacherUid))),
           getDocs(collection(db, 'courses')),
         ]);
         const clsList = clsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
