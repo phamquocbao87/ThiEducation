@@ -39,6 +39,8 @@ import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 import { FormattedText } from '../../../shared/components/controls';
 import { ClassRecordingsDirectoryCard } from '../../../shared/components/ClassRecordingsDirectoryCard';
 import { PrivateMaterialPreviewModal } from '../../../shared/components/PrivateMaterialPreviewModal';
+import { TeacherSessionNoteBox } from '../../../shared/components/TeacherSessionNoteBox';
+import { TeacherSessionNoteService } from '../../../shared/services/TeacherSessionNoteService';
 import { LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
 import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
 import { MaterialPreviewModal } from '../../materials/components/MaterialPreviewModal';
@@ -69,11 +71,13 @@ export const ClassroomCurriculumPanel = ({
   onOpenEditor,
   onOpenCourseUpload,
   onDeleteCourseMaterial,
+  lessonPlanOnly = false,
 }) => {
   const { t, isEnglish } = useLanguage();
   const isMobile = useIsMobile();
   const [recordingUploadTarget, setRecordingUploadTarget] = useState(null);
   const [privatePreviewMaterial, setPrivatePreviewMaterial] = useState(null);
+  const [sessionNotesMap, setSessionNotesMap] = useState({});
 
   // 1. Tự động tính toán các buổi học thực tế của lớp theo thời khóa biểu (hỗ trợ nhập động số buổi hoặc mặc định 12 buổi)
   const totalSessionsCount = useMemo(() => {
@@ -84,8 +88,31 @@ export const ClassroomCurriculumPanel = ({
     return generateClassSessionDates(cls, totalSessionsCount, isEnglish);
   }, [cls, totalSessionsCount, isEnglish]);
 
-  const isTeacherOrAcademic = ['teacher', 'academic', 'admin', 'director'].includes(userRole);
+  const isTeacherOrAcademic = [
+    'teacher',
+    'academic',
+    'admin',
+    'director',
+    'lesson_planner',
+  ].includes(userRole);
   const isStudent = userRole === 'student';
+
+  useEffect(() => {
+    const actor = currentUser || { role: userRole };
+    if (!cls?.id || !TeacherSessionNoteService.canReadNotes(actor?.role || userRole)) {
+      setSessionNotesMap({});
+      return;
+    }
+    let mounted = true;
+    TeacherSessionNoteService.getNotesMapByClass(cls.id, actor)
+      .then((map) => {
+        if (mounted) setSessionNotesMap(map || {});
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [cls?.id, currentUser?.id, currentUser?.code, currentUser?.role, userRole]);
 
   // Học viên chỉ thấy các buổi READY (ẩn bản nháp DRAFT của giáo viên)
   const visibleLessonPlans = useMemo(() => {
@@ -949,8 +976,26 @@ export const ClassroomCurriculumPanel = ({
             )}
           </div>
         )}
+
+        {!isStudent && (
+          <TeacherSessionNoteBox
+            cls={cls}
+            sessionIndex={selectedSession}
+            sessionDate={selectedSched?.date || ''}
+            currentUser={currentUser}
+            userRole={userRole}
+            noteRecord={sessionNotesMap[selectedSession] || null}
+            onNoteSaved={(idx, savedNote) =>
+              setSessionNotesMap((prev) => ({ ...prev, [idx]: savedNote }))
+            }
+            isEnglish={isEnglish}
+            isMobile={isMobile}
+          />
+        )}
       </Card>
 
+      {!lessonPlanOnly && (
+        <>
       {/* 2. Course Program Curriculum Vault (100% Real Course Data) */}
       <Card
         id="curriculum-vault"
@@ -1219,6 +1264,8 @@ export const ClassroomCurriculumPanel = ({
           setRecordingUploadTarget(null);
         }}
       />
+        </>
+      )}
 
       {/* Modal Xem Trước Tài Liệu Đính Kèm Trực Tiếp Trong Ứng Dụng */}
       <MaterialPreviewModal

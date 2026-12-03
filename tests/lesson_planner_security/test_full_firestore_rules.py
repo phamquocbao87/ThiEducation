@@ -148,6 +148,7 @@ def main():
     dir_tok = users['director']['token']
     aca = users['academic']['token']
     tch = users['teacher']['token']
+    tch_other = users['teacher_other']['token']
     acc = users['accountant']['token']
     stu = users['student']['token']
     dis = users['lp_disabled']['token']
@@ -203,11 +204,24 @@ def main():
     expect('tch read other contract denied', call(f'{DB_ROOT}/contracts/CON_T2', token=tch), False)
     expect('tch read own payroll allowed', call(f'{DB_ROOT}/payrolls/PAY_T1', token=tch), True)
     expect('tch read other payroll denied', call(f'{DB_ROOT}/payrolls/PAY_T2', token=tch), False)
+    expect('tch read own class allowed', call(f'{DB_ROOT}/classes/CLS_01', token=tch), True)
+    expect('tch_other read GV_MAIN class denied', call(f'{DB_ROOT}/classes/CLS_01', token=tch_other), False)
+    expect('tch write own session note allowed', call(patch_url('teacher_session_notes/CLS_01__1'), 'PATCH', doc(id='CLS_01__1', classId='CLS_01', teacherId='GV_MAIN', sessionIndex=1, noteText='Slide 18'), tch), True)
+    expect('tch_other write GV_MAIN session note denied', call(patch_url('teacher_session_notes/CLS_01__1'), 'PATCH', doc(id='CLS_01__1', classId='CLS_01', teacherId='GV_OTHER', sessionIndex=1, noteText='Tamper'), tch_other), False)
+    expect('tch_other read GV_MAIN session note denied', call(f'{DB_ROOT}/teacher_session_notes/CLS_01__1', token=tch_other), False)
+    expect('aca read session note allowed', call(f'{DB_ROOT}/teacher_session_notes/CLS_01__1', token=aca), True)
+    expect('lp read session note allowed', call(f'{DB_ROOT}/teacher_session_notes/CLS_01__1', token=lp), True)
+    expect('lp write session note denied', call(patch_url('teacher_session_notes/CLS_01__1'), 'PATCH', doc(id='CLS_01__1', classId='CLS_01', teacherId='GV_MAIN', sessionIndex=1, noteText='LP edit'), lp), False)
+    expect('stu read session note denied', call(f'{DB_ROOT}/teacher_session_notes/CLS_01__1', token=stu), False)
+    expect('acc read session note denied', call(f'{DB_ROOT}/teacher_session_notes/CLS_01__1', token=acc), False)
     expect('acc read staff_payrolls allowed', call(f'{DB_ROOT}/staff_payrolls/SP_1', token=acc), True)
     expect('acc read tuition allowed', call(f'{DB_ROOT}/tuitions/TUI_S1', token=acc), True)
     expect('acc read session_eval denied', call(f'{DB_ROOT}/session_evaluations/SE_1', token=acc), False)
     expect('dir read payroll allowed', call(f'{DB_ROOT}/payrolls/PAY_T1', token=dir_tok), True)
     expect('aca read contract allowed', call(f'{DB_ROOT}/contracts/CON_T1', token=aca), True)
+    expect('aca read payroll allowed', call(f'{DB_ROOT}/payrolls/PAY_T1', token=aca), True)
+    expect('aca write payroll allowed', call(patch_url('payrolls/PAY_T1', ['bonus', 'adjustmentReason']), 'PATCH', doc(bonus=100000, adjustmentReason='Bonus QC'), aca), True)
+    expect('aca read staff_payrolls denied', call(f'{DB_ROOT}/staff_payrolls/SP_1', token=aca), False)
     expect('aca write private material allowed', call(patch_url('lesson_planner_materials/LP_MAT_2'), 'PATCH', doc(id='LP_MAT_2', title='Academic Ref'), aca), True)
     expect('lp mark own role notification read allowed', call(patch_url('notifications/N_LP', ['isRead']), 'PATCH', doc(isRead=True), lp), True)
     expect('lp resolve reminder status allowed', call(patch_url('reminder_jobs/JOB_1', ['status', 'resolvedAt']), 'PATCH', doc(status='RESOLVED', resolvedAt='2026-12-02'), lp), True)

@@ -50,9 +50,11 @@ export const useScheduleController = () => {
     let isMounted = true;
     const fetchSchedulesData = async () => {
       try {
+        const teacherOnlyId =
+          currentUser?.role === 'teacher' ? currentUser?.id || currentUser?.code : null;
         const [cList, clsList, matList] = await Promise.all([
           CourseService.getAllCourses(),
-          ClassService.getAllClasses(),
+          ClassService.getAllClasses({ teacherId: teacherOnlyId }),
           MaterialService.getAllMaterials().catch(() => []),
         ]);
         if (isMounted) {

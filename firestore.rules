@@ -169,10 +169,10 @@ service cloud.firestore {
 
     match /payrolls/{payrollId} {
       allow read: if isActive() && (
-        myRole() in ['admin', 'director', 'accountant'] ||
+        myRole() in ['admin', 'director', 'accountant', 'academic'] ||
         (isTeacher() && resource.data.teacherId == myUserId())
       );
-      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant'];
+      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant', 'academic'];
     }
 
     match /staff_payrolls/{payrollId} {
@@ -204,7 +204,12 @@ service cloud.firestore {
     // 4. CLASSES & LESSON PLANS (Core Collaboration Scope)
     // ------------------------------------------------------------------------
     match /classes/{classId} {
-      allow read: if isActive();
+      allow read: if isActive() && (
+        !isTeacher() ||
+        resource.data.teacherId == myUserId() ||
+        resource.data.teacherId == null ||
+        resource.data.teacherId == ''
+      );
       allow create, delete: if isManager();
 
       // Admin/Director/Academic manage full class; Teacher updates own class lesson/live fields;
@@ -235,6 +240,16 @@ service cloud.firestore {
           isClassTeacher(classId);
         allow delete: if isManager();
       }
+    }
+
+    // Teacher internal session handover / slide progress notes (strictly blocked from students & accountants)
+    match /teacher_session_notes/{noteId} {
+      allow read: if myRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
+        (isTeacher() && resource.data.teacherId == myProfile().userId);
+      allow create, update: if isManager() ||
+        (isClassTeacher(request.resource.data.classId) &&
+          request.resource.data.teacherId == myProfile().userId);
+      allow delete: if isManager();
     }
 
     // Dedicated workspace path (for isolated transaction & field-restriction tests)

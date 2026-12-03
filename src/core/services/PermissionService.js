@@ -327,15 +327,19 @@ export class PermissionService {
   }
 
   static canManageContracts(role) {
-    return ['director', 'academic'].includes(role);
+    return ['director', 'academic', 'admin'].includes(role);
+  }
+
+  static canReviewTeacherPayroll(role) {
+    return ['academic', 'admin'].includes(role);
   }
 
   static canApprovePayroll(role) {
-    return ['director', 'academic'].includes(role);
+    return ['director', 'admin'].includes(role);
   }
 
   static canDisbursePayroll(role) {
-    return ['accountant', 'director'].includes(role);
+    return ['accountant', 'admin'].includes(role);
   }
 
   static canViewStaffPayroll(role) {

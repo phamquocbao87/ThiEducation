@@ -1,6 +1,15 @@
 # Rule 08: Quy Trình Chuẩn Phát Triển Tính Năng Mới (`NEW_FEATURE`), Sửa Lỗi (`BUG_FIX`) & Phản Hồi Người Dùng (`USER_FEEDBACK`)
 
 > **Mục tiêu tối thượng:** Bất kỳ AI Agent hoặc Lập trình viên mới nào tiếp nhận dự án **LAK EDUCATION** (`lakeducation.com`) chỉ cần đọc đúng tài liệu này là thực hiện chuẩn xác **100% quy trình Hội Chẩn 3 Bộ Phận (`BA` $\rightarrow$ `DEV` $\rightarrow$ `QC/AUDIT` $\rightarrow$ `qc-test-integrator`)**, không bỏ sót bước, không phá vỡ module cũ (Zero Regression), không rò rỉ dữ liệu nhạy cảm và không bao giờ để lọt lỗi lên Production.
+>
+> **🤖 KỶ LUẬT TỰ ĐỘNG KÍCH HOẠT (KHÔNG CẦN USER NHẮC):** Với mọi task `NEW_FEATURE`, `BUG_FIX` hoặc `USER_FEEDBACK`, Agent **PHẢI TỰ ĐỘNG** thực hiện (hoặc spawn subagent `qc-impact-test-architect` / `qc-test-integrator` theo `.agents/skills/qc-test-integrator/SKILL.md`) toàn bộ chuỗi: **Phân tích & Tạo Test Case chính $\rightarrow$ Đánh giá Impact mã nguồn/vai trò liên quan $\rightarrow$ Tạo các Test Case liên quan (Impact Regression) $\rightarrow$ Lưu vào bộ Test Case tổng (`MASTER_DEPLOY_TEST_CASES.md`, `master_test_registry.json`, `qc_master_pre_post_deploy_suite.py`)** để mọi lần chạy test đều bao phủ đầy đủ.
+>
+> 📘 **MASTER GUIDELINE TỔNG HỢP (Vibe-Code, Dữ liệu & Bảo mật):** [`docs/AI_AGENT_DEVELOPMENT_GUIDELINE.md`](file:///Volumes/DATA/projects/ThiEducation/docs/AI_AGENT_DEVELOPMENT_GUIDELINE.md)
+>
+> **🚫 KỶ LUẬT CHỐNG AI "CODE HÌNH DUNG LÝ THUYẾT" (EVIDENCE-FIRST CODING):**
+> 1. **Đọc thật trước khi code:** Bắt buộc `read_file` / `grep` kiểm chứng tên hàm, field Firestore, props và tên collection (`lakeducationdb`) trước khi viết/sửa; tuyệt đối không đoán mò từ trí nhớ, không vá tạm bằng `setTimeout` hay nuốt lỗi `try-catch`.
+> 2. **Coding đúng mô hình 6 lớp:** Pure logic & công thức đặt ở `models/` hoặc `shared/utils/` (test được trực tiếp bằng `node --test`), Data Access đặt ở `services/`, State/Dirty-buffer ở `hooks/`, View mỏng ở `components/` & `<Module>Page.jsx`.
+> 3. **Re-test & Impact bắt buộc:** Với `BUG_FIX`, phải có bước tái hiện ra `FAIL` trước khi sửa $\rightarrow$ re-test `PASS` sau khi sửa $\rightarrow$ kiểm tra Impact toàn diện các vai trò/module liên quan trước khi kết luận.
 
 ---
 

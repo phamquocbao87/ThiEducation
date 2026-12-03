@@ -101,6 +101,34 @@ export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
             <Text strong>{isEnglish ? 'Deductions:' : 'Khấu trừ:'}</Text>{' '}
             <Text type="danger">-{formatCurrency(paySlip.deduction || 0)}</Text>
           </Paragraph>
+          {paySlip.adjustmentReason && (
+            <Paragraph>
+              <Text strong>{isEnglish ? 'Adjustment Reason:' : 'Lý do điều chỉnh:'}</Text>{' '}
+              <Text type="secondary">{paySlip.adjustmentReason}</Text>
+            </Paragraph>
+          )}
+          {(paySlip.academicReviewedByName || paySlip.directorApprovedByName || paySlip.disbursedByName) && (
+            <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>
+              {paySlip.academicReviewedByName && (
+                <div>
+                  {isEnglish ? 'Academic Reviewed:' : 'Giáo vụ rà soát:'}{' '}
+                  <Text strong>{paySlip.academicReviewedByName}</Text>
+                </div>
+              )}
+              {paySlip.directorApprovedByName && (
+                <div>
+                  {isEnglish ? 'Director Approved:' : 'Giám đốc duyệt:'}{' '}
+                  <Text strong>{paySlip.directorApprovedByName}</Text>
+                </div>
+              )}
+              {paySlip.disbursedByName && (
+                <div>
+                  {isEnglish ? 'Accountant Disbursed:' : 'Kế toán chi lương:'}{' '}
+                  <Text strong>{paySlip.disbursedByName}</Text>
+                </div>
+              )}
+            </div>
+          )}
           <div style={{ borderTop: '2px solid #1890ff', paddingTop: 12, marginTop: 12 }}>
             <Title level={4} style={{ margin: 0, color: '#722ed1' }}>
               {isEnglish ? 'TOTAL NET PAYOUT:' : 'TỔNG THỰC LĨNH:'}{' '}

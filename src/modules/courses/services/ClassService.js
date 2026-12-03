@@ -1,6 +1,6 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
-import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { matchesMultiFields } from '../../../shared/utils/searchUtils';
 import {
   parseScheduleToStructured,
@@ -21,15 +21,32 @@ export class ClassService extends BaseModuleService {
   static _allKnownClassIds = new Set();
 
   /**
-   * Đọc toàn bộ danh sách Lớp học trực tiếp từ Cloud Firestore
+   * Đọc danh sách Lớp học trực tiếp từ Cloud Firestore
+   * - Nếu truyền `teacherId`, chỉ truy vấn các lớp của giáo viên đó + lớp chưa phân công (`teacherId == ''`),
+   *   đảm bảo tuân thủ Firestore Security Rules cô lập lớp giữa các giáo viên.
    */
-  static async getAllClasses() {
+  static async getAllClasses({ teacherId = null } = {}) {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         const colRef = collection(db, this.COLLECTION_NAME);
-        const snap = await getDocs(colRef);
-        if (!snap.empty) {
-          const allDocs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+        let allDocs = [];
+        if (teacherId) {
+          const [assignedSnap, unassignedSnap] = await Promise.all([
+            getDocs(query(colRef, where('teacherId', '==', String(teacherId)))),
+            getDocs(query(colRef, where('teacherId', '==', ''))),
+          ]);
+          const byId = new Map();
+          [...assignedSnap.docs, ...unassignedSnap.docs].forEach((d) => {
+            byId.set(d.id, { ...d.data(), id: d.id });
+          });
+          allDocs = Array.from(byId.values());
+        } else {
+          const snap = await getDocs(colRef);
+          if (!snap.empty) {
+            allDocs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+          }
+        }
+        if (allDocs.length > 0) {
           allDocs.forEach((c) => {
             if (c.id) this._allKnownClassIds.add(String(c.id).toUpperCase());
           });

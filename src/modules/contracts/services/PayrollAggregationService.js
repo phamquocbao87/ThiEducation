@@ -1,7 +1,7 @@
-import { BaseModuleService } from '../../../shared/services/BaseModuleService';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { BaseModuleService } from '../../../shared/services/BaseModuleService.js';
+import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase.js';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { CONTRACT_SOURCE, PAYROLL_STATUS } from '../models/contracts.model';
+import { CONTRACT_SOURCE, PAYROLL_STATUS } from '../models/contracts.model.js';
 
 /**
  * PayrollAggregationService — Dedicated Sub-Feature Service (1 Sub-Feature = 1 Class)
@@ -184,8 +184,20 @@ export class PayrollAggregationService extends BaseModuleService {
         classBreakdown,
         status: stored?.status || PAYROLL_STATUS.DRAFT_AUTO,
         isComputedPreview: !stored,
-        approvedAt: stored?.approvedAt || null,
+        adjustmentSlips: Array.isArray(stored?.adjustmentSlips) ? stored.adjustmentSlips : [],
+        adjustmentReason: stored?.adjustmentReason || '',
+        auditLogs: Array.isArray(stored?.auditLogs) ? stored.auditLogs : [],
+        academicReviewedById: stored?.academicReviewedById || null,
+        academicReviewedByName: stored?.academicReviewedByName || null,
+        academicReviewedAt: stored?.academicReviewedAt || null,
+        directorApprovedById: stored?.directorApprovedById || null,
+        directorApprovedByName: stored?.directorApprovedByName || null,
+        directorApprovedAt: stored?.directorApprovedAt || null,
+        disbursedById: stored?.disbursedById || null,
+        disbursedByName: stored?.disbursedByName || null,
         disbursedAt: stored?.disbursedAt || null,
+        approvedAt: stored?.approvedAt || null,
+        disbursedAtLegacy: stored?.disbursedAt || null,
       });
     });
 

@@ -28,27 +28,31 @@ In an active development session, define and keep a standing `qc-test-integrator
 - Source document / user request summary
 - Modified files & target routes / RBAC roles
 
-## 3. Mandatory 4-Step Procedure After Every Task
+## 3. Mandatory 5-Step Procedure (Analysis -> Impact -> Test Cases -> Master Suite -> Gate)
 
-1. **Assign a Unique Test Case ID:**
-   - Features: `FT-YYYYMMDD-NN`
-   - User Feedback: `FB-YYYYMMDD-NN`
-   - Bug Fixes: `BG-YYYYMMDD-NN`
-2. **Register Into Shared Master Files:**
-   ```bash
-   node scripts/register_test_case.mjs \
-     --id "<TEST_ID>" \
-     --category "<NEW_FEATURE|USER_FEEDBACK|BUG_FIX>" \
-     --role "<student|teacher|academic|director|accountant|admin>" \
-     --route "<route_path>" \
-     --title "<short_business_title>" \
-     --assert "<concrete_expected_behavior>" \
-     --source "<spec_or_feedback_source>"
-   ```
-3. **Implement Real E2E Assertion in Master Runner:**
-   - Add an executable Playwright assertion block inside `scripts/qc_master_pre_post_deploy_suite.py` referencing `<TEST_ID>` (remember `run_master_deploy_gate.mjs` enforces 1-to-1 ID presence in BOTH `MASTER_DEPLOY_TEST_CASES.md` AND `qc_master_pre_post_deploy_suite.py`!).
+1. **Analyze Task & Identify Core Test Cases:**
+   - Classify task: `NEW_FEATURE` (`FT-YYYYMMDD-NN`), `USER_FEEDBACK` (`FB-YYYYMMDD-NN`), or `BUG_FIX` (`BG-YYYYMMDD-NN`).
+   - Design core test cases covering happy path, edge cases, 7-role RBAC scoping, Desktop/Mobile responsive (`Zero Overflow-X`), and binary payload / real domain checks where applicable.
+2. **Run Impact Analysis (`rg` / Dependency Trace):**
+   - Trace all callers, shared services/hooks/models, Firestore collections/rules, and sibling routes/roles affected by the modified files.
+   - List every impacted screen, role, or downstream calculation (e.g., changing `lessonReader.model.js` impacts `ConductScoreService`, `LessonOverviewCompactCard`, `StudentClassMaterialsCard`).
+3. **Generate Related Impact Test Cases:**
+   - For each impacted area at risk of regression, create dedicated related test cases (`<TEST_ID>-IMP1`, `<TEST_ID>-IMP2`, ... or linked `BG`/`FT` IDs) so indirect side effects are also covered.
+4. **Register & Implement in Shared Master Test Suite:**
+   - Register both core and related impact test cases into the shared master suite:
+     ```bash
+     node scripts/register_test_case.mjs \
+       --id "<TEST_ID>" \
+       --category "<NEW_FEATURE|USER_FEEDBACK|BUG_FIX>" \
+       --role "<student|teacher|academic|director|accountant|admin>" \
+       --route "<route_path>" \
+       --title "<short_business_title>" \
+       --assert "<concrete_expected_behavior_and_impact_scope>" \
+       --source "<spec_or_feedback_source>"
+     ```
+   - Add executable Playwright assertions into `scripts/qc_master_pre_post_deploy_suite.py` for every registered ID (`run_master_deploy_gate.mjs` enforces 1-to-1 parity between `MASTER_DEPLOY_TEST_CASES.md` and `qc_master_pre_post_deploy_suite.py`).
    - Follow strict headless rules (`headless=True`, `--headless=new`, `wait_until='domcontentloaded'`, Zero Test-Data Residue in `finally`).
-4. **Execute Full Cumulative Gate & Certify Stamp:**
+5. **Execute Full Cumulative Gate & Certify Stamp:**
    ```bash
    npm run test:deploy-gate
    ```

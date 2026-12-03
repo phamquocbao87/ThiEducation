@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Button,
   Card,
@@ -13,8 +13,14 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { EditOutlined, SearchOutlined } from '@ant-design/icons';
+import {
+  DownOutlined,
+  EditOutlined,
+  SearchOutlined,
+  UpOutlined,
+} from '@ant-design/icons';
 import { formatScheduleForViewer } from '../../../shared/utils/scheduleUtils';
+import { ClassroomCurriculumPanel } from '../../classroom/components/ClassroomCurriculumPanel';
 
 const { Text } = Typography;
 
@@ -38,9 +44,30 @@ export function LessonPlanClassListTab({
   canAuthorPlans,
   onOpenEditor,
 }) {
+  const [expandedOverrides, setExpandedOverrides] = useState({});
+
   const controlStyle = isMobile
     ? { width: '100%', height: 40, borderRadius: 8 }
     : { width: '100%' };
+
+  const firstClassId = classSummaryItems?.[0]?.id || null;
+
+  const isClassExpanded = (clsId) => {
+    if (Object.prototype.hasOwnProperty.call(expandedOverrides, clsId)) {
+      return Boolean(expandedOverrides[clsId]);
+    }
+    if (selectedClassFilter && selectedClassFilter !== 'ALL') {
+      return clsId === selectedClassFilter;
+    }
+    return clsId === firstClassId;
+  };
+
+  const toggleExpandClass = (clsId) => {
+    setExpandedOverrides((prev) => ({
+      ...prev,
+      [clsId]: !isClassExpanded(clsId),
+    }));
+  };
 
   return (
     <div>
@@ -132,64 +159,135 @@ export function LessonPlanClassListTab({
             item.scheduleData || item.schedule
               ? formatScheduleForViewer(item.scheduleData || item.schedule, isEnglish, currentUser)
               : '';
+          const expanded = isClassExpanded(item.id);
 
           return (
             <List.Item
               key={item.id}
               style={{
                 background: '#fff',
-                border: '1px solid #e2e8f0',
+                border: expanded ? '1.5px solid #93c5fd' : '1px solid #e2e8f0',
                 borderRadius: 12,
                 padding: isMobile ? '12px 14px' : '14px 18px',
-                marginBottom: 12,
-                display: 'flex',
-                flexDirection: isMobile ? 'column' : 'row',
-                alignItems: isMobile ? 'stretch' : 'center',
-                justifyContent: 'space-between',
-                gap: isMobile ? 12 : 16,
+                marginBottom: 14,
+                display: 'block',
               }}
             >
-              <div style={{ flex: isMobile ? '0 0 auto' : 1, minWidth: 0 }}>
-                <Space wrap size={[6, 6]}>
-                  <Text strong style={{ fontSize: 15 }}>
-                    {item.name || item.id}
-                  </Text>
-                  <Tag color="blue" style={{ margin: 0 }}>{item.code || item.id}</Tag>
-                  {item.teacherName && <Tag color="geekblue" style={{ margin: 0 }}>{item.teacherName}</Tag>}
-                </Space>
-                <div style={{ marginTop: 8 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: isMobile ? 'column' : 'row',
+                  alignItems: isMobile ? 'stretch' : 'center',
+                  justifyContent: 'space-between',
+                  gap: isMobile ? 12 : 16,
+                }}
+              >
+                <div
+                  style={{ flex: isMobile ? '0 0 auto' : 1, minWidth: 0, cursor: 'pointer' }}
+                  onClick={() => toggleExpandClass(item.id)}
+                >
                   <Space wrap size={[6, 6]}>
-                    <Tag color="green" style={{ margin: 0, whiteSpace: 'nowrap' }}>
-                      🟢 {isEnglish ? 'Ready' : 'Đã soạn'}: {item.readyCount}/
-                      {item.totalSessionsCount}
+                    <Text strong style={{ fontSize: 15 }}>
+                      {item.name || item.id}
+                    </Text>
+                    <Tag color="blue" style={{ margin: 0 }}>
+                      {item.code || item.id}
                     </Tag>
-                    {item.draftCount > 0 && (
-                      <Tag color="orange" style={{ margin: 0, whiteSpace: 'nowrap' }}>
-                        ✏️ {isEnglish ? 'Draft' : 'Nháp'}: {item.draftCount}
+                    {item.teacherName && (
+                      <Tag color="geekblue" style={{ margin: 0 }}>
+                        {item.teacherName}
                       </Tag>
                     )}
-                    <Tag color="default" style={{ margin: 0, whiteSpace: 'nowrap' }}>
-                      ⚪ {isEnglish ? 'Unplanned' : 'Chưa soạn'}: {item.unplannedCount}
-                    </Tag>
-                    {scheduleLabel && (
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        • {scheduleLabel}
-                      </Text>
-                    )}
                   </Space>
+                  <div style={{ marginTop: 8 }}>
+                    <Space wrap size={[6, 6]}>
+                      <Tag color="green" style={{ margin: 0, whiteSpace: 'nowrap' }}>
+                        🟢 {isEnglish ? 'Ready' : 'Đã soạn'}: {item.readyCount}/
+                        {item.totalSessionsCount}
+                      </Tag>
+                      {item.draftCount > 0 && (
+                        <Tag color="orange" style={{ margin: 0, whiteSpace: 'nowrap' }}>
+                          ✏️ {isEnglish ? 'Draft' : 'Nháp'}: {item.draftCount}
+                        </Tag>
+                      )}
+                      <Tag color="default" style={{ margin: 0, whiteSpace: 'nowrap' }}>
+                        ⚪ {isEnglish ? 'Unplanned' : 'Chưa soạn'}: {item.unplannedCount}
+                      </Tag>
+                      {scheduleLabel && (
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          • {scheduleLabel}
+                        </Text>
+                      )}
+                    </Space>
+                  </div>
                 </div>
-              </div>
-              {canAuthorPlans && (
-                <Button
-                  type="primary"
-                  block={isMobile}
-                  style={isMobile ? { height: 40, borderRadius: 8, fontWeight: 600 } : { minHeight: 36, borderRadius: 8, fontWeight: 600, flexShrink: 0 }}
-                  icon={<EditOutlined />}
-                  onClick={() => onOpenEditor(item)}
-                  data-testid={`btn-open-class-plan-${item.id}`}
+
+                <Space
+                  wrap
+                  size={[8, 8]}
+                  style={isMobile ? { width: '100%' } : { flexShrink: 0 }}
                 >
-                  {isEnglish ? 'Edit Plans' : 'Mở giáo án'}
-                </Button>
+                  <Button
+                    type={expanded ? 'default' : 'dashed'}
+                    icon={expanded ? <UpOutlined /> : <DownOutlined />}
+                    onClick={() => toggleExpandClass(item.id)}
+                    style={
+                      isMobile
+                        ? { flex: 1, minHeight: 40, borderRadius: 8 }
+                        : { minHeight: 36, borderRadius: 8 }
+                    }
+                    data-testid={`btn-toggle-roadmap-${item.id}`}
+                  >
+                    {expanded
+                      ? isEnglish
+                        ? 'Collapse Sessions'
+                        : 'Thu gọn các buổi'
+                      : isEnglish
+                      ? 'View All Sessions'
+                      : 'Sổ các buổi học'}
+                  </Button>
+
+                  {canAuthorPlans && (
+                    <Button
+                      type="primary"
+                      style={
+                        isMobile
+                          ? { flex: 1, minHeight: 40, borderRadius: 8, fontWeight: 600 }
+                          : { minHeight: 36, borderRadius: 8, fontWeight: 600 }
+                      }
+                      icon={<EditOutlined />}
+                      onClick={() => onOpenEditor(item)}
+                      data-testid={`btn-open-class-plan-${item.id}`}
+                    >
+                      {isEnglish ? 'Edit Plans' : 'Mở giáo án'}
+                    </Button>
+                  )}
+                </Space>
+              </div>
+
+              {expanded && (
+                <div
+                  style={{ marginTop: 14, paddingTop: 14, borderTop: '1px dashed #e2e8f0' }}
+                  data-testid={`inline-session-roadmap-${item.id}`}
+                >
+                  <ClassroomCurriculumPanel
+                    cls={item}
+                    lessonPlans={item.lessonPlans || {}}
+                    currentSessionIndex={
+                      sessionFilter !== 'ALL' ? Number(sessionFilter) : null
+                    }
+                    userRole={String(currentUser?.role || 'lesson_planner').toLowerCase()}
+                    currentUser={currentUser}
+                    lessonPlanOnly={true}
+                    onOpenEditor={(planOrIdx) => {
+                      const idx =
+                        typeof planOrIdx === 'object'
+                          ? planOrIdx?.sessionIndex
+                          : planOrIdx;
+                      onOpenEditor(item, idx);
+                    }}
+                  />
+                </div>
               )}
             </List.Item>
           );

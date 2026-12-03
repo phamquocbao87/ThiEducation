@@ -4,6 +4,8 @@ Chào mừng bạn đến với dự án **LAK EDUCATION** (`lakeducation.com` -
 
 File này quy định **CẤU TRÚC VÀ QUY TẮC BẮT BUỘC** mà mọi AI Agent (Antigravity, Gemini, Copilot...) và Coder phải tuân thủ nghiêm ngặt khi đọc, sửa đổi hoặc thêm mới tính năng.
 
+> 📘 **MASTER GUIDELINE TỔNG HỢP (ĐỌC ĐẦU TIÊN):** [`docs/AI_AGENT_DEVELOPMENT_GUIDELINE.md`](file:///Volumes/DATA/projects/ThiEducation/docs/AI_AGENT_DEVELOPMENT_GUIDELINE.md) — Tổng hợp đầy đủ quy trình `NEW_FEATURE`, `BUG_FIX`, `USER_FEEDBACK`, cấu trúc thư mục Vibe-Code 6 lớp, kỷ luật chống code hình dung lý thuyết, đánh giá Impact, Re-test 4 tầng, toàn bộ nguồn dữ liệu (`Firestore lakeducationdb`, `Google Drive`, `Zoom Cloud Functions`, `Auth`), cách Access và Bảo mật 7 Roles RBAC.
+
 ---
 
 ## 🏛️ 0. QUY TRÌNH HỘI CHẨN 3 BỘ PHẬN: BA - DEV - QC/AUDIT (MANDATORY TRI-PARTY GATEWAY)

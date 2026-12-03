@@ -94,9 +94,11 @@ export const ExercisesPage = () => {
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      const teacherOnlyId =
+        currentUser?.role === 'teacher' ? currentUser?.id || currentUser?.code : null;
       const [exerciseList, classList, courseList, assignmentList, attemptList] = await Promise.all([
         ExerciseAuthoringService.getAll(),
-        ClassService.getAllClasses(),
+        ClassService.getAllClasses({ teacherId: teacherOnlyId }),
         CourseService.getAllCourses(),
         ExerciseAssignmentService.getAll(),
         ExerciseAttemptService.getAll(),

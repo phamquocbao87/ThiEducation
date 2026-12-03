@@ -5,9 +5,13 @@ description: Quy trình chuẩn 7 cổng (BA Spec -> Clean 5-Layer Architecture 
 
 # LAK EDUCATION — Standard Development Lifecycle Skill (`NEW_FEATURE` / `BUG_FIX` / `USER_FEEDBACK`)
 
-Bất kỳ khi nào bạn (AI Agent hoặc Subagent) nhận yêu cầu **(1) Làm tính năng mới (`NEW_FEATURE`)**, **(2) Sửa lỗi (`BUG_FIX`)**, hoặc **(3) Chỉnh sửa theo phản hồi người dùng (`USER_FEEDBACK`)** trên dự án **LAK EDUCATION** (`/Volumes/DATA/projects/ThiEducation`), bạn **BẮT BUỘC** đọc và thực thi tuần tự 7 bước dưới đây.
+Bất kỳ khi nào bạn (AI Agent hoặc Subagent) nhận yêu cầu **(1) Làm tính năng mới (`NEW_FEATURE`)**, **(2) Sửa lỗi (`BUG_FIX`)**, hoặc **(3) Chỉnh sửa theo phản hồi người dùng (`USER_FEEDBACK`)** trên dự án **LAK EDUCATION** (`/Volumes/DATA/projects/ThiEducation`), bạn **BẮT BUỘC** đọc và thực thi tuần tự 7 bước dưới đây — **tự động hoàn toàn, dù người dùng không nhắc lại**.
 
-> 📖 **Tài liệu quy chuẩn gốc đầy đủ:** [`.agents/rules/08_feature_bug_feedback_lifecycle.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/rules/08_feature_bug_feedback_lifecycle.md)
+> 🤖 **Tự Động Kích Hoạt QC Impact & Test Case Architect (Bắt Buộc Dù User Quên Gọi):**
+> Mọi Agent phải tự động thực thi (hoặc gọi subagent theo [`.agents/skills/qc-test-integrator/SKILL.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/skills/qc-test-integrator/SKILL.md)) để: **(a)** phân tích & tạo Test Case chính, **(b)** đánh giá Impact các module/hook/service/role liên đới, **(c)** tạo thêm các Test Case liên quan (Impact Regression), và **(d)** lưu tất cả vào bộ Test Case tổng (`MASTER_DEPLOY_TEST_CASES.md`, `master_test_registry.json`, `qc_master_pre_post_deploy_suite.py`) để khi chạy kiểm thử là quét đầy đủ 100%.
+
+> 📖 **Tài liệu Master Guideline tổng hợp:** [`docs/AI_AGENT_DEVELOPMENT_GUIDELINE.md`](file:///Volumes/DATA/projects/ThiEducation/docs/AI_AGENT_DEVELOPMENT_GUIDELINE.md)  
+> 📖 **Quy chuẩn chi tiết 7 cổng:** [`.agents/rules/08_feature_bug_feedback_lifecycle.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/rules/08_feature_bug_feedback_lifecycle.md)
 
 ---
 

@@ -31,7 +31,9 @@ export const useDashboardController = () => {
 
         const [cList, clsList, tList, pList] = await Promise.all([
           CourseService.getAllCourses(),
-          PermissionService.canAccessModule(role, 'classroom') ? Promise.resolve(null) : ClassService.getAllClasses(),
+          PermissionService.canAccessModule(role, 'classroom')
+            ? Promise.resolve(null)
+            : ClassService.getAllClasses({ teacherId: teacherOnlyId }),
           canReadTuition ? TuitionBillingService.getAllTuitionBills({ studentId: studentOnlyId }) : Promise.resolve([]),
           canReadPayrolls ? TeacherPayrollService.getAllPayrolls({ teacherId: teacherOnlyId }) : Promise.resolve([]),
         ]);

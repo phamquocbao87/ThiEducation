@@ -66,8 +66,10 @@ export class LessonQaManagementService extends BaseModuleService {
     const role = String(currentUser.role || '').toLowerCase();
     const uid = String(currentUser.id || currentUser.code || '');
 
+    const teacherOnlyId = role === 'teacher' ? uid : null;
+
     const [allClasses, allQuestions] = await Promise.all([
-      ClassService.getAllClasses().catch(() => []),
+      ClassService.getAllClasses({ teacherId: teacherOnlyId }).catch(() => []),
       LessonQuestionService.getScopedQuestionsForRole({ role, userId: uid }).catch(() => []),
     ]);
 

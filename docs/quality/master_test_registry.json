@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-02T15:08:09.096Z",
+  "updatedAt": "2026-12-03T12:50:56.756Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -343,6 +343,26 @@
       "title": "ConductScoreService material progress & evaluatePrepStatus POST_READ status for post-class completion",
       "assertionSummary": "check_conduct_score_post_read_bug_20261202_04",
       "addedAt": "2026-12-02"
+    },
+    {
+      "id": "FT-20261203-01",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/ft_teacher_payroll_workflow_audit.spec.md",
+      "role": "academic,director,accountant,teacher",
+      "route": "/contracts-payroll",
+      "title": "Quy trình 4 bước Lương GV (GV thưởng/trừ có lý do + Audit Log → GĐ duyệt/trả → KT chi) & Bộ lọc 5 trạng thái",
+      "assertionSummary": "test_teacher_payroll_workflow.mjs PASS 2/2; Firestore rules cho academic đọc/ghi payrolls; /contracts-payroll hiển thị Segmented 5 trạng thái, nút Thưởng/Trừ & Chốt gửi GĐ (academic), GĐ Duyệt (director), Tick Chi lương (accountant), Lịch sử Log đầy đủ, Zero Overflow-X 1366px & 390px",
+      "addedAt": "2026-12-03"
+    },
+    {
+      "id": "FB-20261203-02",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/fb_tab5_planner_roadmap_and_teacher_note.spec.md",
+      "role": "lesson_planner,teacher,academic,student",
+      "route": "/lesson-plans,/classroom/LH002,/classroom/LH004",
+      "title": "Sổ trực tiếp Session Roadmaps & Lesson Plans đa buổi trên /lesson-plans + Ghi chú bàn giao buổi dạy Giáo viên (teacher_session_notes)",
+      "assertionSummary": "test_tab5_teacher_note_and_planner.mjs PASS 2/2; Firestore Rules Emulator 8 assertions PASS; LP001 thấy inline-session-roadmap-* chuyển buổi và teacher-session-note-box (read-only), ẩn course-program-vault; GV952/ACA404 thấy input-teacher-session-note & btn-save-teacher-session-note; HV196/HV768 ẩn 100% teacher-session-note-box; Zero Overflow-X 1366px & 390px",
+      "addedAt": "2026-12-03"
     }
   ]
 }

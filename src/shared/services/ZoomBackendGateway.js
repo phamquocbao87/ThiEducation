@@ -1,6 +1,6 @@
 import { IS_DEVELOPMENT_FIREBASE } from '../../core/services/firebase';
 
-const DEFAULT_ZOOM_API_URL = 'https://us-central1-hosting-store-api.cloudfunctions.net/lakZoomApi';
+const DEFAULT_ZOOM_API_URL = 'https://us-central1-lakeducation.cloudfunctions.net/lakZoomApi';
 
 /**
  * Shared HTTP Gateway connecting LAK Education ERP to isolated `lakZoomApi` Cloud Function.

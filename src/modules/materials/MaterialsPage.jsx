@@ -58,10 +58,12 @@ export const MaterialsPage = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      const teacherOnlyId =
+        currentUser?.role === 'teacher' ? currentUser?.id || currentUser?.code : null;
       const [allMats, allCourses, allClasses, allStudents] = await Promise.all([
         MaterialService.getAllMaterials(),
         CourseService.getAllCourses(),
-        ClassService.getAllClasses(),
+        ClassService.getAllClasses({ teacherId: teacherOnlyId }),
         UserService.getUsersByRole('student'),
       ]);
       setMaterials(allMats || []);

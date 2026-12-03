@@ -18,7 +18,7 @@ export const ContractStatsRow = ({
   return (
     <Row gutter={[12, 12]} style={{ marginBottom: 16 }} data-testid="contracts-stats-row">
       <Col xs={24} sm={8}>
-        <Card style={{ borderRadius: 10 }} styles={{ body: { padding: 16 } }}>
+        <Card style={{ borderRadius: 10, height: '100%' }} styles={{ body: { padding: 16 } }}>
           <Statistic
             title={t('contracts.stats.activeContracts')}
             value={contractsCount}
@@ -33,7 +33,7 @@ export const ContractStatsRow = ({
         </Card>
       </Col>
       <Col xs={24} sm={8}>
-        <Card style={{ borderRadius: 10 }} styles={{ body: { padding: 16 } }}>
+        <Card style={{ borderRadius: 10, height: '100%' }} styles={{ body: { padding: 16 } }}>
           <Statistic
             title={t('contracts.stats.monthlyTeacherPayroll')}
             value={teacherPayrollTotal}
@@ -48,7 +48,7 @@ export const ContractStatsRow = ({
         </Card>
       </Col>
       <Col xs={24} sm={8}>
-        <Card style={{ borderRadius: 10 }} styles={{ body: { padding: 16 } }}>
+        <Card style={{ borderRadius: 10, height: '100%' }} styles={{ body: { padding: 16 } }}>
           <Statistic
             title={
               showStaffPayroll

@@ -65,8 +65,10 @@ export const useAttendanceController = () => {
   const loadRealData = useCallback(async () => {
     setLoading(true);
     try {
+      const teacherOnlyId =
+        currentUser?.role === 'teacher' ? currentUser?.id || currentUser?.code : null;
       const [cList, aList, hList] = await Promise.all([
-        ClassService.getAllClasses(),
+        ClassService.getAllClasses({ teacherId: teacherOnlyId }),
         SessionEvaluationService.getAllEvaluations(),
         HomeworkAssignmentService.getAllHomeworks(),
       ]);

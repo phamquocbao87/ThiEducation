@@ -137,23 +137,25 @@ export const ClassManagementTab = ({
                 ))}
               </Select>
             </Col>
-            <Col xs={24} sm={7} md={7}>
-              <Select
-                value={teacherFilter}
-                onChange={onTeacherFilterChange}
-                style={{ width: '100%', height: 40 }}
-              >
-                <Option value="ALL">{t('courses.classes.allTeachers')}</Option>
-                <Option value="UNASSIGNED">
-                  🟠 {t('courses.classes.openUnassignedTeacher')}
-                </Option>
-                {teachers.map((t) => (
-                  <Option key={t.id} value={t.id}>
-                    {t.name}
+            {!isTeacherRole && !isStudentRole && (
+              <Col xs={24} sm={7} md={7}>
+                <Select
+                  value={teacherFilter}
+                  onChange={onTeacherFilterChange}
+                  style={{ width: '100%', height: 40 }}
+                >
+                  <Option value="ALL">{t('courses.classes.allTeachers')}</Option>
+                  <Option value="UNASSIGNED">
+                    🟠 {t('courses.classes.openUnassignedTeacher')}
                   </Option>
-                ))}
-              </Select>
-            </Col>
+                  {teachers.map((t) => (
+                    <Option key={t.id} value={t.id}>
+                      {t.name}
+                    </Option>
+                  ))}
+                </Select>
+              </Col>
+            )}
           </Row>
         </Col>
 

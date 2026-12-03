@@ -75,9 +75,11 @@ export const useCoursesController = () => {
     let isMounted = true;
     const fetchData = async () => {
       try {
+        const teacherOnlyId =
+          currentUser?.role === 'teacher' ? currentUser?.id || currentUser?.code : null;
         const [cList, clsList] = await Promise.all([
           CourseService.getAllCourses(),
-          ClassService.getAllClasses(),
+          ClassService.getAllClasses({ teacherId: teacherOnlyId }),
         ]);
         if (isMounted) {
           setCourses(cList);
@@ -97,7 +99,7 @@ export const useCoursesController = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [currentUser?.id, currentUser?.code, currentUser?.role]);
 
   // Filters
   const [courseSearch, setCourseSearch] = useState('');
@@ -124,9 +126,27 @@ export const useCoursesController = () => {
   }, [courses, courseSearch]);
 
   // Cô lập phạm vi lớp học theo Role (Data Scoping Invariant)
-  // Đối với học viên (role === 'student'): CHỈ ĐƯỢC THẤY LỚP MÌNH ĐÃ ĐĂNG KÝ HOẶC CHỜ DUYỆT
+  // - Học viên (student): CHỈ thấy lớp mình đã đăng ký hoặc chờ duyệt.
+  // - Giáo viên (teacher): CHỈ thấy lớp mình được phân công + lớp chưa phân công GV (để nhận dạy);
+  //   tuyệt đối KHÔNG thấy lớp của Giáo viên khác.
   const scopedClasses = useMemo(() => {
-    if (currentUser?.role !== 'student') return classes;
+    const role = String(currentUser?.role || '').toLowerCase();
+    if (role === 'teacher') {
+      const teacherId = String(currentUser?.id || currentUser?.code || '').trim().toUpperCase();
+      const teacherCode = String(currentUser?.code || '').trim().toUpperCase();
+      const teacherEmail = String(currentUser?.email || '').trim().toLowerCase();
+      return classes.filter((cls) => {
+        if (!cls || cls.isDeleted || cls.status === 'Deleted') return false;
+        const clsTid = String(cls.teacherId || '').trim().toUpperCase();
+        const clsEmail = String(cls.teacherEmail || '').trim().toLowerCase();
+        const isUnassigned = !clsTid || cls.teacherName === 'Chưa phân công';
+        if (isUnassigned) return true;
+        if (clsTid && (clsTid === teacherId || (teacherCode && clsTid === teacherCode))) return true;
+        if (teacherEmail && clsEmail && clsEmail === teacherEmail) return true;
+        return false;
+      });
+    }
+    if (role !== 'student') return classes;
     const studentId = currentUser?.id || currentUser?.code;
     const enrolledSet = new Set([
       ...(Array.isArray(currentUser?.enrolledClassIds) ? currentUser.enrolledClassIds : []),
@@ -789,7 +809,10 @@ export const useCoursesController = () => {
     courses: filteredCourses,
     allCourses: courses,
     classes: filteredClasses,
-    allClasses: currentUser?.role === 'student' ? scopedClasses : classes,
+    allClasses:
+      currentUser?.role === 'student' || currentUser?.role === 'teacher'
+        ? scopedClasses
+        : classes,
     teachers,
     allStudents: students,
     courseSearch,

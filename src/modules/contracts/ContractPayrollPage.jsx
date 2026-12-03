@@ -17,6 +17,8 @@ import { TeacherPayrollTable } from './components/TeacherPayrollTable';
 import { StaffPayrollTable } from './components/StaffPayrollTable';
 import { ContractFormModal } from './components/ContractFormModal';
 import { PaySlipModal } from './components/PaySlipModal';
+import { TeacherPayrollAdjustModal } from './components/TeacherPayrollAdjustModal';
+import { TeacherPayrollAuditModal } from './components/TeacherPayrollAuditModal';
 
 const { Title, Text } = Typography;
 
@@ -35,6 +37,9 @@ export const ContractPayrollPage = () => {
     availableMonths,
     selectedMonth,
     setSelectedMonth,
+    statusFilter,
+    setStatusFilter,
+    teacherPayrollStatusCounts,
     searchText,
     setSearchText,
     permissions,
@@ -44,11 +49,18 @@ export const ContractPayrollPage = () => {
     setPrefillTeacherId,
     selectedPaySlip,
     setSelectedPaySlip,
+    adjustingPayroll,
+    setAdjustingPayroll,
+    auditLogPayroll,
+    setAuditLogPayroll,
     loading,
     handleOpenCreateContract,
     handleCreateContract,
+    handleAddAdjustmentSlip,
+    handleRemoveAdjustmentSlip,
     handleLockTeacherPayroll,
     handleApproveTeacherPayroll,
+    handleReturnTeacherPayroll,
     handleDisburseTeacherPayroll,
     handleLockStaffPayroll,
     handleApproveStaffPayroll,
@@ -83,11 +95,17 @@ export const ContractPayrollPage = () => {
       children: (
         <TeacherPayrollTable
           payrolls={scopedPayrolls}
-          canManage={permissions.canManageContracts || permissions.canApprovePayroll}
+          statusFilter={statusFilter}
+          statusCounts={teacherPayrollStatusCounts}
+          onStatusFilterChange={setStatusFilter}
+          canReviewAcademic={permissions.canReviewTeacherPayroll}
           canApprove={permissions.canApprovePayroll}
           canDisburse={permissions.canDisbursePayroll}
+          onOpenAdjust={setAdjustingPayroll}
+          onOpenAuditLog={setAuditLogPayroll}
           onLockPayroll={handleLockTeacherPayroll}
           onApprove={handleApproveTeacherPayroll}
+          onReturnToAcademic={handleReturnTeacherPayroll}
           onDisburse={handleDisburseTeacherPayroll}
           onShowPaySlip={setSelectedPaySlip}
         />
@@ -230,6 +248,20 @@ export const ContractPayrollPage = () => {
         paySlip={selectedPaySlip}
         onClose={() => setSelectedPaySlip(null)}
         onPrint={handlePrintPaySlip}
+      />
+
+      <TeacherPayrollAdjustModal
+        open={Boolean(adjustingPayroll)}
+        payroll={adjustingPayroll}
+        onAddSlip={handleAddAdjustmentSlip}
+        onRemoveSlip={handleRemoveAdjustmentSlip}
+        onCancel={() => setAdjustingPayroll(null)}
+      />
+
+      <TeacherPayrollAuditModal
+        open={Boolean(auditLogPayroll)}
+        payroll={auditLogPayroll}
+        onClose={() => setAuditLogPayroll(null)}
       />
     </div>
   );
