@@ -21,8 +21,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 DEV_ERP = 'https://dev.lakeducation.edu.vn'
-PROD_ERP = 'https://erp.lakeducation.edu.vn'
-BACKUP_ERP = 'https://bk.lakeducation.edu.vn'
+PROD_ERP = 'https://bk.lakeducation.edu.vn'
 BRIDGE_API = 'https://hosting-store-api.phuchungvang.com/api/practice-bridge'
 PROD_HUB = 'https://lak-exercise-hub.web.app'
 DEV_HUB = 'https://lak-exercise-hub-dev.web.app'
@@ -115,12 +114,12 @@ def cleanup_prod_nonces(jtis: list[str]):
 
 def init_ctx(ctx, lang: str = 'vi'):
     ctx.add_init_script(
-        f"""() => {{
-          localStorage.setItem('lak_language', '{lang}');
-          localStorage.setItem('lak_app_language', '{lang}');
-          localStorage.setItem('i18nextLng', '{lang}');
-          sessionStorage.setItem('lak_token_upgrade_deferred', '1');
-        }}"""
+        f"""
+        localStorage.setItem('lak_language', '{lang}');
+        localStorage.setItem('lak_app_language', '{lang}');
+        localStorage.setItem('i18nextLng', '{lang}');
+        sessionStorage.setItem('lak_token_upgrade_deferred', '1');
+        """
     )
 
 
@@ -153,7 +152,8 @@ def main():
                 p_dev.on('response', lambda r: dev_400s.append(f'{r.status}:{r.url}') if r.status >= 400 and 'identitytoolkit' in r.url else None)
 
                 p_dev.goto(f'{DEV_ERP}/?sso_uid=GV952', wait_until='domcontentloaded', timeout=35000)
-                p_dev.wait_for_timeout(3500)
+                p_dev.locator('.ant-layout-sider, aside').first.wait_for(state='visible', timeout=25000)
+                p_dev.wait_for_timeout(1500)
                 dev_body = p_dev.locator('body').inner_text()
                 assert expected_ver in dev_body, f'[DEV VERSION MISMATCH] Expected "{expected_ver}" on {DEV_ERP}'
                 print(f'  [PASS] DEV Footer Version verified: {expected_ver}')
@@ -161,7 +161,7 @@ def main():
                 # 1A. DEV /english-exercises -> Multi-Select LAK Hub
                 p_dev.goto(f'{DEV_ERP}/english-exercises', wait_until='domcontentloaded', timeout=35000)
                 p_dev.wait_for_timeout(2800)
-                p_dev.locator('[data-testid="btn-create-exercise"]').click()
+                p_dev.locator("button:has-text('Tạo Bài Tập'), button:has-text('Create Exercise')").first.click()
                 picker = p_dev.locator('[data-testid="hub-catalog-picker-panel"]')
                 picker.wait_for(state='visible', timeout=15000)
                 p_dev.wait_for_timeout(1200)
@@ -214,17 +214,8 @@ def main():
                 ctx_dev.close()
 
                 # =============================================================
-                # PART 2: PROD & BACKUP LIVE ENVIRONMENTS (`erp.lakeducation.edu.vn` & `bk.lakeducation.edu.vn`)
+                # PART 2: LIVE PRODUCTION ENVIRONMENT (`https://bk.lakeducation.edu.vn` -> `lakeducationdb` PROD)
                 # =============================================================
-                ctx_bk = browser.new_context(viewport={'width': 1366, 'height': 850})
-                init_ctx(ctx_bk, 'vi')
-                p_bk = ctx_bk.new_page()
-                p_bk.goto(f'{BACKUP_ERP}/?sso_uid=GV952', wait_until='domcontentloaded', timeout=35000)
-                p_bk.wait_for_timeout(2800)
-                assert expected_ver in p_bk.locator('body').inner_text(), f'[BACKUP VERSION MISMATCH] Expected "{expected_ver}" on {BACKUP_ERP}'
-                print(f'  [PASS] BACKUP ({BACKUP_ERP}) Footer Version verified: {expected_ver}')
-                ctx_bk.close()
-
                 ctx_prod = browser.new_context(viewport={'width': 1366, 'height': 850})
                 init_ctx(ctx_prod, 'vi')
                 p_prod = ctx_prod.new_page()
@@ -232,7 +223,8 @@ def main():
                 p_prod.on('response', lambda r: prod_400s.append(f'{r.status}:{r.url}') if r.status >= 400 and 'identitytoolkit' in r.url else None)
 
                 p_prod.goto(f'{PROD_ERP}/?sso_uid=GV952', wait_until='domcontentloaded', timeout=35000)
-                p_prod.wait_for_timeout(3000)
+                p_prod.locator('.ant-layout-sider, aside').first.wait_for(state='visible', timeout=25000)
+                p_prod.wait_for_timeout(1500)
                 prod_body = p_prod.locator('body').inner_text()
                 assert expected_ver in prod_body, f'[PROD VERSION MISMATCH] Expected "{expected_ver}" on {PROD_ERP}'
                 print(f'  [PASS] PROD ({PROD_ERP}) Footer Version verified: {expected_ver}')
@@ -240,7 +232,7 @@ def main():
                 # 2A. PROD /english-exercises -> Multi-Select Cart + Live 169 Catalog (`PK -> G12`) (Read-only, Cancel)
                 p_prod.goto(f'{PROD_ERP}/english-exercises', wait_until='domcontentloaded', timeout=35000)
                 p_prod.wait_for_timeout(2800)
-                p_prod.locator('[data-testid="btn-create-exercise"]').click()
+                p_prod.locator("button:has-text('Tạo Bài Tập'), button:has-text('Create Exercise')").first.click()
                 prod_picker = p_prod.locator('[data-testid="hub-catalog-picker-panel"]')
                 prod_picker.wait_for(state='visible', timeout=15000)
                 p_prod.wait_for_timeout(1200)
