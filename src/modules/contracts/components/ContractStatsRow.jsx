@@ -22,7 +22,7 @@ export const ContractStatsRow = ({
           <Statistic
             title={t('contracts.stats.activeContracts')}
             value={contractsCount}
-            suffix={t('contracts.table.unitContracts')}
+            suffix={` ${t('contracts.table.unitContracts')}`}
             styles={{ content: { color: '#1890ff', fontWeight: 'bold' } }}
           />
           <Text type="secondary" style={{ fontSize: 12 }}>

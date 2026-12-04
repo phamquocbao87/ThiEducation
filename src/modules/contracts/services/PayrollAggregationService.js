@@ -153,11 +153,20 @@ export class PayrollAggregationService extends BaseModuleService {
       const ratePerSession = Number(
         stored?.ratePerSession || contract?.ratePerSession || teacher?.hourlyRate || 450000
       );
-      const totalSessions = stored ? Number(stored.totalSessions) || 0 : agg?.sessionsCount || 0;
+      const isEditableStage =
+        !stored ||
+        [PAYROLL_STATUS.DRAFT_AUTO, PAYROLL_STATUS.REVIEWING].includes(stored.status);
+      const liveSessions = agg?.sessionsCount || 0;
+      const storedSessions = Number(stored?.totalSessions) || 0;
+      const totalSessions = stored
+        ? isEditableStage
+          ? Math.max(storedSessions, liveSessions)
+          : storedSessions
+        : liveSessions;
       const bonus = Number(stored?.bonus) || 0;
       const deduction = Number(stored?.deduction) || 0;
       const totalSalary =
-        stored && stored.totalSalary != null
+        stored && !isEditableStage && stored.totalSalary != null
           ? Number(stored.totalSalary)
           : totalSessions * ratePerSession + bonus - deduction;
 
@@ -205,6 +214,279 @@ export class PayrollAggregationService extends BaseModuleService {
     return result.sort(
       (a, b) => b.month.localeCompare(a.month) || a.teacherName.localeCompare(b.teacherName)
     );
+  }
+
+  /**
+   * Tách chi tiết từng lớp học của một kỳ lương thành từng hàng độc lập:
+   * - Giáo viên có bao nhiêu lớp đang dạy (`activeClasses`) hoặc có ca dạy/phiếu điều chỉnh trong kỳ
+   *   thì sinh ra bấy nhiêu hàng lớp học riêng biệt.
+   * - Tính riêng: Số buổi lớp đó, Lương buổi dạy lớp đó, Thưởng chuyên cần/Cộng lớp đó (`classBonus`),
+   *   Khấu trừ lớp đó (`classDeduction`) và Thành tiền lớp đó (`classNetSalary`).
+   */
+  static buildClassRowsForPayroll(record = {}, activeClasses = []) {
+    const rate = Number(record?.ratePerSession) || 0;
+    const breakdownList = Array.isArray(record?.classBreakdown) ? record.classBreakdown : [];
+    const slips = Array.isArray(record?.adjustmentSlips) ? record.adjustmentSlips : [];
+
+    const classMetaMap = new Map();
+    (activeClasses || []).forEach((c) => {
+      const cid = String(c?.classId || c?.id || '').trim();
+      if (!cid || cid === 'GENERAL') return;
+      classMetaMap.set(cid, {
+        classId: cid,
+        className: c.className || c.name || cid,
+        studentCount: Number(c.studentCount) || 0,
+      });
+    });
+
+    const sessionsMap = new Map();
+    breakdownList.forEach((cb) => {
+      const cid = String(cb?.classId || '').trim();
+      if (!cid || cid === 'UNKNOWN') return;
+      sessionsMap.set(cid, (sessionsMap.get(cid) || 0) + (Number(cb.sessionsCount) || 0));
+      if (!classMetaMap.has(cid)) {
+        classMetaMap.set(cid, {
+          classId: cid,
+          className: cb.className || cid,
+          studentCount: 0,
+        });
+      }
+    });
+
+    slips.forEach((s) => {
+      const cid = String(s?.classId || '').trim();
+      if (!cid || cid === 'GENERAL') return;
+      if (!classMetaMap.has(cid)) {
+        classMetaMap.set(cid, {
+          classId: cid,
+          className: s.className || cid,
+          studentCount: 0,
+        });
+      }
+    });
+
+    const sortedClassIds = Array.from(classMetaMap.keys()).sort((a, b) => a.localeCompare(b));
+
+    const classRows = sortedClassIds.map((cid) => {
+      const meta = classMetaMap.get(cid);
+      const sessionsCount = sessionsMap.get(cid) || 0;
+      const teachingSalary = sessionsCount * rate;
+      const classSlips = slips.filter((s) => String(s?.classId || '').trim() === cid);
+
+      const classBonus = classSlips
+        .filter((s) => s.type === 'INCREASE')
+        .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+      const classDeduction = classSlips
+        .filter((s) => s.type === 'DECREASE')
+        .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+      const classReasonText = classSlips
+        .map(
+          (s) =>
+            `${s.type === 'INCREASE' ? '+' : '-'}${Number(s.amount).toLocaleString('vi-VN')}đ: ${s.reason}`
+        )
+        .join(' | ');
+
+      return {
+        key: `${record.id}__${cid}`,
+        classId: cid,
+        className: meta.className || cid,
+        studentCount: meta.studentCount || 0,
+        sessionsCount,
+        ratePerSession: rate,
+        teachingSalary,
+        classSlips,
+        classBonus,
+        classDeduction,
+        classReasonText,
+        classNetSalary: teachingSalary + classBonus - classDeduction,
+      };
+    });
+
+    // Tính phần buổi dạy hoặc điều chỉnh chung chưa gắn mã lớp (tương thích ngược dữ liệu cũ)
+    const sumClassSessions = classRows.reduce((sum, r) => sum + r.sessionsCount, 0);
+    const unassignedSessions = Math.max(0, (Number(record?.totalSessions) || 0) - sumClassSessions);
+    const unassignedTeachingSalary = unassignedSessions * rate;
+
+    const sumClassBonus = classRows.reduce((sum, r) => sum + r.classBonus, 0);
+    const sumClassDeduction = classRows.reduce((sum, r) => sum + r.classDeduction, 0);
+    const unassignedBonus = Math.max(0, (Number(record?.bonus) || 0) - sumClassBonus);
+    const unassignedDeduction = Math.max(0, (Number(record?.deduction) || 0) - sumClassDeduction);
+    const unassignedSlips = slips.filter((s) => {
+      const cid = String(s?.classId || '').trim();
+      return !cid || cid === 'GENERAL';
+    });
+
+    const hasGeneralRow =
+      unassignedSessions > 0 || unassignedBonus > 0 || unassignedDeduction > 0 || classRows.length === 0;
+
+    const generalAdjustments = hasGeneralRow
+      ? {
+          unassignedSessions,
+          unassignedTeachingSalary,
+          bonus: unassignedBonus,
+          deduction: unassignedDeduction,
+          slips: unassignedSlips,
+          reasonText: unassignedSlips
+            .map(
+              (s) =>
+                `${s.type === 'INCREASE' ? '+' : '-'}${Number(s.amount).toLocaleString('vi-VN')}đ: ${s.reason}`
+            )
+            .join(' | '),
+          netAmount: unassignedTeachingSalary + unassignedBonus - unassignedDeduction,
+        }
+      : null;
+
+    return { classRows, generalAdjustments };
+  }
+
+  /**
+   * Nhóm danh sách Bảng Lương Giáo Viên theo từng Giáo Viên (`teacherId`),
+   * đồng thời giữ nguyên danh sách các lớp giáo viên đang phụ trách (`activeClasses`)
+   * hiển thị trực tiếp ngay trên dòng cha khi thu gọn và tách từng lớp thành từng hàng khi sổ xuống.
+   */
+  static groupTeacherPayrollsByTeacher({ payrolls = [], classes = [], teachers = [] } = {}) {
+    const teacherById = new Map();
+    (teachers || []).forEach((t) => {
+      const tid = String(t.id || t.code || '').trim();
+      if (tid) teacherById.set(tid, t);
+    });
+
+    const activeClassesByTeacher = new Map();
+    (classes || []).forEach((cls) => {
+      if (!cls || cls.isDeleted || cls.status === 'Deleted') return;
+      const tid = String(cls.teacherId || '').trim();
+      const cid = String(cls.id || cls.code || '').trim();
+      if (!tid || !cid) return;
+      if (!activeClassesByTeacher.has(tid)) {
+        activeClassesByTeacher.set(tid, new Map());
+      }
+      activeClassesByTeacher.get(tid).set(cid, {
+        classId: cid,
+        className: cls.name || cid,
+        studentCount: Array.isArray(cls.studentIds) ? cls.studentIds.length : 0,
+        isAssignedActive: true,
+      });
+    });
+
+    const groupsMap = new Map();
+    (payrolls || []).forEach((row) => {
+      if (!row) return;
+      const tid = String(row.teacherId || row.id || '').trim();
+      if (!tid) return;
+
+      if (!groupsMap.has(tid)) {
+        const teacherProfile = teacherById.get(tid);
+        groupsMap.set(tid, {
+          key: `GRP-${tid}`,
+          teacherId: tid,
+          teacherName: row.teacherName || teacherProfile?.name || tid,
+          teacherEmail: row.teacherEmail || teacherProfile?.email || '',
+          ratePerSession: Number(row.ratePerSession || teacherProfile?.hourlyRate || 0),
+          classMap: new Map(activeClassesByTeacher.get(tid) || []),
+          monthlyRecords: [],
+        });
+      }
+
+      const grp = groupsMap.get(tid);
+      grp.monthlyRecords.push(row);
+
+      if (Array.isArray(row.classBreakdown)) {
+        row.classBreakdown.forEach((cb) => {
+          const cid = String(cb?.classId || '').trim();
+          if (!cid) return;
+          const existing = grp.classMap.get(cid);
+          grp.classMap.set(cid, {
+            classId: cid,
+            className: existing?.className || cb.className || cid,
+            studentCount: existing?.studentCount || 0,
+            isAssignedActive: Boolean(existing?.isAssignedActive),
+          });
+        });
+      }
+    });
+
+    const result = Array.from(groupsMap.values()).map((grp) => {
+      const sortedRecords = [...grp.monthlyRecords].sort((a, b) =>
+        String(b.month || '').localeCompare(String(a.month || ''))
+      );
+
+      const statusCounts = {
+        [PAYROLL_STATUS.DRAFT_AUTO]: 0,
+        [PAYROLL_STATUS.REVIEWING]: 0,
+        [PAYROLL_STATUS.PENDING]: 0,
+        [PAYROLL_STATUS.APPROVED]: 0,
+        [PAYROLL_STATUS.PAID]: 0,
+      };
+
+      let totalSessions = 0;
+      let totalBonus = 0;
+      let totalDeduction = 0;
+      let totalSalary = 0;
+      let totalAdjustmentSlips = 0;
+      let totalAuditLogs = 0;
+      const sessionsByClass = new Map();
+
+      sortedRecords.forEach((r) => {
+        totalSessions += Number(r.totalSessions) || 0;
+        totalBonus += Number(r.bonus) || 0;
+        totalDeduction += Number(r.deduction) || 0;
+        totalSalary += Number(r.totalSalary) || 0;
+        totalAdjustmentSlips += Array.isArray(r.adjustmentSlips) ? r.adjustmentSlips.length : 0;
+        totalAuditLogs += Array.isArray(r.auditLogs) ? r.auditLogs.length : 0;
+        if (statusCounts[r.status] !== undefined) {
+          statusCounts[r.status] += 1;
+        }
+        if (Array.isArray(r.classBreakdown)) {
+          r.classBreakdown.forEach((cb) => {
+            const cid = String(cb?.classId || '').trim();
+            if (!cid) return;
+            sessionsByClass.set(cid, (sessionsByClass.get(cid) || 0) + (Number(cb.sessionsCount) || 0));
+          });
+        }
+      });
+
+      const activeClasses = Array.from(grp.classMap.values())
+        .map((c) => ({
+          ...c,
+          totalTaughtSessions: sessionsByClass.get(c.classId) || 0,
+        }))
+        .sort((a, b) => a.classId.localeCompare(b.classId));
+
+      const enrichedMonthlyRecords = sortedRecords.map((rec) => {
+        const { classRows, generalAdjustments } = this.buildClassRowsForPayroll(
+          rec,
+          activeClasses
+        );
+        return {
+          ...rec,
+          availableClasses: activeClasses,
+          classRows,
+          generalAdjustments,
+        };
+      });
+
+      return {
+        key: grp.key,
+        teacherId: grp.teacherId,
+        teacherName: grp.teacherName,
+        teacherEmail: grp.teacherEmail,
+        ratePerSession: sortedRecords[0]?.ratePerSession || grp.ratePerSession,
+        activeClasses,
+        monthsCount: enrichedMonthlyRecords.length,
+        monthsList: enrichedMonthlyRecords.map((r) => r.month).filter(Boolean),
+        latestMonth: enrichedMonthlyRecords[0]?.month || '',
+        totalSessions,
+        totalBonus,
+        totalDeduction,
+        totalSalary,
+        totalAdjustmentSlips,
+        totalAuditLogs,
+        statusCounts,
+        monthlyRecords: enrichedMonthlyRecords,
+      };
+    });
+
+    return result.sort((a, b) => a.teacherName.localeCompare(b.teacherName));
   }
 
   /**
@@ -304,6 +586,12 @@ export class PayrollAggregationService extends BaseModuleService {
       academic: 'Chuyên viên Giáo vụ',
       lesson_planner: 'Chuyên viên Soạn Giáo Án',
     };
+    const roleTitlesEn = {
+      director: 'Executive Director',
+      accountant: 'Chief Accountant',
+      academic: 'Academic Specialist',
+      lesson_planner: 'Lesson Plan Specialist',
+    };
 
     return staffUsers.map((u) => {
       const uid = String(u.id || u.code || '').trim();
@@ -321,6 +609,7 @@ export class PayrollAggregationService extends BaseModuleService {
         name: stored?.name || u.name || uid,
         role: roleKey,
         position: stored?.position || roleTitles[roleKey] || roleKey,
+        positionEn: stored?.positionEn || roleTitlesEn[roleKey] || roleKey,
         month: stored?.month || monthKey,
         managedClasses: stored?.managedClasses ?? activeClasses.length,
         managedStudents: stored?.managedStudents ?? totalStudents,

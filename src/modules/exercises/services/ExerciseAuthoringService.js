@@ -1,6 +1,27 @@
-import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
+import { buildUniqueExerciseId } from '../models/hubMultiSelect.model';
+
+function normalizeExercisePayload(data, actor, index = 0) {
+  const id = data.id || buildUniqueExerciseId(index);
+  const nowIso = new Date().toISOString();
+  const rawPayload = {
+    ...data,
+    id,
+    dueAt: data.dueAt || '',
+    description: data.description || '',
+    externalUrl: data.externalUrl || '',
+    manualContent: data.manualContent || '',
+    questions: data.questions || [],
+    isDeleted: false,
+    createdBy: data.createdBy || actor?.id || '',
+    createdByName: data.createdByName || actor?.name || '',
+    createdAt: data.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+  return Object.fromEntries(Object.entries(rawPayload).filter(([, v]) => v !== undefined));
+}
 
 export class ExerciseAuthoringService extends BaseModuleService {
   static COLLECTION_NAME = 'exercises';
@@ -12,37 +33,42 @@ export class ExerciseAuthoringService extends BaseModuleService {
   }
 
   static async save(data, actor) {
-    const id = data.id || `ex_${Date.now()}`;
-    const rawPayload = {
-      ...data,
-      id,
-      dueAt: data.dueAt || '',
-      description: data.description || '',
-      externalUrl: data.externalUrl || '',
-      manualContent: data.manualContent || '',
-      questions: data.questions || [],
-      isDeleted: false,
-      createdBy: data.createdBy || actor?.id || '',
-      createdByName: data.createdByName || actor?.name || '',
-      createdAt: data.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    const payload = Object.fromEntries(
-      Object.entries(rawPayload).filter(([, v]) => v !== undefined)
-    );
-    if (IS_FIREBASE_ENABLED && db) await setDoc(doc(db, this.COLLECTION_NAME, id), payload, { merge: true });
+    const payload = normalizeExercisePayload(data, actor, 0);
+    if (IS_FIREBASE_ENABLED && db) {
+      await setDoc(doc(db, this.COLLECTION_NAME, payload.id), payload, { merge: true });
+    }
     return payload;
+  }
+
+  static async saveBatch(itemsData = [], actor) {
+    const list = Array.isArray(itemsData) ? itemsData : [];
+    if (list.length === 0) return [];
+    const payloads = list.map((item, idx) => normalizeExercisePayload(item, actor, idx));
+    if (IS_FIREBASE_ENABLED && db) {
+      const batch = writeBatch(db);
+      for (const p of payloads) {
+        batch.set(doc(db, this.COLLECTION_NAME, p.id), p, { merge: true });
+      }
+      await batch.commit();
+    }
+    return payloads;
   }
 
   static async softDelete(id) {
     if (IS_FIREBASE_ENABLED && db && id) {
-      await setDoc(doc(db, this.COLLECTION_NAME, id), { isDeleted: true, deletedAt: new Date().toISOString() }, { merge: true });
+      await setDoc(
+        doc(db, this.COLLECTION_NAME, id),
+        { isDeleted: true, deletedAt: new Date().toISOString() },
+        { merge: true }
+      );
     }
   }
 
   static scope(records, user) {
     if (['admin', 'director', 'academic'].includes(user?.role)) return records;
-    if (user?.role === 'teacher') return records.filter((item) => item.createdBy === user.id || item.teacherId === user.id);
+    if (user?.role === 'teacher') {
+      return records.filter((item) => item.createdBy === user.id || item.teacherId === user.id);
+    }
     return records.filter((item) => item.status === 'PUBLISHED');
   }
 }

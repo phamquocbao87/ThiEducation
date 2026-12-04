@@ -451,6 +451,13 @@ service cloud.firestore {
       allow write: if isManager() || isTeacher() || (isStudent() && request.resource.data.studentId == myUserId());
     }
 
+    match /student_practice_summaries/{summaryId} {
+      allow read: if myRole() in ['admin', 'director', 'academic'] ||
+        (isStudent() && resource.data.studentId == myUserId()) ||
+        (isTeacher() && isClassTeacher(resource.data.classId));
+      allow write: if false;
+    }
+
     match /homeworks/{hwId} {
       allow read: if isActive();
       allow write: if isManager() || isTeacher() || (isStudent() && request.resource.data.studentId == myUserId());

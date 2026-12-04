@@ -4,6 +4,13 @@ import {
   getSessionFeedbackWindowState,
   resolveSessionEndMs,
 } from '../utils/classSessionUtils.js';
+import {
+  canManageLessonHubActivities,
+  LESSON_HUB_USAGE_MODES,
+  resolveLessonPlanHubActivities,
+} from '../practice-hub/lessonHubActivity.model.js';
+
+export { canManageLessonHubActivities, LESSON_HUB_USAGE_MODES };
 
 export const PRESENCE = Object.freeze({ ONLINE: 'ONLINE', OFFLINE: 'OFFLINE', UNMARKED: 'UNMARKED' });
 export const ATTENTION_STATUS = Object.freeze({ FOCUSED: 'FOCUSED', DISTRACTED: 'DISTRACTED' });
@@ -210,7 +217,7 @@ export const buildQuickNote = (cls, old = {}, studentId, noteData = {}, actor, n
   };
 };
 
-export const buildLessonPlan = (cls, planData = {}, actor, now = Date.now()) => {
+export const buildLessonPlan = (cls, planData = {}, actor, now = Date.now(), previousPlan = null) => {
   if (!cls?.id) throw new Error('INVALID_CLASS');
   const sessionIndex = Math.max(1, Number(planData.sessionIndex) || 1);
   const status = planData.status === LESSON_PLAN_STATUS.DRAFT ? LESSON_PLAN_STATUS.DRAFT : LESSON_PLAN_STATUS.READY;
@@ -227,6 +234,12 @@ export const buildLessonPlan = (cls, planData = {}, actor, now = Date.now()) => 
           pageLocation: String(m.pageLocation || '').trim(),
         }))
     : [];
+
+  const attachedHubActivities = resolveLessonPlanHubActivities(
+    planData,
+    actor?.role || '',
+    previousPlan
+  );
 
   return {
     id: `LP_${cls.id}_SESSION_${sessionIndex}`,
@@ -248,6 +261,7 @@ export const buildLessonPlan = (cls, planData = {}, actor, now = Date.now()) => 
     writingDailyTime: String(planData.writingDailyTime || '30+ mins').trim(),
     slideLink: String(planData.slideLink || '').trim(),
     attachedMaterials,
+    attachedHubActivities,
     teacherNotes: String(planData.teacherNotes || '').trim(),
     status,
     authorId: actor.id,

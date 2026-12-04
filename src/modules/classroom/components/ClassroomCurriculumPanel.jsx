@@ -30,10 +30,12 @@ import {
   PlusOutlined,
   ReadOutlined,
   RightOutlined,
+  RocketOutlined,
   SafetyCertificateOutlined,
   UploadOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
+import { message } from 'antd';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 import { FormattedText } from '../../../shared/components/controls';
@@ -41,7 +43,15 @@ import { ClassRecordingsDirectoryCard } from '../../../shared/components/ClassRe
 import { PrivateMaterialPreviewModal } from '../../../shared/components/PrivateMaterialPreviewModal';
 import { TeacherSessionNoteBox } from '../../../shared/components/TeacherSessionNoteBox';
 import { TeacherSessionNoteService } from '../../../shared/services/TeacherSessionNoteService';
-import { LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
+import { canManageLessonHubActivities, LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
+import {
+  buildLessonHubAssignmentId,
+  buildLessonHubExerciseId,
+  formatGradeShortLabel,
+  LESSON_HUB_USAGE_MODES,
+  PracticeHubBridgeService,
+  PracticeHubEmbedDrawer,
+} from '../../../shared/practice-hub';
 import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
 import { MaterialPreviewModal } from '../../materials/components/MaterialPreviewModal';
 import { SessionRecordingUploadModal } from '../../materials/components/SessionRecordingUploadModal';
@@ -78,6 +88,68 @@ export const ClassroomCurriculumPanel = ({
   const [recordingUploadTarget, setRecordingUploadTarget] = useState(null);
   const [privatePreviewMaterial, setPrivatePreviewMaterial] = useState(null);
   const [sessionNotesMap, setSessionNotesMap] = useState({});
+  const [hubEmbedState, setHubEmbedState] = useState({ url: '', title: '', badge: '' });
+
+  const canProjectHubInClass = canManageLessonHubActivities(userRole);
+
+  useEffect(() => {
+    const onHubCompleted = (ev) => {
+      if (ev?.data?.type === 'LAK_PRACTICE_COMPLETED' && !ev?.data?.data?.isPreview) {
+        message.success(
+          isEnglish
+            ? 'Homework submitted! Your score has been saved to your class gradebook.'
+            : 'Đã hoàn thành bài tập về nhà! Điểm số của con đã lưu vào bảng điểm lớp học.'
+        );
+      }
+    };
+    window.addEventListener('message', onHubCompleted);
+    return () => window.removeEventListener('message', onHubCompleted);
+  }, [isEnglish]);
+
+  const handleLaunchLessonHubActivity = async (act, { asStudentHomework = false } = {}) => {
+    if (!act?.lakSkillId) return;
+    try {
+      const isQc =
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('qcTest') === '1';
+      const exId = buildLessonHubExerciseId(cls?.id, selectedSession, act.lakSkillId);
+      const asgId = buildLessonHubAssignmentId(cls?.id, selectedSession, act.lakSkillId);
+      const url = await PracticeHubBridgeService.createSignedLaunchUrl({
+        classId: cls?.id || '',
+        skillId: act.lakSkillId,
+        assignmentId: asStudentHomework ? asgId : '',
+        exerciseId: asStudentHomework ? exId : '',
+        preview: !asStudentHomework,
+        embed: !isMobile,
+        qcTest: isQc,
+      });
+
+      if (isMobile) {
+        window.location.assign(url);
+      } else {
+        setHubEmbedState({
+          url,
+          title: act.title,
+          badge: asStudentHomework
+            ? isEnglish
+              ? `Session ${selectedSession} Homework`
+              : `Bài Tập Về Nhà Buổi ${selectedSession}`
+            : isStudent
+              ? isEnglish
+                ? 'Self-Practice Replay'
+                : 'Ôn Lại Bài Trên Lớp'
+              : isEnglish
+                ? 'Live Class Projection'
+                : 'Trình Chiếu Dạy Lớp',
+        });
+      }
+    } catch (err) {
+      message.error(
+        err?.message ||
+          (isEnglish ? 'Unable to open LAK Hub activity' : 'Không thể mở bài tập tương tác LAK Hub')
+      );
+    }
+  };
 
   // 1. Tự động tính toán các buổi học thực tế của lớp theo thời khóa biểu (hỗ trợ nhập động số buổi hoặc mặc định 12 buổi)
   const totalSessionsCount = useMemo(() => {
@@ -909,6 +981,118 @@ export const ClassroomCurriculumPanel = ({
                     );
                   })()}
 
+                  {/* Hoạt động & Bài tập tương tác LAK Hub (IXL) đính kèm buổi học */}
+                  {Array.isArray(realPlan.attachedHubActivities) &&
+                    realPlan.attachedHubActivities.length > 0 && (
+                      <div
+                        data-testid="lesson-plan-attached-hub-activities"
+                        style={{
+                          backgroundColor: '#f0f9ff',
+                          border: '1px solid #93c5fd',
+                          borderRadius: 8,
+                          padding: 12,
+                        }}
+                      >
+                        <Text strong style={{ fontSize: 12, color: '#0369a1', display: 'block', marginBottom: 6 }}>
+                          🎮{' '}
+                          {isEnglish
+                            ? `Interactive Exercises & Games (${realPlan.attachedHubActivities.length}):`
+                            : `Bài Tập & Trò Chơi Tương Tác LAK Hub (${realPlan.attachedHubActivities.length}):`}
+                        </Text>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {realPlan.attachedHubActivities.map((act) => {
+                            const isHw = act.usageMode === LESSON_HUB_USAGE_MODES.HOMEWORK;
+                            const isGame = act.activityKind === 'GAME';
+                            return (
+                              <div
+                                key={act.lakSkillId}
+                                data-testid={`classroom-hub-activity-${act.lakSkillId}`}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  flexWrap: 'wrap',
+                                  gap: 8,
+                                  padding: '7px 10px',
+                                  borderRadius: 8,
+                                  backgroundColor: '#ffffff',
+                                  border: '1px solid #bfdbfe',
+                                }}
+                              >
+                                <div style={{ flex: 1, minWidth: 160 }}>
+                                  <Space size={4} wrap style={{ marginBottom: 2 }}>
+                                    <Tag color={isHw ? 'green' : 'cyan'} style={{ margin: 0, fontSize: 10, fontWeight: 700 }}>
+                                      {isHw
+                                        ? isEnglish
+                                          ? '🏠 HOMEWORK'
+                                          : '🏠 BÀI VỀ NHÀ'
+                                        : isEnglish
+                                          ? '🎯 IN-CLASS'
+                                          : '🎯 TRÊN LỚP'}
+                                    </Tag>
+                                    <Tag color={isGame ? 'gold' : 'geekblue'} style={{ margin: 0, fontSize: 10 }}>
+                                      {formatGradeShortLabel(act, isEnglish)} •{' '}
+                                      {isGame
+                                        ? isEnglish
+                                          ? '5-Scene Game'
+                                          : 'Game 5 cảnh'
+                                        : `${act.itemCount || 10} ${isEnglish ? 'items' : 'câu'}`}
+                                    </Tag>
+                                  </Space>
+                                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a' }}>
+                                    {act.title}
+                                  </div>
+                                </div>
+
+                                {isStudent ? (
+                                  <Button
+                                    size="small"
+                                    type={isHw ? 'primary' : 'default'}
+                                    icon={<RocketOutlined />}
+                                    data-testid={`btn-student-launch-lesson-hub-${act.lakSkillId}`}
+                                    onClick={() =>
+                                      handleLaunchLessonHubActivity(act, { asStudentHomework: isHw })
+                                    }
+                                    style={{
+                                      borderRadius: 7,
+                                      minHeight: isMobile ? 38 : 30,
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    {isHw
+                                      ? isEnglish
+                                        ? 'Do Homework'
+                                        : 'Làm Bài Về Nhà'
+                                      : isEnglish
+                                        ? 'Replay Practice'
+                                        : 'Ôn Lại Bài'}
+                                  </Button>
+                                ) : canProjectHubInClass ? (
+                                  <Button
+                                    size="small"
+                                    type="primary"
+                                    ghost
+                                    icon={<PlayCircleOutlined />}
+                                    data-testid={`btn-project-lesson-hub-${act.lakSkillId}`}
+                                    onClick={() =>
+                                      handleLaunchLessonHubActivity(act, { asStudentHomework: false })
+                                    }
+                                    style={{
+                                      borderRadius: 7,
+                                      minHeight: isMobile ? 38 : 30,
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    {isEnglish ? 'Project in Class' : 'Mở Chiếu Dạy Lớp'}
+                                  </Button>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                   {/* Slide link nếu có */}
                   {realPlan.slideLink && (
                     <div style={{ backgroundColor: '#ffffff', border: '1px solid #f0f0f0', borderRadius: 8, padding: 10 }}>
@@ -1309,6 +1493,14 @@ export const ClassroomCurriculumPanel = ({
           onLogUpdated={handleReadingLogUpdated}
         />
       )}
+
+      {/* Drawer Trình Chiếu Bài Tập & Game Tương Tác LAK Hub Ngay Trong Phòng Học */}
+      <PracticeHubEmbedDrawer
+        url={hubEmbedState.url}
+        title={hubEmbedState.title}
+        modeBadge={hubEmbedState.badge}
+        onClose={() => setHubEmbedState({ url: '', title: '', badge: '' })}
+      />
     </div>
   );
 };

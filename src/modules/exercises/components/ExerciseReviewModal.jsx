@@ -85,6 +85,33 @@ export const ExerciseReviewModal = ({
         </div>
       </div>
 
+      {(attempt.isHubLinked || attempt.answers?.__hubAttempt) && (
+        <Card
+          size="small"
+          data-testid="review-hub-attempt-summary"
+          style={{ marginBottom: 12, borderRadius: 10, backgroundColor: '#f0f9ff', border: '1px solid #93c5fd' }}
+          title={
+            isEnglish
+              ? '🚀 LAK Exercise & Game Hub — Server-Graded Result'
+              : '🚀 Kết Quả Chấm Tự Động Từ Thư Viện LAK Hub'
+          }
+        >
+          <Space wrap size={[8, 8]}>
+            <Tag color="geekblue">{attempt.answers?.__hubAttempt?.lakSkillId || exercise?.hubRef?.lakSkillId}</Tag>
+            <Tag color="green">
+              {isEnglish ? 'Accuracy' : 'Độ chính xác'}: {attempt.answers?.__hubAttempt?.accuracyPct ?? 0}% (
+              {attempt.answers?.__hubAttempt?.correctCount ?? 0}/{attempt.answers?.__hubAttempt?.totalItems ?? 0})
+            </Tag>
+            <Tag color="purple">
+              LAK Mastery: {attempt.answers?.__hubAttempt?.masteryScore ?? 0}/100
+            </Tag>
+            <Tag color="gold">
+              ⭐ {attempt.answers?.__hubAttempt?.starsEarned ?? attempt.rewards?.stars ?? 0}/3
+            </Tag>
+          </Space>
+        </Card>
+      )}
+
       {(isManual || attempt.answers?.__manualCompletionNote) && (
         <Card
           size="small"

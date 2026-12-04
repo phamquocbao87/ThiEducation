@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { AUTO_GRADED_TYPES, QUESTION_TYPES } from '../models/exercise.model';
@@ -11,6 +11,17 @@ export class ExerciseAttemptService extends BaseModuleService {
     if (!IS_FIREBASE_ENABLED || !db) return [];
     const snap = await getDocs(collection(db, this.COLLECTION_NAME));
     return snap.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => !item.isDeleted);
+  }
+  static async getForUser(user) {
+    if (!IS_FIREBASE_ENABLED || !db || !user) return [];
+    if (user.role === 'student') {
+      const uid = user.id || user.code;
+      if (!uid) return [];
+      const q = query(collection(db, this.COLLECTION_NAME), where('studentId', '==', uid));
+      const snap = await getDocs(q);
+      return snap.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => !item.isDeleted);
+    }
+    return this.getAll();
   }
   static async softDelete(id) {
     if (IS_FIREBASE_ENABLED && db && id) {

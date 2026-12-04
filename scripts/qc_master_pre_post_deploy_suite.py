@@ -325,8 +325,13 @@ def check_contracts_payroll_aggregation_ft_20261202_04(browser, base_url, shot_d
                 timeout=15000,
             )
             page.wait_for_timeout(600)
+            assert_no_overflow(page, vp['width'], f'FT-20261202-04 {vp_name} collapsed')
+            exp_loc = page.locator('[data-testid="teacher-expanded-months-GV952"]')
+            if not (exp_loc.count() > 0 and exp_loc.first.is_visible()):
+                page.locator('[data-testid="btn-toggle-teacher-GV952"]').first.click()
+                page.wait_for_timeout(400)
             body_txt = page.locator('body').inner_text()
-            assert '2026-11' in body_txt and '10,005,000' in body_txt or '10.005.000' in body_txt, (
+            assert '2026-11' in body_txt and ('10,005,000' in body_txt or '10.005.000' in body_txt), (
                 f'[FT-20261202-04] Missing aggregated Teacher Maj 2026-11 salary on {vp_name}'
             )
             assert_no_overflow(page, vp['width'], f'FT-20261202-04 {vp_name}')
@@ -580,6 +585,12 @@ def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=No
                 f'[FT-20261203-01] {role_label} missing Segmented status "{prefix}" in {seg_texts}'
             )
         assert_no_overflow(page, 1366, f'FT-20261203-01 {role_label} Desktop')
+        exp_loc = page.locator('[data-testid="teacher-expanded-months-GV952"]')
+        if not (exp_loc.count() > 0 and exp_loc.first.is_visible()):
+            toggle_btn = page.locator('[data-testid="btn-toggle-teacher-GV952"]')
+            if toggle_btn.count() > 0:
+                toggle_btn.first.click()
+                page.wait_for_timeout(400)
 
     def get_id_token(page):
         return page.evaluate(
@@ -1115,6 +1126,237 @@ def check_tab5_planner_roadmap_and_teacher_note_fb_20261203_02(browser, base_url
     print('  [PASS] FB-20261203-02: Inline multi-session roadmap on /lesson-plans, Teacher handover notes & Student 100% isolation verified')
 
 
+def check_federated_practice_hub_ft_20261203_03(browser, base_url, shot_dir=None):
+    """FT-20261203-03: Federated LakExerciseHub Banner, Dual-Launch UX (Desktop + Mobile 390px) & Accountant isolation."""
+    # 1. Student HV196 Desktop 1366x840 + Mobile 390x844
+    ctx_stu = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_lang_init(ctx_stu, lang='en')
+    p_stu = ctx_stu.new_page()
+    try:
+        login_sso(p_stu, base_url, 'HV196')
+        p_stu.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        banner = p_stu.locator('[data-testid="practice-hub-banner-card"]').first
+        banner.wait_for(state='visible', timeout=20000)
+        assert p_stu.locator('[data-testid="btn-launch-practice-hub-fullscreen"]').is_visible(), (
+            '[FT-20261203-03] Missing Fullscreen Hub button on Desktop'
+        )
+        assert p_stu.locator('[data-testid="btn-launch-practice-hub-embed"]').is_visible(), (
+            '[FT-20261203-03] Missing Quick Practice Embed button on Desktop'
+        )
+        assert '2,476' in banner.inner_text(), '[FT-20261203-03] Expected 2,476 Wonders skills badge'
+        assert_no_overflow(p_stu, 1366, 'FT-20261203-03 Student /english-exercises Desktop')
+        save_shot(p_stu, shot_dir, 'ft_20261203_03_practice_hub_banner_desktop.png')
+
+        p_stu.set_viewport_size({'width': 390, 'height': 844})
+        p_stu.wait_for_timeout(450)
+        assert p_stu.locator('[data-testid="btn-launch-practice-hub-embed"]').count() == 0, (
+            '[FT-20261203-03] Embed button must hide on Mobile 390px'
+        )
+        assert p_stu.locator('[data-testid="btn-launch-practice-hub-fullscreen"]').is_visible()
+        assert_no_overflow(p_stu, 390, 'FT-20261203-03 Student /english-exercises Mobile 390px')
+        save_shot(p_stu, shot_dir, 'ft_20261203_03_practice_hub_banner_mobile.png')
+    finally:
+        ctx_stu.close()
+
+    # 2. Accountant ACC330 strictly isolated from Practice Hub banner
+    ctx_acc = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_lang_init(ctx_acc, lang='en')
+    p_acc = ctx_acc.new_page()
+    try:
+        login_sso(p_acc, base_url, 'ACC330')
+        p_acc.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        p_acc.wait_for_timeout(1500)
+        assert p_acc.locator('[data-testid="practice-hub-banner-card"]').count() == 0, (
+            '[FT-20261203-03] Accountant ACC330 must NOT see PracticeHubBannerCard!'
+        )
+    finally:
+        ctx_acc.close()
+
+    print('  [PASS] FT-20261203-03: Federated LakExerciseHub Dual-Launch Banner (Desktop + Mobile 390px) & RBAC verified')
+
+
+def check_hub_linked_exercise_import_ft_20261204_01(browser, base_url, shot_dir=None):
+    """FT-20261204-01: ExerciseBuilderModal Import LAK Hub tab (HUB_LINKED), Desktop+Mobile 390px & Student error-free load."""
+    # 1. Teacher GV952 opens Create Exercise -> Import LAK Hub (Desktop 1366x840 + Mobile 390x844)
+    ctx_gv = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_lang_init(ctx_gv, lang='en')
+    p_gv = ctx_gv.new_page()
+    try:
+        login_sso(p_gv, base_url, 'GV952')
+        p_gv.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        p_gv.wait_for_timeout(2000)
+        p_gv.get_by_role('button', name='Create Exercise').click()
+        p_gv.locator('[data-testid="mode-hub-linked"]').wait_for(state='visible', timeout=12000)
+        p_gv.locator('[data-testid="mode-hub-linked"]').click()
+        p_gv.locator('[data-testid="hub-catalog-picker-panel"]').wait_for(state='visible', timeout=12000)
+        assert_no_overflow(p_gv, 1366, 'FT-20261204-01 ExerciseBuilderModal Import LAK Hub Desktop')
+        save_shot(p_gv, shot_dir, 'ft_20261204_01_import_lak_hub_modal_desktop.png')
+
+        p_gv.set_viewport_size({'width': 390, 'height': 844})
+        p_gv.wait_for_timeout(400)
+        assert_no_overflow(p_gv, 390, 'FT-20261204-01 ExerciseBuilderModal Import LAK Hub Mobile 390px')
+        p_gv.keyboard.press('Escape')
+    finally:
+        ctx_gv.close()
+
+    # 2. Student HV196 loads /english-exercises with ZERO permission error toasts
+    ctx_stu = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_lang_init(ctx_stu, lang='en')
+    p_stu = ctx_stu.new_page()
+    try:
+        login_sso(p_stu, base_url, 'HV196')
+        p_stu.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        p_stu.wait_for_timeout(2200)
+        err_toasts = p_stu.locator('.ant-message-error').all_inner_texts()
+        assert len(err_toasts) == 0, f'[FT-20261204-01] Student /english-exercises threw error toast: {err_toasts}'
+    finally:
+        ctx_stu.close()
+
+    print('  [PASS] FT-20261204-01: ExerciseBuilderModal Import LAK Hub (HUB_LINKED) & Student 0-error load verified')
+
+
+def check_exercise_builder_topic_sort_fb_20261204_03(browser, base_url, shot_dir=None):
+    """FB-20261204-03 & FT-20261204-02: 2-Column Studio ExerciseBuilderModal, 6-Topic Grouped Hub Picker, Multi-Select Cart & 1-Click Class Assign."""
+    subprocess.run(
+        [
+            'node',
+            '--test',
+            'src/modules/exercises/models/hubCatalogSort.model.test.js',
+            'src/modules/exercises/models/hubMultiSelect.model.test.js',
+            'src/shared/practice-hub/lessonHubActivity.model.test.js',
+        ],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        check=True,
+    )
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_lang_init(ctx, lang='vi')
+    page = ctx.new_page()
+    try:
+        login_sso(page, base_url, 'GV952')
+        page.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        page.wait_for_timeout(2000)
+        page.locator("button:has-text('Tạo Bài Tập')").click()
+        phonics_sec = page.locator('[data-testid="hub-topic-section-PHONICS"]')
+        phonics_sec.wait_for(state='visible', timeout=15000)
+
+        # 1. Verify Desktop 2-Column side-by-side Studio layout
+        picker_box = page.locator('[data-testid="hub-catalog-picker-panel"]').bounding_box()
+        side_box = page.locator('[data-testid="exercise-settings-side-card"]').bounding_box()
+        assert picker_box and side_box and side_box['x'] > picker_box['x'] + 250, (
+            '[FB-20261204-03] Expected 2-Column side-by-side ExerciseBuilderModal on Desktop'
+        )
+
+        # 2. Verify Natural Pedagogical Sort (Pre-K first, never G12) & Zero Technical LAK-* ID leak
+        first_card_txt = phonics_sec.locator('[data-testid^="hub-picker-card-"]').first.inner_text()
+        assert 'Pre-K' in first_card_txt and 'LAK-' not in first_card_txt, (
+            f'[FB-20261204-03] Expected Pre-K first & zero LAK-* technical ID on card, got: {first_card_txt}'
+        )
+
+        # 3. Verify Single-Select auto-title + Taught-level chip + +2d Due Date preset
+        page.locator('text=Khối đang dạy').click()
+        page.locator('[data-testid="hub-topic-chip-GRAMMAR"]').click()
+        page.wait_for_timeout(250)
+        select_btns = page.locator('[data-testid^="btn-select-hub-"]')
+        select_btns.nth(0).click()
+        page.locator('[data-testid="due-preset-2d"]').click()
+        page.wait_for_timeout(200)
+        assert '[Lớp 5]' in page.locator('[data-testid="input-exercise-title"]').input_value(), (
+            '[FB-20261204-03] Selecting G5 Hub skill must auto-fill clean [Lớp 5] title'
+        )
+        assert 'T21:00' in page.locator('[data-testid="input-exercise-due-at"]').input_value(), (
+            '[FB-20261204-03] +2 days preset chip must populate dueAt input'
+        )
+
+        # 4. [FT-20261204-02] Multi-Select 2nd skill -> Cart appears + RBAC Instant Multi-Class CTA
+        select_btns.nth(1).click()
+        page.wait_for_timeout(250)
+        assert page.locator('[data-testid="selected-hub-cart-list"]').is_visible(), (
+            '[FT-20261204-02] Multi-select cart list must appear when >= 2 Hub items selected'
+        )
+        assert 'Đã chọn 2' in page.locator('[data-testid="hub-selected-count-tag"]').inner_text(), (
+            '[FT-20261204-02] Selected badge must read Đã chọn 2'
+        )
+        page.locator('[data-testid="btn-instant-select-all-classes"]').click()
+        page.wait_for_timeout(200)
+        cta_txt = page.locator('[data-testid="btn-save-exercise"]').inner_text()
+        assert 'Lưu & Giao 2 Bài' in cta_txt, (
+            f'[FT-20261204-02] Expected dynamic Save & Assign CTA, got: {cta_txt}'
+        )
+
+        assert_no_overflow(page, 1366, 'FB-20261204-03 & FT-20261204-02 ExerciseBuilderModal Desktop')
+        save_shot(page, shot_dir, 'fb_20261204_03_exercise_builder_topic_studio_desktop.png')
+
+        # 5. Mobile 390x844 Zero Overflow-X with Multi-Select Cart populated
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.wait_for_timeout(350)
+        assert_no_overflow(page, 390, 'FT-20261204-02 ExerciseBuilderModal Multi-Select Mobile 390px')
+        page.keyboard.press('Escape')
+    finally:
+        ctx.close()
+
+    print('  [PASS] FB-20261204-03 & FT-20261204-02: 2-Col Studio, 6-Topic Sort, Multi-Select Cart & 1-Click Class Assign verified')
+
+
+def check_teacher_grouped_payroll_fb_20261204_01(browser, base_url, shot_dir=None):
+    """FB-20261204-01 & FB-20261204-02: Teacher-grouped collapsible payroll + separate per-class rows & per-class bonus/deduction modal."""
+    for vp_name, vp in (('desktop', {'width': 1366, 'height': 840}), ('mobile', {'width': 390, 'height': 844})):
+        ctx = browser.new_context(viewport=vp)
+        set_english_init(ctx)
+        page = ctx.new_page()
+        try:
+            login_sso(page, base_url, 'ADM001')
+            page.goto(f'{base_url}/contracts-payroll', wait_until='domcontentloaded', timeout=45000)
+            page.locator('[data-testid="contracts-payroll-page"]').wait_for(state='visible', timeout=15000)
+            page.locator('[data-testid="btn-toggle-teacher-GV952"]').wait_for(state='visible', timeout=15000)
+
+            # 1. Collapsed by default, yet active classes (LH002, LH004) remain visible right on the teacher summary
+            assert page.locator('[data-testid="teacher-expanded-months-GV952"]').count() == 0, (
+                f'[FB-20261204-01] Teacher group must start collapsed on {vp_name}'
+            )
+            assert page.locator('[data-testid="teacher-active-class-LH002"]').first.is_visible(), (
+                f'[FB-20261204-01] Active class LH002 must stay visible when collapsed on {vp_name}'
+            )
+            assert page.locator('[data-testid="teacher-active-class-LH004"]').first.is_visible(), (
+                f'[FB-20261204-01] Active class LH004 must stay visible when collapsed on {vp_name}'
+            )
+            create_btn_txt = page.locator('[data-testid="btn-create-contract"]').inner_text()
+            assert '+ +' not in create_btn_txt, f'[FB-20261204-01] Double plus sign found: {create_btn_txt}'
+            assert_no_overflow(page, vp['width'], f'FB-20261204-01 {vp_name} collapsed')
+
+            # 2. [FB-20261204-02] Click expand -> verify separate rows per class (LH002 & LH004) & per-class adjust modal
+            page.locator('[data-testid="btn-toggle-teacher-GV952"]').first.click()
+            page.locator('[data-testid="teacher-expanded-months-GV952"]').wait_for(state='visible', timeout=8000)
+            exp_txt = page.locator('[data-testid="teacher-expanded-months-GV952"]').inner_text()
+            assert '2026-11' in exp_txt, f'[FB-20261204-01] Expanded view missing 2026-11 period on {vp_name}'
+            assert page.locator('[data-testid="payroll-class-row-PAY-GV952-202611-LH002"]').is_visible(), (
+                f'[FB-20261204-02] Missing dedicated class row LH002 in 2026-11 on {vp_name}'
+            )
+            assert page.locator('[data-testid="payroll-class-row-PAY-GV952-202611-LH004"]').is_visible(), (
+                f'[FB-20261204-02] Missing dedicated class row LH004 in 2026-11 on {vp_name}'
+            )
+
+            # Open Adjust Modal directly from LH004 row -> verify LH004 is preselected
+            page.locator('[data-class-adjust="PAY-GV952-202611-LH004"]').first.click()
+            modal = page.locator('.ant-modal').filter(has=page.locator('[data-testid="select-adjust-class"]')).first
+            modal.wait_for(state='visible', timeout=8000)
+            assert 'LH004' in modal.inner_text(), f'[FB-20261204-02] Adjust modal did not preselect LH004 on {vp_name}'
+            modal.get_by_role('button', name='Done / Close').click()
+            modal.wait_for(state='hidden', timeout=8000)
+
+            assert_no_overflow(page, vp['width'], f'FB-20261204-02 {vp_name} expanded')
+            save_shot(page, shot_dir, f'fb_20261204_02_per_class_payroll_{vp_name}.png')
+
+            page.locator('[data-testid="btn-toggle-teacher-GV952"]').first.click()
+            page.wait_for_timeout(300)
+            exp_after = page.locator('[data-testid="teacher-expanded-months-GV952"]')
+            assert not (exp_after.count() > 0 and exp_after.first.is_visible()), (
+                f'[FB-20261204-01] Teacher group failed to collapse back on {vp_name}'
+            )
+        finally:
+            ctx.close()
+    print('  [PASS] FB-20261204-01 & FB-20261204-02: Teacher-grouped payroll + separate per-class rows & per-class bonus/deduction verified')
+
+
 def run_master_suite(base_url: str, shot_dir: str = None):
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
@@ -1164,8 +1406,12 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_reading_timer_post_class_bug_20261202_03(browser, base_url, shot_dir)
             check_conduct_score_post_read_bug_20261202_04(browser, base_url, shot_dir)
             check_contracts_payroll_aggregation_ft_20261202_04(browser, base_url, shot_dir)
+            check_teacher_grouped_payroll_fb_20261204_01(browser, base_url, shot_dir)
             check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir)
             check_tab5_planner_roadmap_and_teacher_note_fb_20261203_02(browser, base_url, shot_dir)
+            check_federated_practice_hub_ft_20261203_03(browser, base_url, shot_dir)
+            check_hub_linked_exercise_import_ft_20261204_01(browser, base_url, shot_dir)
+            check_exercise_builder_topic_sort_fb_20261204_03(browser, base_url, shot_dir)
             check_unified_lesson_plan_editor_fb_20261202_01(browser, base_url, shot_dir)
             check_tiptap_eval_session_switch(browser, base_url, shot_dir)
             check_phase1_auth_resilience(browser, base_url, shot_dir)
@@ -1361,6 +1607,17 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             p_aca.wait_for_selector('[data-testid="input-reading-lesson-goals"]', timeout=12000)
             assert p_aca.locator('[data-testid="input-writing-lesson-goals"]').is_visible(), '[FAIL WT34-04] Missing Writing Lesson Goals textarea!'
             assert p_aca.locator('textarea[data-testid="input-lesson-plan-title"]').is_visible(), '[FAIL WT34-05] Missing multiline Text Set & Essential Questions textarea!'
+            # [FT-20261204-03] Academic sees LAK Hub Lesson Plan Import selector & auto-detects Wonders Grade 5 on LH004
+            assert p_aca.locator('[data-testid="lesson-hub-selector-box"]').is_visible(), '[FT-20261204-03] Academic ACA404 must see lesson-hub-selector-box!'
+            p_aca.locator('[data-testid="btn-open-lesson-hub-picker"]').click()
+            p_aca.locator('[data-testid="hub-catalog-picker-panel"]').wait_for(state='visible', timeout=12000)
+            p_aca.wait_for_timeout(400)
+            aca_lvl_txt = p_aca.locator('[data-testid="hub-picker-level-select"]').inner_text()
+            assert 'Grade 5' in aca_lvl_txt or 'Lớp 5' in aca_lvl_txt, (
+                f'[FT-20261204-03] Expected auto class level Grade 5 on LH004, got: {aca_lvl_txt}'
+            )
+            p_aca.locator('[data-testid="btn-done-lesson-hub-picker"]').click()
+            p_aca.wait_for_timeout(250)
             # FT-20261201-02: keep an unsaved draft through the classroom clock's rerenders.
             # Cancel the modal and never write the marker into the live DEV database.
             draft = 'QC unsaved draft — 3.5 second retention'

@@ -147,16 +147,27 @@ export class TeacherPayrollService extends BaseModuleService {
     const adjustmentReason =
       list.length > 0
         ? list
-            .map((s) => `${s.type === ADJUSTMENT_SLIP_TYPES.INCREASE ? '+' : '-'}${Number(s.amount).toLocaleString('vi-VN')}đ: ${s.reason}`)
+            .map((s) => {
+              const clsTag = s.classId && s.classId !== 'GENERAL' ? `[${s.classId}] ` : '';
+              return `${clsTag}${s.type === ADJUSTMENT_SLIP_TYPES.INCREASE ? '+' : '-'}${Number(s.amount).toLocaleString('vi-VN')}đ: ${s.reason}`;
+            })
             .join(' | ')
         : '';
     return { bonus, deduction, adjustmentReason };
   }
 
   /**
-   * Bước 1A (Giáo vụ): Thêm 1 phiếu điều chỉnh Tăng (+) hoặc Giảm (-) lương có lý do & ghi Audit Log
+   * Bước 1A (Giáo vụ): Thêm 1 phiếu điều chỉnh Tăng (+) hoặc Giảm (-) lương theo từng lớp có lý do & ghi Audit Log
    */
-  static async addAdjustmentSlip({ payrollRow, type, amount, reason = '', actor }) {
+  static async addAdjustmentSlip({
+    payrollRow,
+    classId = '',
+    className = '',
+    type,
+    amount,
+    reason = '',
+    actor,
+  }) {
     if (!payrollRow) throw new Error('Thiếu thông tin phiếu lương.');
     if ([PAYROLL_STATUS.APPROVED, PAYROLL_STATUS.PAID].includes(payrollRow.status)) {
       throw new Error('Phiếu lương đã được Giám đốc duyệt hoặc đã chi, không thể chỉnh sửa.');
@@ -179,8 +190,13 @@ export class TeacherPayrollService extends BaseModuleService {
     const prevDeduction = Number(payrollRow.deduction) || 0;
     const prevTotal = Number(payrollRow.totalSalary) || 0;
 
+    const cleanClassId = String(classId || '').trim();
+    const cleanClassName = String(className || '').trim();
+
     const newSlip = {
       id: `ADJ-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      classId: cleanClassId && cleanClassId !== 'GENERAL' ? cleanClassId : '',
+      className: cleanClassName,
       type: slipType,
       amount: cleanAmount,
       reason: cleanReason,
@@ -218,7 +234,7 @@ export class TeacherPayrollService extends BaseModuleService {
       newTotalSalary: nextTotal,
       previousStatus: payrollRow.status || PAYROLL_STATUS.DRAFT_AUTO,
       newStatus: nextStatus,
-      reason: `[${slipType === ADJUSTMENT_SLIP_TYPES.INCREASE ? 'Tăng +' : 'Giảm -'}${cleanAmount.toLocaleString('vi-VN')}đ] ${cleanReason}`,
+      reason: `[${newSlip.classId ? `Lớp ${newSlip.classId} • ` : ''}${slipType === ADJUSTMENT_SLIP_TYPES.INCREASE ? 'Tăng +' : 'Giảm -'}${cleanAmount.toLocaleString('vi-VN')}đ] ${cleanReason}`,
     });
 
     const existingLogs = Array.isArray(payrollRow.auditLogs) ? payrollRow.auditLogs : [];
@@ -281,7 +297,7 @@ export class TeacherPayrollService extends BaseModuleService {
       newTotalSalary: nextTotal,
       previousStatus: payrollRow.status || PAYROLL_STATUS.DRAFT_AUTO,
       newStatus: nextStatus,
-      reason: `Xóa phiếu [${targetSlip.type === ADJUSTMENT_SLIP_TYPES.INCREASE ? '+' : '-'}${Number(targetSlip.amount).toLocaleString('vi-VN')}đ]: ${targetSlip.reason}`,
+      reason: `Xóa phiếu [${targetSlip.classId ? `Lớp ${targetSlip.classId} • ` : ''}${targetSlip.type === ADJUSTMENT_SLIP_TYPES.INCREASE ? '+' : '-'}${Number(targetSlip.amount).toLocaleString('vi-VN')}đ]: ${targetSlip.reason}`,
     });
 
     const existingLogs = Array.isArray(payrollRow.auditLogs) ? payrollRow.auditLogs : [];

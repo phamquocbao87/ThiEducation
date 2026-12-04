@@ -2,6 +2,7 @@ export const EXERCISE_STATUS = { DRAFT: 'DRAFT', PUBLISHED: 'PUBLISHED', ARCHIVE
 
 export const EXERCISE_MODES = {
   INTERACTIVE: 'INTERACTIVE',
+  HUB_LINKED: 'HUB_LINKED',
   MANUAL_NOTE: 'MANUAL_NOTE',
 };
 
@@ -25,8 +26,17 @@ export const AUTO_GRADED_TYPES = new Set([
   QUESTION_TYPES.MATCHING,
 ]);
 
+export const isHubLinkedExercise = (exercise) => {
+  if (!exercise) return false;
+  return (
+    exercise.exerciseMode === EXERCISE_MODES.HUB_LINKED ||
+    Boolean(exercise.hubRef && exercise.hubRef.lakSkillId)
+  );
+};
+
 export const isManualNoteExercise = (exercise) => {
   if (!exercise) return false;
+  if (isHubLinkedExercise(exercise)) return false;
   if (exercise.exerciseMode === EXERCISE_MODES.MANUAL_NOTE) return true;
   if (exercise.exerciseMode === EXERCISE_MODES.INTERACTIVE) return false;
   return !Array.isArray(exercise.questions) || exercise.questions.length === 0;

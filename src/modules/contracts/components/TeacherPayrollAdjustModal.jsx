@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Form,
   AutoComplete,
   Input,
+  Select,
   Typography,
   Space,
   Divider,
@@ -22,6 +23,7 @@ import {
   DeleteOutlined,
   ArrowUpOutlined,
   ArrowDownOutlined,
+  BookOutlined,
 } from '@ant-design/icons';
 import { formatCurrency } from '../../../shared/utils/formatter';
 import { ADJUSTMENT_SLIP_TYPES } from '../models/contracts.model';
@@ -49,7 +51,6 @@ const buildBankAmountSuggestions = (rawInput) => {
   if (!num) {
     candidates = QUICK_PRESET_AMOUNTS;
   } else {
-    // Pure banking-style: only powers-of-10 multiples of the typed digits (e.g. 156 -> 1,560; 15,600; 156,000; 1,560,000; 15,600,000)
     const base = Number(String(num).replace(/0+$/, '')) || num;
     const set = new Set();
     if (num >= 1000 && num <= 500000000) set.add(num);
@@ -80,6 +81,7 @@ const buildBankAmountSuggestions = (rawInput) => {
 export const TeacherPayrollAdjustModal = ({
   open,
   payroll,
+  initialClassId = '',
   onAddSlip,
   onRemoveSlip,
   onCancel,
@@ -91,30 +93,109 @@ export const TeacherPayrollAdjustModal = ({
 
   const slips = Array.isArray(payroll?.adjustmentSlips) ? payroll.adjustmentSlips : [];
   const amountWatch = Form.useWatch('amount', form);
+  const typeWatch = Form.useWatch('type', form);
+  const classIdWatch = Form.useWatch('classId', form);
   const amountOptions = buildBankAmountSuggestions(amountWatch);
+
+  // Danh sách các lớp của Giáo viên để gắn thưởng chuyên cần / khấu trừ đúng từng lớp
+  const classOptions = useMemo(() => {
+    const map = new Map();
+    (payroll?.availableClasses || []).forEach((c) => {
+      const cid = String(c?.classId || c?.id || '').trim();
+      if (cid) {
+        map.set(cid, c.className || cid);
+      }
+    });
+    (payroll?.classBreakdown || []).forEach((cb) => {
+      const cid = String(cb?.classId || '').trim();
+      if (cid && cid !== 'UNKNOWN' && !map.has(cid)) {
+        map.set(cid, cb.className || cid);
+      }
+    });
+    const opts = Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([cid, cname]) => {
+        const cleanName = String(cname || '')
+          .replace(/\s*\((Zoom|Live Zoom)\)/gi, '')
+          .trim();
+        return {
+          value: cid,
+          className: cleanName,
+          label:
+            cleanName && cleanName !== cid
+              ? `${cid} — ${cleanName}`
+              : `${isEnglish ? 'Class' : 'Lớp'} ${cid}`,
+        };
+      });
+
+    opts.push({
+      value: '',
+      className: '',
+      label: isEnglish
+        ? 'General Period (All Classes)'
+        : 'Chung toàn kỳ (Không gắn riêng lớp)',
+    });
+    return opts;
+  }, [payroll?.availableClasses, payroll?.classBreakdown, isEnglish]);
 
   useEffect(() => {
     if (open && payroll) {
+      const defaultCls =
+        initialClassId ||
+        (classOptions.length > 1 ? classOptions[0].value : '');
       form.setFieldsValue({
+        classId: defaultCls,
         type: ADJUSTMENT_SLIP_TYPES.INCREASE,
         amount: '200,000',
         reason: '',
       });
     }
-  }, [open, payroll?.id, form]);
+  }, [open, payroll?.id, initialClassId, classOptions, form]);
+
+  const quickReasonChips = useMemo(() => {
+    const clsSuffix = classIdWatch
+      ? isEnglish
+        ? ` (${classIdWatch})`
+        : ` lớp ${classIdWatch}`
+      : '';
+    if (typeWatch === ADJUSTMENT_SLIP_TYPES.DECREASE) {
+      return isEnglish
+        ? [
+            `Unexcused absence${clsSuffix}`,
+            `Late check-in / late evaluation${clsSuffix}`,
+          ]
+        : [
+            `Trừ vắng / nghỉ đột xuất${clsSuffix}`,
+            `Trừ vào trễ / nhận xét muộn${clsSuffix}`,
+          ];
+    }
+    return isEnglish
+      ? [
+          `Full attendance bonus${clsSuffix}`,
+          `Substitute / overtime session${clsSuffix}`,
+        ]
+      : [
+          `Thưởng chuyên cần${clsSuffix}`,
+          `Phụ cấp dạy thay / tăng ca${clsSuffix}`,
+        ];
+  }, [typeWatch, classIdWatch, isEnglish]);
 
   const handleAdd = async () => {
     try {
       const values = await form.validateFields();
       setSubmitting(true);
+      const matchedOpt = classOptions.find((o) => o.value === values.classId);
       const saved = await onAddSlip?.({
         payrollRow: payroll,
+        classId: values.classId || '',
+        className: matchedOpt?.className || '',
         type: values.type,
         amount: parseAmountDigits(values.amount),
         reason: values.reason,
       });
       if (saved) {
         form.setFieldsValue({
+          classId: values.classId,
           type: values.type,
           amount: '',
           reason: '',
@@ -130,14 +211,14 @@ export const TeacherPayrollAdjustModal = ({
   return (
     <Modal
       centered
-      width={isMobile ? 'calc(100vw - 24px)' : 600}
+      width={isMobile ? 'calc(100vw - 24px)' : 620}
       open={open}
       onCancel={onCancel}
       styles={{
         body: {
           paddingTop: 8,
           paddingBottom: 6,
-          maxHeight: isMobile ? '70vh' : '76vh',
+          maxHeight: isMobile ? '72vh' : '78vh',
           overflowY: 'auto',
         },
       }}
@@ -180,8 +261,8 @@ export const TeacherPayrollAdjustModal = ({
           <EditOutlined style={{ color: '#722ed1' }} />
           <span>
             {isEnglish
-              ? 'Salary Adjustment Slips (Increase / Decrease)'
-              : 'Phiếu Điều Chỉnh Lương (Tăng / Giảm)'}
+              ? 'Class Attendance Bonus & Deduction Slips'
+              : 'Thưởng Chuyên Cần & Khấu Trừ Theo Lớp'}
           </span>
         </Space>
       }
@@ -212,7 +293,7 @@ export const TeacherPayrollAdjustModal = ({
               </Tag>
             </Space>
             <Text type="secondary" style={{ fontSize: 11 }}>
-              {isEnglish ? 'Auto-logged to Audit Trail' : 'Tự động ghi Audit Log'}
+              {isEnglish ? 'Auto-logged per class to Audit Trail' : 'Tự động ghi Audit Log theo lớp'}
             </Text>
           </div>
 
@@ -220,8 +301,34 @@ export const TeacherPayrollAdjustModal = ({
             form={form}
             layout="vertical"
             size="small"
-            initialValues={{ type: ADJUSTMENT_SLIP_TYPES.INCREASE, amount: '200,000', reason: '' }}
+            initialValues={{
+              classId: initialClassId || '',
+              type: ADJUSTMENT_SLIP_TYPES.INCREASE,
+              amount: '200,000',
+              reason: '',
+            }}
           >
+            <Form.Item
+              name="classId"
+              label={
+                <Space size={4}>
+                  <BookOutlined style={{ color: '#08979c' }} />
+                  <span>
+                    {isEnglish
+                      ? 'Target Class (Attendance Bonus / Deduction per Class)'
+                      : 'Lớp áp dụng (Thưởng chuyên cần / Trừ theo lớp)'}
+                  </span>
+                </Space>
+              }
+              style={{ marginBottom: 8 }}
+            >
+              <Select
+                options={classOptions}
+                style={{ width: '100%' }}
+                data-testid="select-adjust-class"
+              />
+            </Form.Item>
+
             <Row gutter={[10, 0]}>
               <Col xs={24} sm={13}>
                 <Form.Item
@@ -294,6 +401,19 @@ export const TeacherPayrollAdjustModal = ({
               </Col>
             </Row>
 
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+              {quickReasonChips.map((preset) => (
+                <Tag
+                  key={preset}
+                  color={typeWatch === ADJUSTMENT_SLIP_TYPES.DECREASE ? 'volcano' : 'green'}
+                  style={{ margin: 0, cursor: 'pointer', fontSize: 11 }}
+                  onClick={() => form.setFieldsValue({ reason: preset })}
+                >
+                  + {preset}
+                </Tag>
+              ))}
+            </div>
+
             <Row gutter={[8, 8]} align="bottom">
               <Col xs={24} sm={17}>
                 <Form.Item
@@ -316,8 +436,8 @@ export const TeacherPayrollAdjustModal = ({
                     style={{ height: 32 }}
                     placeholder={
                       isEnglish
-                        ? 'e.g., Substitute LH002 +200k or Late -100k...'
-                        : 'VD: Dạy thay LH002 +200k hoặc Đi trễ -100k...'
+                        ? 'e.g., Full attendance bonus LH002 or Late check-in...'
+                        : 'VD: Thưởng chuyên cần lớp LH002 hoặc Vắng đột xuất...'
                     }
                     onPressEnter={handleAdd}
                   />
@@ -392,6 +512,15 @@ export const TeacherPayrollAdjustModal = ({
                     <List.Item.Meta
                       title={
                         <Space wrap size={6}>
+                          {slip.classId ? (
+                            <Tag color="cyan" style={{ margin: 0, fontWeight: 700 }}>
+                              {slip.classId}
+                            </Tag>
+                          ) : (
+                            <Tag style={{ margin: 0, fontSize: 11 }}>
+                              {isEnglish ? 'General' : 'Chung'}
+                            </Tag>
+                          )}
                           <Tag color={isIncrease ? 'green' : 'red'} style={{ margin: 0 }}>
                             {isIncrease ? '+' : '-'}
                             {formatCurrency(slip.amount)}

@@ -83,7 +83,7 @@ export const StaffPayrollTable = ({
         title: t('contracts.table.colStaffCode'),
         dataIndex: 'staffId',
         key: 'staffId',
-        render: (v, r) => <Text strong>{v || r.id}</Text>,
+        render: (v, r) => <Text strong style={{ whiteSpace: 'nowrap' }}>{v || r.id}</Text>,
       },
       {
         title: t('contracts.table.colStaffName'),
@@ -95,6 +95,7 @@ export const StaffPayrollTable = ({
         title: t('contracts.table.colStaffPosition'),
         dataIndex: 'position',
         key: 'position',
+        render: (v, r) => (isEnglish ? r.positionEn || v : v),
       },
       {
         title: t('contracts.table.colWorkload'),
@@ -161,7 +162,7 @@ export const StaffPayrollTable = ({
               <div style={{ minWidth: 0 }}>
                 <Text strong style={{ fontSize: 15, display: 'block' }}>{record.name}</Text>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  {record.staffId || record.id} • {record.position}
+                  {record.staffId || record.id} • {isEnglish ? record.positionEn || record.position : record.position}
                 </Text>
               </div>
               {renderStatusTag(record.payrollStatus)}
@@ -183,11 +184,11 @@ export const StaffPayrollTable = ({
 
   return (
     <Table
+      size="small"
       columns={columns}
       dataSource={staffList}
       rowKey="id"
-      scroll={{ x: 'max-content' }}
-      pagination={{ pageSize: 8 }}
+      pagination={{ pageSize: 8, hideOnSinglePage: true }}
       locale={{
         emptyText: (
           <Empty

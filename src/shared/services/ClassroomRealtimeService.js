@@ -19,6 +19,7 @@ import {
   normalizeSessionDateKey,
 } from '../utils/classSessionUtils';
 import { sortClassesSmartly } from '../utils/scheduleUtils';
+import { LessonPlanHomeworkSyncService } from '../practice-hub/LessonPlanHomeworkSyncService';
 
 /** Shared read/write boundary for classroom details and Dashboard monitoring. */
 export class ClassroomRealtimeService extends BaseModuleService {
@@ -582,7 +583,7 @@ export class ClassroomRealtimeService extends BaseModuleService {
     if (!user?.id || !(PermissionService.canAccessModule(user.role, 'classroom') || PermissionService.canAccessModule(user.role, 'lessonPlans'))) throw new Error('FORBIDDEN');
     const classRef = doc(db, 'classes', classId);
     const subColRef = doc(db, 'classes', classId, 'lesson_plans', `SESSION_${sessionIndex}`);
-    const savedPlan = await runTransaction(db, async (transaction) => {
+    const txResult = await runTransaction(db, async (transaction) => {
       const snapshot = await transaction.get(classRef);
       if (!snapshot.exists()) throw new Error('CLASS_NOT_FOUND');
       const cls = { ...snapshot.data(), id: snapshot.id };
@@ -597,11 +598,24 @@ export class ClassroomRealtimeService extends BaseModuleService {
       // A version timestamp must advance even if two saves land in the same millisecond.
       const previousMs = Date.parse(previous?.updatedAt || '') || 0;
       const now = Math.max(Date.now(), previousMs + 1);
-      const plan = buildLessonPlan(cls, { ...planData, sessionIndex }, user, now);
+      const plan = buildLessonPlan(cls, { ...planData, sessionIndex }, user, now, previous);
       transaction.set(classRef, { lessonPlans: { [sessionIndex]: plan }, updatedAt: new Date(now).toISOString() }, { merge: true });
       transaction.set(subColRef, plan, { merge: true });
-      return plan;
+      return { savedPlan: plan, cls, previousPlan: previous };
     });
+    const savedPlan = txResult.savedPlan;
+
+    // Tự động đồng bộ chống trùng các mục Bài tập về nhà (HOMEWORK) sang kho Bài Tập cho lớp
+    try {
+      await LessonPlanHomeworkSyncService.syncForLessonPlan({
+        cls: txResult.cls,
+        savedPlan: txResult.savedPlan,
+        previousPlan: txResult.previousPlan,
+        actor: user,
+      });
+    } catch (syncErr) {
+      console.warn('[ClassroomRealtimeService] Lỗi đồng bộ bài tập LAK Hub từ giáo án:', syncErr?.message);
+    }
 
     // Tự động hủy/đóng mọi reminder_jobs nhắc soạn giáo án cho buổi này
     try {

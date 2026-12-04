@@ -30,6 +30,7 @@ export const ContractPayrollPage = () => {
     realTeachers,
     scopedContracts,
     scopedPayrolls,
+    groupedTeacherPayrolls,
     staffPayrolls,
     teacherPayrollTotal,
     teacherSessionsTotal,
@@ -51,6 +52,9 @@ export const ContractPayrollPage = () => {
     setSelectedPaySlip,
     adjustingPayroll,
     setAdjustingPayroll,
+    adjustingClassId,
+    setAdjustingClassId,
+    handleOpenAdjustModal,
     auditLogPayroll,
     setAuditLogPayroll,
     loading,
@@ -95,13 +99,15 @@ export const ContractPayrollPage = () => {
       children: (
         <TeacherPayrollTable
           payrolls={scopedPayrolls}
+          groupedPayrolls={groupedTeacherPayrolls}
+          selectedMonth={selectedMonth}
           statusFilter={statusFilter}
           statusCounts={teacherPayrollStatusCounts}
           onStatusFilterChange={setStatusFilter}
           canReviewAcademic={permissions.canReviewTeacherPayroll}
           canApprove={permissions.canApprovePayroll}
           canDisburse={permissions.canDisbursePayroll}
-          onOpenAdjust={setAdjustingPayroll}
+          onOpenAdjust={handleOpenAdjustModal}
           onOpenAuditLog={setAuditLogPayroll}
           onLockPayroll={handleLockTeacherPayroll}
           onApprove={handleApproveTeacherPayroll}
@@ -118,7 +124,7 @@ export const ContractPayrollPage = () => {
           <FileTextOutlined />
           <span>
             {isMobile
-              ? `${isEnglish ? 'Contracts' : 'Hợp đồng'} (${scopedContracts.length})`
+              ? `${isEnglish ? 'Contracts' : 'HĐ GV'} (${scopedContracts.length})`
               : `${t('contracts.tabs.teacherContracts')} (${scopedContracts.length})`}
           </span>
         </Space>
@@ -184,7 +190,7 @@ export const ContractPayrollPage = () => {
               data-testid="btn-create-contract"
               style={{ borderRadius: 8, minHeight: 40 }}
             >
-              {t('contracts.btnCreateContract')}
+              {String(t('contracts.btnCreateContract') || '').replace(/^\+\s*/, '')}
             </Button>
           </Col>
         )}
@@ -229,7 +235,12 @@ export const ContractPayrollPage = () => {
       </Row>
 
       <Spin spinning={loading}>
-        <Tabs defaultActiveKey="teacher-payrolls" items={tabItems} />
+        <Tabs
+          defaultActiveKey="teacher-payrolls"
+          size={isMobile ? 'small' : 'middle'}
+          tabBarGutter={isMobile ? 14 : undefined}
+          items={tabItems}
+        />
       </Spin>
 
       <ContractFormModal
@@ -253,9 +264,13 @@ export const ContractPayrollPage = () => {
       <TeacherPayrollAdjustModal
         open={Boolean(adjustingPayroll)}
         payroll={adjustingPayroll}
+        initialClassId={adjustingClassId}
         onAddSlip={handleAddAdjustmentSlip}
         onRemoveSlip={handleRemoveAdjustmentSlip}
-        onCancel={() => setAdjustingPayroll(null)}
+        onCancel={() => {
+          setAdjustingPayroll(null);
+          setAdjustingClassId('');
+        }}
       />
 
       <TeacherPayrollAuditModal

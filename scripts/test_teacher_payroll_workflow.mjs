@@ -193,3 +193,158 @@ test('TeacherPayrollService: full 4-step workflow + bonus/deduction audit log + 
     TeacherPayrollService.savePayroll = origSave;
   }
 });
+
+test('PayrollAggregationService: groupTeacherPayrollsByTeacher groups periods per teacher, keeps active classes & syncs live sessions while REVIEWING', () => {
+  const teachers = [
+    { id: 'GV952', name: 'Teacher Maj', hourlyRate: 667000 },
+    { id: 'GV888', name: 'Teacher Liam', hourlyRate: 500000 },
+  ];
+  const classes = [
+    { id: 'LH002', name: 'Wonders G4 A', teacherId: 'GV952', studentIds: ['HV1', 'HV2'] },
+    { id: 'LH004', name: 'Wonders G5 B', teacherId: 'GV952', studentIds: ['HV3'] },
+    { id: 'LH009', name: 'Wonders G1 C', teacherId: 'GV888', studentIds: ['HV4'] },
+  ];
+  const evaluations = [
+    // 3 live sessions in 2026-12 for GV952 (stored REVIEWING only had 2 -> must auto-sync to 3!)
+    { id: 'EV1', teacherId: 'GV952', classId: 'LH002', date: '2026-12-01' },
+    { id: 'EV2', teacherId: 'GV952', classId: 'LH004', date: '2026-12-02' },
+    { id: 'EV3', teacherId: 'GV952', classId: 'LH002', date: '2026-12-04' },
+    // 2 sessions in 2026-11 for GV952
+    { id: 'EV4', teacherId: 'GV952', classId: 'LH002', date: '2026-11-20' },
+    { id: 'EV5', teacherId: 'GV952', classId: 'LH004', date: '2026-11-22' },
+    // 1 session in 2026-12 for GV888
+    { id: 'EV6', teacherId: 'GV888', classId: 'LH009', date: '2026-12-03' },
+  ];
+  const storedPayrolls = [
+    {
+      id: 'PAY-GV952-202612',
+      teacherId: 'GV952',
+      teacherName: 'Teacher Maj',
+      month: '2026-12',
+      totalSessions: 2,
+      ratePerSession: 667000,
+      bonus: 200000,
+      deduction: 50000,
+      totalSalary: 2 * 667000 + 150000,
+      status: PAYROLL_STATUS.REVIEWING,
+    },
+  ];
+
+  const flat = PayrollAggregationService.buildTeacherPayrolls({
+    teachers,
+    classes,
+    evaluations,
+    contracts: [],
+    storedPayrolls,
+    selectedMonth: 'ALL',
+  });
+
+  const decMaj = flat.find((r) => r.id === 'PAY-GV952-202612');
+  assert.equal(decMaj.totalSessions, 3, 'REVIEWING payroll must pick up newly taught sessions');
+  assert.equal(decMaj.totalSalary, 3 * 667000 + 200000 - 50000);
+
+  const grouped = PayrollAggregationService.groupTeacherPayrollsByTeacher({
+    payrolls: flat,
+    classes,
+    teachers,
+  });
+
+  assert.equal(grouped.length, 2);
+  const majGrp = grouped.find((g) => g.teacherId === 'GV952');
+  assert.ok(majGrp);
+  assert.equal(majGrp.monthsCount, 2);
+  assert.deepEqual(majGrp.monthsList, ['2026-12', '2026-11']);
+  assert.deepEqual(
+    majGrp.activeClasses.map((c) => c.classId),
+    ['LH002', 'LH004']
+  );
+  assert.equal(majGrp.totalSessions, 5);
+  assert.equal(majGrp.statusCounts[PAYROLL_STATUS.REVIEWING], 1);
+  assert.equal(majGrp.statusCounts[PAYROLL_STATUS.DRAFT_AUTO], 1);
+
+  // Verify each period expands into separate per-class rows (1 row per class of the teacher)
+  const decPeriod = majGrp.monthlyRecords.find((r) => r.month === '2026-12');
+  assert.equal(decPeriod.classRows.length, 2, 'Teacher with 2 classes must render 2 separate class rows');
+  assert.deepEqual(
+    decPeriod.classRows.map((cr) => cr.classId),
+    ['LH002', 'LH004']
+  );
+  assert.equal(decPeriod.classRows[0].sessionsCount, 2);
+  assert.equal(decPeriod.classRows[1].sessionsCount, 1);
+});
+
+test('TeacherPayrollService & PayrollAggregationService: per-class attendance bonus and deduction slips compute per-class subtotals accurately', async () => {
+  const origSave = TeacherPayrollService.savePayroll;
+  TeacherPayrollService.savePayroll = async (p) => p;
+  try {
+    const baseRow = {
+      id: 'PAY-GV952-202611',
+      teacherId: 'GV952',
+      teacherName: 'Teacher Maj',
+      contractId: 'HS-GV952',
+      month: '2026-11',
+      totalSessions: 15,
+      ratePerSession: 667000,
+      bonus: 0,
+      deduction: 0,
+      totalSalary: 15 * 667000,
+      classBreakdown: [
+        { classId: 'LH002', className: 'Wonders G4 A', sessionsCount: 7 },
+        { classId: 'LH004', className: 'Wonders G5 B', sessionsCount: 8 },
+      ],
+      status: PAYROLL_STATUS.DRAFT_AUTO,
+      auditLogs: [],
+    };
+
+    // Add attendance bonus +300k to LH002
+    const afterBonus = await TeacherPayrollService.addAdjustmentSlip({
+      payrollRow: baseRow,
+      classId: 'LH002',
+      className: 'Wonders G4 A',
+      type: ADJUSTMENT_SLIP_TYPES.INCREASE,
+      amount: 300000,
+      reason: 'Thưởng chuyên cần lớp LH002',
+      actor: academicActor,
+    });
+
+    // Add deduction -100k to LH004
+    const afterDeduct = await TeacherPayrollService.addAdjustmentSlip({
+      payrollRow: afterBonus,
+      classId: 'LH004',
+      className: 'Wonders G5 B',
+      type: ADJUSTMENT_SLIP_TYPES.DECREASE,
+      amount: 100000,
+      reason: 'Trừ vào trễ lớp LH004',
+      actor: academicActor,
+    });
+
+    assert.ok(afterDeduct.auditLogs[0].reason.includes('Lớp LH004'));
+    assert.ok(afterDeduct.auditLogs[1].reason.includes('Lớp LH002'));
+
+    const { classRows, generalAdjustments } = PayrollAggregationService.buildClassRowsForPayroll(
+      afterDeduct,
+      [
+        { classId: 'LH002', className: 'Wonders G4 A', studentCount: 12 },
+        { classId: 'LH004', className: 'Wonders G5 B', studentCount: 12 },
+      ]
+    );
+
+    assert.equal(generalAdjustments, null);
+    assert.equal(classRows.length, 2);
+
+    const rowLH002 = classRows.find((r) => r.classId === 'LH002');
+    const rowLH004 = classRows.find((r) => r.classId === 'LH004');
+
+    assert.equal(rowLH002.classBonus, 300000);
+    assert.equal(rowLH002.classDeduction, 0);
+    assert.equal(rowLH002.classNetSalary, 7 * 667000 + 300000);
+
+    assert.equal(rowLH004.classBonus, 0);
+    assert.equal(rowLH004.classDeduction, 100000);
+    assert.equal(rowLH004.classNetSalary, 8 * 667000 - 100000);
+
+    assert.equal(rowLH002.classNetSalary + rowLH004.classNetSalary, afterDeduct.totalSalary);
+  } finally {
+    TeacherPayrollService.savePayroll = origSave;
+  }
+});

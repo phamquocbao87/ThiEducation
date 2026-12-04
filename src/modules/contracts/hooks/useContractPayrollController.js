@@ -29,6 +29,7 @@ export const useContractPayrollController = () => {
   const [prefillTeacherId, setPrefillTeacherId] = useState(null);
   const [selectedPaySlip, setSelectedPaySlip] = useState(null);
   const [adjustingPayroll, setAdjustingPayroll] = useState(null);
+  const [adjustingClassId, setAdjustingClassId] = useState('');
   const [auditLogPayroll, setAuditLogPayroll] = useState(null);
 
   // Danh sách Giáo viên bản xứ thực tế từ Firestore
@@ -159,10 +160,28 @@ export const useContractPayrollController = () => {
     return list.filter(
       (p) =>
         String(p.teacherName || '').toLowerCase().includes(q) ||
+        String(p.teacherId || '').toLowerCase().includes(q) ||
         String(p.id || '').toLowerCase().includes(q) ||
-        String(p.month || '').toLowerCase().includes(q)
+        String(p.month || '').toLowerCase().includes(q) ||
+        (Array.isArray(p.classBreakdown) &&
+          p.classBreakdown.some(
+            (cb) =>
+              String(cb?.classId || '').toLowerCase().includes(q) ||
+              String(cb?.className || '').toLowerCase().includes(q)
+          ))
     );
   }, [allMergedTeacherPayrolls, statusFilter, searchText]);
+
+  // Nhóm bảng lương theo từng Giáo viên (giữ nguyên danh sách lớp đang dạy trên dòng cha)
+  const groupedTeacherPayrolls = useMemo(
+    () =>
+      PayrollAggregationService.groupTeacherPayrollsByTeacher({
+        payrolls: scopedPayrolls,
+        classes,
+        teachers: realTeachers,
+      }),
+    [scopedPayrolls, classes, realTeachers]
+  );
 
   // Tổng hợp Bảng lương Nhân sự nội bộ
   const scopedStaffPayrolls = useMemo(() => {
@@ -231,22 +250,39 @@ export const useContractPayrollController = () => {
     }
   };
 
-  // Giáo vụ: Thêm 1 phiếu điều chỉnh Tăng (+) / Giảm (-) lương có lý do & ghi Audit Log
-  const handleAddAdjustmentSlip = async ({ payrollRow, type, amount, reason }) => {
+  const handleOpenAdjustModal = (payrollRow, targetClassId = '') => {
+    setAdjustingPayroll(payrollRow);
+    setAdjustingClassId(targetClassId || '');
+  };
+
+  // Giáo vụ: Thêm 1 phiếu điều chỉnh Tăng (+) / Giảm (-) lương theo lớp có lý do & ghi Audit Log
+  const handleAddAdjustmentSlip = async ({
+    payrollRow,
+    classId = '',
+    className = '',
+    type,
+    amount,
+    reason,
+  }) => {
     try {
       const saved = await TeacherPayrollService.addAdjustmentSlip({
         payrollRow,
+        classId,
+        className,
         type,
         amount,
         reason,
         actor: currentUser,
       });
       setPayrolls((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
-      setAdjustingPayroll(saved);
+      setAdjustingPayroll({
+        ...saved,
+        availableClasses: payrollRow?.availableClasses || [],
+      });
       message.success(
         isEnglish
-          ? `Added adjustment slip for ${saved.teacherName} and recorded audit log.`
-          : `Đã thêm phiếu điều chỉnh lương cho ${saved.teacherName} và ghi nhận Audit Log!`
+          ? `Added adjustment slip${classId ? ` for class ${classId}` : ''} (${saved.teacherName}).`
+          : `Đã thêm phiếu điều chỉnh${classId ? ` cho lớp ${classId}` : ''} (${saved.teacherName})!`
       );
       return saved;
     } catch (err) {
@@ -264,7 +300,10 @@ export const useContractPayrollController = () => {
         actor: currentUser,
       });
       setPayrolls((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
-      setAdjustingPayroll(saved);
+      setAdjustingPayroll({
+        ...saved,
+        availableClasses: payrollRow?.availableClasses || [],
+      });
       message.success(
         isEnglish
           ? `Removed adjustment slip and recorded audit log.`
@@ -451,6 +490,7 @@ export const useContractPayrollController = () => {
     realTeachers,
     scopedContracts,
     scopedPayrolls,
+    groupedTeacherPayrolls,
     staffPayrolls: scopedStaffPayrolls,
     teacherPayrollTotal,
     teacherSessionsTotal,
@@ -472,6 +512,9 @@ export const useContractPayrollController = () => {
     setSelectedPaySlip,
     adjustingPayroll,
     setAdjustingPayroll,
+    adjustingClassId,
+    setAdjustingClassId,
+    handleOpenAdjustModal,
     auditLogPayroll,
     setAuditLogPayroll,
     loading,

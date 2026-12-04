@@ -33,7 +33,7 @@ process.stdin.on('end', () => {
     const touchesFirestoreRules =
       isFirebaseCmd &&
       (!/--only\b/i.test(cmd) || /--only\s+[^\s]*firestore/i.test(cmd));
-    const targetsNonProd = /--project\s+(dev|lakeducation-dev|backup|lakeducation-backup|hosting-store-api)\b/i.test(cmd);
+    const targetsNonProd = /--project\s+(dev|lakeducation-dev|backup|lakeducation-backup|hosting-store-api|lak-exercise-hub|lak-exercise-hub-dev)\b/i.test(cmd);
 
     if (touchesFirestoreRules && !targetsNonProd) {
       let cutoverApproved = false;
@@ -58,8 +58,10 @@ process.stdin.on('end', () => {
     }
 
     // Chỉ kiểm tra khi lệnh gọi trực tiếp `firebase deploy` (bỏ qua firestore:rules/indexes thuần túy hoặc lệnh đã chuỗi hóa test:deploy-gate)
+    const isExternalProjectDeploy = /--project\s+(hosting-store-api|lak-exercise-hub|lak-exercise-hub-dev)\b/i.test(cmd);
     const isFirebaseHostingDeploy =
       /\bfirebase\s+deploy\b/i.test(cmd) &&
+      !isExternalProjectDeploy &&
       !/--only\s+firestore:(rules|indexes)\s*$/i.test(cmd) &&
       !/\b(test:deploy-gate|run_master_deploy_gate\.mjs)\b/.test(cmd) &&
       !/\bnpm\s+run\s+deploy\b/.test(cmd);

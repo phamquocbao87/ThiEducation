@@ -38,3 +38,21 @@
 6. **Bảo Toàn Trạng Thái Điểm Danh Buổi Cũ:** Không phụ thuộc state realtime của hôm nay; kiểm tra `item.presence || item.attendanceStatus || (item.stars || item.comment ? 'ONLINE' : undefined)` tránh rơi về `Unmarked`.
 7. **Link Nhúng Video Google Drive > 100MB:** Chuẩn hóa 100% sang `https://drive.google.com/file/d/{fileId}/preview` chống cảnh báo virus scan.
 8. **Cô Lập Video Lớp Học Riêng:** Lọc bỏ 100% `isSessionRecording: true` khỏi kho học liệu chung `/learning-materials`.
+
+---
+
+### 🎮 QUY CHUẨN QUÉT IXL CHẠY NGẦM, SỔ CÁI 5 TRẠNG THÁI, TRÌNH PHÁT ĐA PHÂN CẢNH & LƯU TRỮ DI ĐỘNG (`LakExerciseHub v3.0`)
+1. **Cách Ly Profile Chrome IXL (`1-to-1 Isolation`):** Sử dụng độc quyền `/Users/baopqmac/.ixl_chrome_profile` (`CDP 9234`, `storage_state`: `/Users/baopqmac/.ixl_chrome_profile/ixl_storage_state.json`, thông tin đăng nhập lưu cục bộ tại `/Volumes/DATA/projects/ThiEducation/access.local.md`, mặc định chạy ngầm `--headless=new`).
+2. **Sổ Cái 5 Trạng Thái Trung Thực (`data/pipeline/ixl_master_pipeline_ledger.json`):** Mọi kỹ năng và game từ `Pre-K → Grade 12` bắt buộc theo dõi qua 5 mốc: `01_UNSCANNED` $\rightarrow$ `02_SCANNED_SPEC` $\rightarrow$ `03_GENERATED_ON_HUB` $\rightarrow$ `04_AUDITED_VERIFIED` $\rightarrow$ `05_PUBLISHED_LIVE`. **CẤM TUYỆT ĐỐI** đóng dấu `04_AUDITED_VERIFIED` nếu chưa có hồ sơ bằng chứng đối chiếu trực tiếp từ phiên IXL chạy ngầm (`data/pipeline/evidence/<lakSkillId>.json`) và vượt qua kiểm thử Playwright E2E 5 trục (`scripts/ixl-pipeline/audit_with_ixl_evidence.py`).
+3. **Kiến Trúc 2 Trình Phát Tách Biệt Chuẩn IXL (`Zero Google-Form Quiz List`):**
+   - **Game tương tác (`activityKind === 'GAME'` $\rightarrow$ `MultiSceneGamePlayer`):** Bắt buộc vận hành qua **5 phân cảnh State-Machine thật** (`SPLASH` $\rightarrow$ `TUTORIAL` $\rightarrow$ `ACTIVE_STAGE` có 3 tim `❤️❤️❤️`, đồng hồ, vật thể sân khấu tương tác thuộc 8 họ game IXL/ABCya $\rightarrow$ `BONUS_MINIGAME` 30s $\rightarrow$ `TROPHY_RESULT`). Tuyệt đối cấm hiển thị game dưới dạng danh sách câu hỏi trắc nghiệm xếp dọc.
+   - **Bài luyện kỹ năng (`activityKind === 'PRACTICE'` $\rightarrow$ `SkillPracticeStepper`):** Bắt buộc hiển thị **1 câu hỏi / màn hình (`1-Question-per-Screen`)**, có thẻ `Learn with an example` đầu bài, nút `Submit` xanh lá ngay dưới câu hỏi chấm qua `POST /practice-bridge/attempts/check-item` (0% lộ đáp án các câu chưa làm), cột `SmartScore (0 → 100)` nhảy tức thì và màn hình giải thích `Sorry, incorrect... / Remember / [Got it]` bắt buộc khi làm sai.
+4. **Lưu Trữ Di Động Trên Google Drive (`07_LAK_EXERCISE_HUB_VAULT`):** Câu hỏi trong `activities_public` chỉ lưu đường dẫn tương đối (`logicalPath`), tuyệt đối không lưu cứng `driveFileId` hay URL `drive.google.com` để sẵn sàng chuyển Hosting trong 30 giây qua `VITE_MEDIA_STATIC_ORIGIN`.
+
+---
+
+### 💰 QUY CHUẨN BẢNG LƯƠNG GIÁO VIÊN NHÓM THEO GV & THƯỞNG CHUYÊN CẦN / TRỪ THEO TỪNG LỚP (`/contracts-payroll`)
+1. **Dòng Cha Nhóm Theo Giáo Viên:** Gom gọn 1 Giáo viên = 1 dòng tổng hợp, luôn hiển thị trực tiếp các lớp giáo viên đang phụ trách (`Đang dạy: LH002, LH004...`) ngay cả khi đang thu gọn.
+2. **Sổ Xuống Từng Hàng Theo Lớp (1 Lớp = 1 Hàng Riêng):** Giáo viên có bao nhiêu lớp đang dạy thì khi sổ xuống bắt buộc thể hiện bấy nhiêu hàng lớp học riêng biệt (Số buổi × Đơn giá, Thưởng chuyên cần lớp `+`, Khấu trừ theo lớp `-`, Thành tiền lớp và nút `[Thưởng / Trừ]` gắn đúng mã lớp `classId` vào `adjustmentSlips` & `auditLogs`).
+
+

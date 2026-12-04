@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-03T12:50:56.756Z",
+  "updatedAt": "2026-12-04T14:16:28.843Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -363,6 +363,76 @@
       "title": "Sổ trực tiếp Session Roadmaps & Lesson Plans đa buổi trên /lesson-plans + Ghi chú bàn giao buổi dạy Giáo viên (teacher_session_notes)",
       "assertionSummary": "test_tab5_teacher_note_and_planner.mjs PASS 2/2; Firestore Rules Emulator 8 assertions PASS; LP001 thấy inline-session-roadmap-* chuyển buổi và teacher-session-note-box (read-only), ẩn course-program-vault; GV952/ACA404 thấy input-teacher-session-note & btn-save-teacher-session-note; HV196/HV768 ẩn 100% teacher-session-note-box; Zero Overflow-X 1366px & 390px",
       "addedAt": "2026-12-03"
+    },
+    {
+      "id": "FT-20261203-03",
+      "category": "NEW_FEATURE",
+      "sourceRef": "Approved Plan FT-20261203-03 (03/12/2026)",
+      "role": "student,teacher,accountant",
+      "route": "/english-exercises",
+      "title": "Liên thông dự án độc lập LakExerciseHub (2.476 kỹ năng Wonders, SSO 60s, mở kép & đồng bộ điểm 2 chiều)",
+      "assertionSummary": "Thẻ PracticeHubBannerCard hiển thị đúng cho Student/Teacher (ẩn 100% với Accountant); Desktop có cả Mở Toàn Màn Hình & Mở Nhúng Tại Chỗ; Mobile 390px ẩn nút nhúng và đạt Zero Overflow-X",
+      "addedAt": "2026-12-03"
+    },
+    {
+      "id": "FT-20261204-01",
+      "category": "NEW_FEATURE",
+      "sourceRef": "Approved Plan FT-20261204-01 (04/12/2026)",
+      "role": "teacher,student",
+      "route": "/english-exercises",
+      "title": "Chế độ Import Bài tập & Game từ LakExerciseHub (HUB_LINKED) trong form Tạo Bài Tập & đồng bộ tự động vào Bài Nộp Học Viên",
+      "assertionSummary": "Modal Tạo Bài Tập có tab Import LAK Hub hiển thị tốt trên Desktop & Mobile 390px; Học sinh mở /english-exercises không bị lỗi tải dữ liệu và bài tập cũ giữ nguyên 100%",
+      "addedAt": "2026-12-04"
+    },
+    {
+      "id": "FB-20261204-01",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/fb_contracts_teacher_grouped_payroll.spec.md",
+      "role": "admin,director,academic,accountant,teacher",
+      "route": "/contracts-payroll",
+      "title": "Nhóm bảng lương theo từng Giáo viên (giữ hiển thị Lớp đang dạy & sổ xuống chi tiết các kỳ lương)",
+      "assertionSummary": "Dòng tổng hợp Giáo viên hiển thị sẵn các lớp đang dạy (LH002, LH004) khi thu gọn; bấm Sổ xuống / Thu gọn mở chi tiết từng kỳ lương tháng với đầy đủ nút 4 bước theo quyền, không cắt cột trên Desktop 1366px & Mobile 390px",
+      "addedAt": "2026-12-04"
+    },
+    {
+      "id": "FB-20261204-02",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/fb_contracts_teacher_grouped_payroll.spec.md",
+      "role": "admin,director,academic,accountant,teacher",
+      "route": "/contracts-payroll",
+      "title": "Sổ xuống bảng lương Giáo viên tách từng lớp học thành từng hàng riêng & Thưởng chuyên cần / Khấu trừ theo lớp",
+      "assertionSummary": "Khi sổ Giáo viên xuống, có bao nhiêu lớp đang dạy (LH002, LH004) thì hiển thị bấy nhiêu hàng riêng biệt; bấm Thưởng/Trừ trên hàng lớp nào mở Modal gắn sẵn đúng mã lớp đó và cộng chuẩn thành tiền từng lớp",
+      "addedAt": "2026-12-04"
+    },
+    {
+      "id": "FB-20261204-03",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/uf_exercise_builder_ux_and_topic_sort.spec.md",
+      "role": "teacher",
+      "route": "/english-exercises",
+      "title": "Form Tạo Bài Tập bố cục Studio 2 vùng tối ưu diện tích & sắp xếp LAK Hub theo 6 Chủ đề sư phạm (PK -> G12)",
+      "assertionSummary": "Modal Tạo Bài Tập hiển thị bố cục 2 cột trên Desktop (1366x850) và 1 cột Zero Overflow-X trên Mobile (390x844); Thư viện LAK Hub tự động sắp xếp từ Pre-K -> Lớp 12 (không nhảy G12 lên đầu), gom nhóm 6 Chủ đề sư phạm, ẩn mã kỹ thuật LAK-*, hỗ trợ chip Khối đang dạy, tìm kiếm tiếng Việt và chọn nhanh Hạn nộp",
+      "addedAt": "2026-12-04"
+    },
+    {
+      "id": "FT-20261204-02",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/ft_hub_multi_select_and_instant_assign.spec.md",
+      "role": "teacher",
+      "route": "/english-exercises",
+      "title": "Multi-Select Thư viện LAK Hub + Giỏ bài đã chọn & Lưu + Giao ngay hàng loạt cho Lớp học trong 1 cú click",
+      "assertionSummary": "Giáo viên tích chọn nhiều bài tập & game từ Thư viện LAK Hub, quản lý trong Giỏ bài đã chọn (xem thử, gỡ lẻ, đặt nhãn đợt giao) và chọn 1 hoặc nhiều Lớp phụ trách để Lưu & Giao hàng loạt trong 1 click (0ms Optimistic UI, chống trùng ID, RBAC cô lập lớp theo GV, Mobile 390px Zero Overflow-X)",
+      "addedAt": "2026-12-04"
+    },
+    {
+      "id": "FT-20261204-03",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/ft_lesson_plan_lak_hub_import.spec.md",
+      "role": "teacher",
+      "route": "/classroom/:id?tab=curriculum",
+      "title": "Import Multi-Select Bài tập & Game LAK Hub (IXL) vào Modal Soạn Giáo Án cho 4 vai trò + Trình chiếu Phòng học & Đồng bộ Bài về nhà chống trùng",
+      "assertionSummary": "4 vai trò (admin, director, academic, teacher) mở LessonPlanEditorModal thấy khối Import LAK Hub tự lọc cấp độ lớp, gắn nhãn Trên lớp / Về nhà, trình chiếu tương tác ngay tại phòng học và đồng bộ chống trùng sang /english-exercises; lesson_planner ẩn UI nhưng bảo toàn 100% dữ liệu khi lưu",
+      "addedAt": "2026-12-04"
     }
   ]
 }

@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Form, Input, Modal, Radio, Select, Space, Tag, Typography, Row, Col } from 'antd';
-import { BookOutlined, CalendarOutlined, CopyOutlined, FolderOpenOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { BookOutlined, CalendarOutlined, CopyOutlined, FolderOpenOutlined, RocketOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { useAuth } from '../../../core/context/AuthContext';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
-import { LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
+import { canManageLessonHubActivities, LESSON_PLAN_STATUS } from '../../../shared/models/classroom.model';
+import { LessonPlanHomeworkSyncService, sanitizeLessonHubActivities } from '../../../shared/practice-hub';
 import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
 import { MaterialService } from '../../materials/services/MaterialService';
 import { SimpleObjectivesEditor, parseObjectivesList } from './SimpleObjectivesEditor';
 import { LessonMaterialAutocomplete } from './LessonMaterialAutocomplete';
+import { LessonHubActivitySelector } from './LessonHubActivitySelector';
 
 const { TextArea } = Input;
 const { Text } = Typography;
@@ -25,13 +28,16 @@ export const LessonPlanEditorModal = ({
   conflictBanner = '',
   onReloadConflict = null,
 }) => {
+  const { currentUser } = useAuth();
   const { t, isEnglish } = useLanguage();
   const isMobile = useIsMobile();
+  const canImportHub = canManageLessonHubActivities(currentUser?.role);
   const [form] = Form.useForm();
   const [isManualSchedule, setIsManualSchedule] = useState(false);
   const [selectedSessionVal, setSelectedSessionVal] = useState(sessionIndex);
   const [classSharedMaterials, setClassSharedMaterials] = useState([]);
   const [loadingMaterials, setLoadingMaterials] = useState(false);
+  const [classCurriculumLevel, setClassCurriculumLevel] = useState('ALL');
   const [reloadSeq, setReloadSeq] = useState(0);
   const initializedKey = useRef(null);
   const planVersion = useRef(null);
@@ -58,6 +64,21 @@ export const LessonPlanEditorModal = ({
       mounted = false;
     };
   }, [open, cls?.id, cls?.courseId]);
+
+  useEffect(() => {
+    if (!open || !cls || !canImportHub) return;
+    let mounted = true;
+    LessonPlanHomeworkSyncService.resolveClassCurriculumLevel(cls)
+      .then((lvl) => {
+        if (mounted) setClassCurriculumLevel(lvl || 'ALL');
+      })
+      .catch(() => {
+        if (mounted) setClassCurriculumLevel('ALL');
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [open, cls, canImportHub]);
 
   // Sinh danh sách các buổi học chuẩn theo thời khóa biểu của lớp học
   const scheduleSessions = useMemo(() => {
@@ -120,6 +141,7 @@ export const LessonPlanEditorModal = ({
           writingLessonGoals: planToUse.writingLessonGoals || '',
           slideLink: planToUse.slideLink || '',
           attachedMaterials: Array.isArray(planToUse.attachedMaterials) ? planToUse.attachedMaterials : [],
+          attachedHubActivities: Array.isArray(planToUse.attachedHubActivities) ? planToUse.attachedHubActivities : [],
           teacherNotes: planToUse.teacherNotes || '',
           status: planToUse.status || LESSON_PLAN_STATUS.READY,
         });
@@ -137,6 +159,7 @@ export const LessonPlanEditorModal = ({
           writingLessonGoals: '',
           slideLink: '',
           attachedMaterials: [],
+          attachedHubActivities: [],
           teacherNotes: '',
           status: LESSON_PLAN_STATUS.READY,
         });
@@ -165,6 +188,7 @@ export const LessonPlanEditorModal = ({
         writingLessonGoals: targetPlan.writingLessonGoals || '',
         slideLink: targetPlan.slideLink || '',
         attachedMaterials: Array.isArray(targetPlan.attachedMaterials) ? targetPlan.attachedMaterials : [],
+        attachedHubActivities: Array.isArray(targetPlan.attachedHubActivities) ? targetPlan.attachedHubActivities : [],
         teacherNotes: targetPlan.teacherNotes || '',
         status: targetPlan.status || LESSON_PLAN_STATUS.READY,
       });
@@ -181,6 +205,7 @@ export const LessonPlanEditorModal = ({
         writingLessonGoals: '',
         slideLink: '',
         attachedMaterials: [],
+        attachedHubActivities: [],
         teacherNotes: '',
         status: LESSON_PLAN_STATUS.READY,
       });
@@ -224,6 +249,13 @@ export const LessonPlanEditorModal = ({
         attachedMaterials: Array.isArray(effectivePreviousPlan.attachedMaterials)
           ? effectivePreviousPlan.attachedMaterials
           : [],
+        ...(canImportHub
+          ? {
+              attachedHubActivities: Array.isArray(effectivePreviousPlan.attachedHubActivities)
+                ? effectivePreviousPlan.attachedHubActivities
+                : [],
+            }
+          : {}),
       });
     }
   };
@@ -246,13 +278,21 @@ export const LessonPlanEditorModal = ({
           }))
       : [];
 
-    onSave?.(actualSessionIndex, {
+    const payload = {
       ...values,
       sessionIndex: actualSessionIndex,
       objectives,
       attachedMaterials: cleanedMaterials,
       expectedUpdatedAt: planVersion.current,
-    });
+    };
+
+    if (canImportHub) {
+      payload.attachedHubActivities = sanitizeLessonHubActivities(values.attachedHubActivities);
+    } else {
+      delete payload.attachedHubActivities;
+    }
+
+    onSave?.(actualSessionIndex, payload);
   };
 
   return (
@@ -603,6 +643,40 @@ export const LessonPlanEditorModal = ({
             classId={cls?.id || cls?.code || ''}
           />
         </Form.Item>
+
+        {/* 3.6. IMPORT BÀI TẬP & GAME LAK HUB (CHỈ DÀNH CHO 4 VAI TRÒ: ADMIN, DIRECTOR, ACADEMIC, TEACHER) */}
+        {canImportHub && (
+          <Form.Item
+            name="attachedHubActivities"
+            label={
+              <Space size={6} wrap>
+                <RocketOutlined style={{ color: '#0284c7' }} />
+                <span style={{ fontWeight: 600 }}>
+                  {isEnglish
+                    ? 'Interactive Exercises & Games (LAK Hub / IXL)'
+                    : 'Bài Tập & Game Tương Tác Đính Kèm (LAK Hub / IXL)'}
+                </span>
+                <Tag color="blue" style={{ fontSize: 10, margin: 0, padding: '0 6px', borderRadius: 4 }}>
+                  {isEnglish ? 'Live Class & Auto-Homework' : 'Chiếu Lớp & Tự Giao Về Nhà'}
+                </Tag>
+              </Space>
+            }
+          >
+            <LessonHubActivitySelector
+              cls={cls}
+              defaultLevel={classCurriculumLevel}
+              onHomeworkAdded={(hubItem) => {
+                const curHw = String(form.getFieldValue('homework') || '');
+                const line = `• 🚀 LAK Hub: ${hubItem.title}`;
+                if (!curHw.includes(hubItem.title)) {
+                  form.setFieldsValue({
+                    homework: curHw.trim() ? `${curHw.replace(/\s+$/, '')}\n${line}` : line,
+                  });
+                }
+              }}
+            />
+          </Form.Item>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '0 16px' }}>
           <Form.Item

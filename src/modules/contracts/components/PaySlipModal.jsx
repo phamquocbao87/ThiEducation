@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Modal, Button, Space, Typography, Tag } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
 import { formatCurrency } from '../../../shared/utils/formatter';
+import { PayrollAggregationService } from '../services/PayrollAggregationService';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 
@@ -11,9 +12,23 @@ export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
   const { isEnglish } = useLanguage();
   const isMobile = useIsMobile();
 
+  const classBreakdownData = useMemo(() => {
+    if (!paySlip) return { classRows: [], generalAdjustments: null };
+    if (Array.isArray(paySlip.classRows)) {
+      return {
+        classRows: paySlip.classRows,
+        generalAdjustments: paySlip.generalAdjustments || null,
+      };
+    }
+    return PayrollAggregationService.buildClassRowsForPayroll(
+      paySlip,
+      paySlip.availableClasses || []
+    );
+  }, [paySlip]);
+
   return (
     <Modal
-      width={isMobile ? 'calc(100vw - 24px)' : 540}
+      width={isMobile ? 'calc(100vw - 24px)' : 600}
       title={
         <Space>
           <PrinterOutlined />
@@ -54,61 +69,98 @@ export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
               : `PHIẾU LƯƠNG GIẢNG DẠY — THÁNG ${paySlip.month}`}
           </Text>
 
-          <Paragraph>
-            <Text strong>{isEnglish ? 'Pay Slip Code:' : 'Mã phiếu lương:'}</Text>{' '}
-            {paySlip.id}
+          <Paragraph style={{ marginBottom: 6 }}>
+            <Text strong>{isEnglish ? 'Pay Slip Code:' : 'Mã phiếu lương:'}</Text> {paySlip.id}
           </Paragraph>
-          <Paragraph>
+          <Paragraph style={{ marginBottom: 6 }}>
             <Text strong>{isEnglish ? 'Teacher Full Name:' : 'Họ và tên Giáo viên:'}</Text>{' '}
             {paySlip.teacherName}
           </Paragraph>
-          <Paragraph>
-            <Text strong>{isEnglish ? 'Completed Sessions:' : 'Tổng số buổi đã dạy:'}</Text>{' '}
+          <Paragraph style={{ marginBottom: 12 }}>
+            <Text strong>{isEnglish ? 'Rate Per Session:' : 'Đơn giá 1 buổi:'}</Text>{' '}
+            {formatCurrency(paySlip.ratePerSession)} •{' '}
+            <Text strong>{isEnglish ? 'Total Sessions:' : 'Tổng số buổi:'}</Text>{' '}
             {paySlip.totalSessions} {isEnglish ? 'sessions' : 'buổi'}
           </Paragraph>
 
-          {Array.isArray(paySlip.classBreakdown) && paySlip.classBreakdown.length > 0 && (
-            <div style={{ marginBottom: 12 }}>
-              <Text strong style={{ display: 'block', marginBottom: 6 }}>
-                {isEnglish ? 'Sessions by Class:' : 'Chi tiết buổi dạy theo lớp:'}
+          {/* Bảng kê chi tiết theo từng lớp học (Buổi dạy + Thưởng chuyên cần + Khấu trừ từng lớp) */}
+          {classBreakdownData.classRows.length > 0 && (
+            <div
+              style={{
+                background: '#ffffff',
+                border: '1px solid #e2e8f0',
+                borderRadius: 8,
+                padding: 10,
+                marginBottom: 12,
+              }}
+            >
+              <Text strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+                {isEnglish
+                  ? 'Breakdown by Class (Attendance Bonus & Deductions per Class):'
+                  : 'Bảng kê chi tiết theo từng Lớp học (Thưởng chuyên cần & Trừ theo lớp):'}
               </Text>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {paySlip.classBreakdown.map((cb) => (
-                  <Tag key={cb.classId} color="geekblue" style={{ margin: 0 }}>
-                    {cb.classId} — {cb.className}: {cb.sessionsCount}{' '}
-                    {isEnglish ? 'sessions' : 'buổi'}
-                  </Tag>
-                ))}
-              </div>
+              {classBreakdownData.classRows.map((cr, idx) => (
+                <div
+                  key={cr.key}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                    padding: '6px 0',
+                    borderBottom:
+                      idx < classBreakdownData.classRows.length - 1
+                        ? '1px dashed #e2e8f0'
+                        : 'none',
+                  }}
+                >
+                  <div>
+                    <Tag color="cyan" style={{ margin: '0 6px 0 0', fontWeight: 700 }}>
+                      {cr.classId}
+                    </Tag>
+                    <Text style={{ fontSize: 12 }}>
+                      {cr.sessionsCount} {isEnglish ? 'sess.' : 'buổi'} (
+                      {formatCurrency(cr.teachingSalary)})
+                    </Text>
+                    {cr.classBonus > 0 && (
+                      <Text type="success" style={{ fontSize: 12, marginLeft: 8 }}>
+                        +{formatCurrency(cr.classBonus)}
+                      </Text>
+                    )}
+                    {cr.classDeduction > 0 && (
+                      <Text type="danger" style={{ fontSize: 12, marginLeft: 8 }}>
+                        -{formatCurrency(cr.classDeduction)}
+                      </Text>
+                    )}
+                  </div>
+                  <Text strong style={{ color: '#722ed1', whiteSpace: 'nowrap' }}>
+                    {formatCurrency(cr.classNetSalary)}
+                  </Text>
+                </div>
+              ))}
             </div>
           )}
 
-          <Paragraph>
-            <Text strong>{isEnglish ? 'Rate Per Session:' : 'Đơn giá 1 buổi:'}</Text>{' '}
-            {formatCurrency(paySlip.ratePerSession)}
-          </Paragraph>
-          <Paragraph>
-            <Text strong>{isEnglish ? 'Teaching Salary:' : 'Lương theo số buổi:'}</Text>{' '}
+          <Paragraph style={{ marginBottom: 6 }}>
+            <Text strong>{isEnglish ? 'Teaching Salary:' : 'Tổng lương buổi dạy:'}</Text>{' '}
             {formatCurrency(paySlip.totalSessions * paySlip.ratePerSession)}
           </Paragraph>
-          <Paragraph>
+          <Paragraph style={{ marginBottom: 6 }}>
             <Text strong>
-              {isEnglish ? 'Performance Bonus / Allowance:' : 'Thưởng hiệu quả / Chuyên cần:'}
+              {isEnglish ? 'Attendance Bonus / Allowance:' : 'Tổng thưởng chuyên cần / Cộng:'}
             </Text>{' '}
             <Text type="success">+{formatCurrency(paySlip.bonus || 0)}</Text>
           </Paragraph>
-          <Paragraph>
-            <Text strong>{isEnglish ? 'Deductions:' : 'Khấu trừ:'}</Text>{' '}
+          <Paragraph style={{ marginBottom: 6 }}>
+            <Text strong>{isEnglish ? 'Total Deductions:' : 'Tổng khấu trừ:'}</Text>{' '}
             <Text type="danger">-{formatCurrency(paySlip.deduction || 0)}</Text>
           </Paragraph>
-          {paySlip.adjustmentReason && (
-            <Paragraph>
-              <Text strong>{isEnglish ? 'Adjustment Reason:' : 'Lý do điều chỉnh:'}</Text>{' '}
-              <Text type="secondary">{paySlip.adjustmentReason}</Text>
-            </Paragraph>
-          )}
-          {(paySlip.academicReviewedByName || paySlip.directorApprovedByName || paySlip.disbursedByName) && (
-            <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>
+
+          {(paySlip.academicReviewedByName ||
+            paySlip.directorApprovedByName ||
+            paySlip.disbursedByName) && (
+            <div style={{ fontSize: 12, color: '#64748b', marginTop: 8, marginBottom: 8 }}>
               {paySlip.academicReviewedByName && (
                 <div>
                   {isEnglish ? 'Academic Reviewed:' : 'Giáo vụ rà soát:'}{' '}

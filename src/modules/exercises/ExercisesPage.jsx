@@ -17,6 +17,7 @@ import {
   Avatar,
   Row,
   Col,
+  Drawer,
 } from 'antd';
 import {
   PlusOutlined,
@@ -29,6 +30,7 @@ import {
   FilterOutlined,
   UserOutlined,
   BookOutlined,
+  RocketOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../../core/context/AuthContext';
 import { useLanguage } from '../../core/context/LanguageContext';
@@ -41,7 +43,10 @@ import { ExerciseBuilderModal } from './components/ExerciseBuilderModal';
 import { ExercisePlayerModal } from './components/ExercisePlayerModal';
 import { ExerciseReviewModal } from './components/ExerciseReviewModal';
 import { ExerciseAssignmentModal } from './components/ExerciseAssignmentModal';
-import { formatVietnamDateTime, isManualNoteExercise } from './models/exercise.model';
+import { PracticeHubBannerCard } from './components/PracticeHubBannerCard';
+import { PracticeHubBridgeService } from './services/PracticeHubBridgeService';
+import { formatVietnamDateTime, isHubLinkedExercise, isManualNoteExercise } from './models/exercise.model';
+import { resolveClassOptionsWithRoster } from './models/hubMultiSelect.model';
 import { StudentIxlAccountBanner } from '../../shared/components/StudentIxlAccountBanner';
 
 const { Title, Text, Paragraph } = Typography;
@@ -76,6 +81,7 @@ export const ExercisesPage = () => {
   const [assigning, setAssigning] = useState(null);
   const [playing, setPlaying] = useState(null);
   const [reviewing, setReviewing] = useState(null);
+  const [hubPlayerDrawerUrl, setHubPlayerDrawerUrl] = useState('');
 
   // Author Tabs & Filter States
   const [authorActiveTab, setAuthorActiveTab] = useState('exercises');
@@ -90,18 +96,23 @@ export const ExercisesPage = () => {
   const [studentStatusFilter, setStudentStatusFilter] = useState('ALL');
   const [studentSearchKeyword, setStudentSearchKeyword] = useState('');
 
-  // Tải dữ liệu toàn hệ thống
+  // Tải dữ liệu toàn hệ thống (tương thích 100% Firestore Rules 7-Role cho cả Student & Teacher)
   const load = useCallback(async () => {
+    if (!currentUser?.role) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
+      const isStudent = currentUser.role === 'student';
       const teacherOnlyId =
-        currentUser?.role === 'teacher' ? currentUser?.id || currentUser?.code : null;
+        currentUser.role === 'teacher' ? currentUser.id || currentUser.code : null;
       const [exerciseList, classList, courseList, assignmentList, attemptList] = await Promise.all([
         ExerciseAuthoringService.getAll(),
-        ClassService.getAllClasses({ teacherId: teacherOnlyId }),
-        CourseService.getAllCourses(),
+        isStudent ? Promise.resolve([]) : ClassService.getAllClasses({ teacherId: teacherOnlyId }),
+        isStudent ? Promise.resolve([]) : CourseService.getAllCourses(),
         ExerciseAssignmentService.getAll(),
-        ExerciseAttemptService.getAll(),
+        ExerciseAttemptService.getForUser(currentUser),
       ]);
       setItems(exerciseList);
       setClasses(classList);
@@ -117,11 +128,53 @@ export const ExercisesPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [currentUser?.id, isEnglish]);
+  }, [currentUser?.id, currentUser?.role, isEnglish]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // Tự động làm mới danh sách bài nộp ngay khi Học sinh nộp bài trong khung nhúng LakExerciseHub
+  useEffect(() => {
+    const onHubMessage = (ev) => {
+      if (ev?.data?.type === 'LAK_PRACTICE_COMPLETED' && !ev?.data?.data?.isPreview) {
+        load();
+      }
+    };
+    window.addEventListener('message', onHubMessage);
+    return () => window.removeEventListener('message', onHubMessage);
+  }, [load]);
+
+  const handleOpenExercise = useCallback(
+    async ({ assignment, exercise, preview = false }) => {
+      const hubSkillId = exercise?.hubRef?.lakSkillId || assignment?.hubRef?.lakSkillId;
+      if (isHubLinkedExercise(exercise) || Boolean(hubSkillId)) {
+        try {
+          const useEmbed = typeof window !== 'undefined' && window.innerWidth >= 992;
+          const isQc = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('qcTest') === '1';
+          const url = await PracticeHubBridgeService.createSignedLaunchUrl({
+            classId: assignment?.classId || currentUser?.enrolledClassIds?.[0] || '',
+            skillId: hubSkillId,
+            assignmentId: preview ? '' : assignment?.id || '',
+            exerciseId: exercise?.id || assignment?.exerciseId || '',
+            preview: Boolean(preview),
+            embed: useEmbed,
+            qcTest: isQc,
+          });
+          if (useEmbed) {
+            setHubPlayerDrawerUrl(url);
+          } else {
+            window.location.assign(url);
+          }
+        } catch (err) {
+          message.error(err?.message || (isEnglish ? 'Unable to launch LAK Hub exercise' : 'Không thể mở bài tập LAK Hub'));
+        }
+        return;
+      }
+      setPlaying({ assignment, exercise, preview });
+    },
+    [currentUser?.enrolledClassIds, isEnglish]
+  );
 
   const visibleItems = useMemo(
     () => ExerciseAuthoringService.scope(items, currentUser),
@@ -201,10 +254,63 @@ export const ExercisesPage = () => {
     }
   }, [searchParams, assignments, items, setSearchParams]);
 
-  // Lưu hoặc cập nhật đề bài tập
+  // Lưu hoặc cập nhật 1 hoặc hàng loạt đề bài tập (+ tuỳ chọn giao ngay cho Lớp)
   const save = async (data) => {
     setSaving(true);
     try {
+      if (data?.__isBuilderResult) {
+        const payloads = Array.isArray(data.exercises) ? data.exercises : [];
+        const savedExercises =
+          payloads.length === 1
+            ? [await ExerciseAuthoringService.save(payloads[0], currentUser)]
+            : await ExerciseAuthoringService.saveBatch(payloads, currentUser);
+
+        const savedIds = new Set(savedExercises.map((x) => x.id));
+        setItems((list) => [...savedExercises, ...list.filter((item) => !savedIds.has(item.id))]);
+
+        const targetClassIds = Array.isArray(data.instantClassIds) ? data.instantClassIds.filter(Boolean) : [];
+        let createdAssignments = [];
+        if (targetClassIds.length > 0 && savedExercises.length > 0) {
+          const allClassOpts = resolveClassOptionsWithRoster(assignableClasses, assignableStudents);
+          const selectedClassTargets = allClassOpts.filter(
+            (opt) => targetClassIds.includes(opt.classId) && !opt.disabled
+          );
+          if (selectedClassTargets.length > 0) {
+            createdAssignments = await ExerciseAssignmentService.assignBatch(
+              savedExercises,
+              selectedClassTargets,
+              currentUser,
+              {
+                dueAt: data.dueAt || '',
+                attemptsAllowed: Number(data.attemptsAllowed || 1),
+              }
+            );
+            if (createdAssignments.length > 0) {
+              setAssignments((list) => [...createdAssignments, ...list]);
+            }
+          }
+        }
+
+        setBuilder(null);
+        if (createdAssignments.length > 0) {
+          const clsCount = new Set(createdAssignments.map((a) => a.classId)).size;
+          message.success(
+            isEnglish
+              ? `Saved ${savedExercises.length} exercise(s) and assigned to ${clsCount} class(es)!`
+              : `Đã tạo ${savedExercises.length} bài tập và giao ngay cho ${clsCount} lớp thành công!`
+          );
+        } else if (savedExercises.length >= 2) {
+          message.success(
+            isEnglish
+              ? `Saved ${savedExercises.length} exercises successfully!`
+              : `Đã lưu ${savedExercises.length} bài tập thành công!`
+          );
+        } else {
+          message.success(isEnglish ? 'Exercise saved successfully!' : 'Đã lưu bài tập thành công!');
+        }
+        return;
+      }
+
       const saved = await ExerciseAuthoringService.save(data, currentUser);
       setItems((list) => [saved, ...list.filter((item) => item.id !== saved.id)]);
       setBuilder(null);
@@ -335,14 +441,20 @@ export const ExercisesPage = () => {
     [attempts, currentUser, classes, assignments, items]
   );
 
-  // Bản đồ lượt giao bài gần nhất theo từng đề để Giáo vụ dễ kiểm tra ngày giao
+  // Bản đồ lượt giao bài gần nhất & danh sách toàn bộ lớp đã giao theo từng đề
   const latestAssignmentMap = useMemo(() => {
     const map = {};
     (assignments || []).forEach((asg) => {
       if (!asg || asg.isDeleted || !asg.exerciseId) return;
       const prev = map[asg.exerciseId];
-      if (!prev || String(asg.createdAt || '') > String(prev.createdAt || '')) {
-        map[asg.exerciseId] = asg;
+      const existingNames = prev?.allClassNames ? [...prev.allClassNames] : [];
+      if (asg.className && !existingNames.includes(asg.className)) {
+        existingNames.push(asg.className);
+      }
+      if (!prev || String(asg.createdAt || '') >= String(prev.createdAt || '')) {
+        map[asg.exerciseId] = { ...asg, allClassNames: existingNames };
+      } else {
+        map[asg.exerciseId] = { ...prev, allClassNames: existingNames };
       }
     });
     return map;
@@ -424,7 +536,11 @@ export const ExercisesPage = () => {
       width: 145,
       align: 'center',
       render: (_, item) =>
-        isManualNoteExercise(item) ? (
+        isHubLinkedExercise(item) ? (
+          <Tag color={item.hubRef?.activityKind === 'GAME' ? 'gold' : 'blue'} style={{ borderRadius: 4, fontWeight: 700, whiteSpace: 'nowrap', margin: 0 }}>
+            {item.hubRef?.activityKind === 'GAME' ? '🎮 LAK Game' : `🚀 LAK Hub • ${item.hubRef?.itemCount || 0}`}
+          </Tag>
+        ) : isManualNoteExercise(item) ? (
           <Tag color="purple" style={{ borderRadius: 4, fontWeight: 600, whiteSpace: 'nowrap', margin: 0 }}>
             📋 {isEnglish ? 'Manual Note' : 'Nhập Tay'}
           </Tag>
@@ -448,10 +564,23 @@ export const ExercisesPage = () => {
             <div style={{ fontSize: 12, fontWeight: 600, color: '#0f172a', whiteSpace: 'nowrap' }}>
               {formatVietnamDateTime(latestAsg.createdAt, isEnglish)}
             </div>
-            {latestAsg.className && (
-              <Tag color="blue" style={{ fontSize: 10, borderRadius: 4, margin: '2px 0 0', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {latestAsg.className}
-              </Tag>
+            {(latestAsg.allClassNames?.length ? latestAsg.allClassNames : latestAsg.className ? [latestAsg.className] : []).map(
+              (clsName) => (
+                <Tag
+                  key={clsName}
+                  color="blue"
+                  style={{
+                    fontSize: 10,
+                    borderRadius: 4,
+                    margin: '2px 3px 0 0',
+                    maxWidth: 165,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {clsName}
+                </Tag>
+              )
             )}
           </div>
         );
@@ -485,7 +614,7 @@ export const ExercisesPage = () => {
             icon={<EyeOutlined />}
             style={{ borderRadius: 6, fontWeight: 500, whiteSpace: 'nowrap' }}
             onClick={() =>
-              setPlaying({
+              handleOpenExercise({
                 assignment: { id: `preview_${item.id}` },
                 exercise: item,
                 preview: true,
@@ -751,7 +880,7 @@ export const ExercisesPage = () => {
               ...(!locked ? { backgroundColor: '#7c3aed', borderColor: '#7c3aed' } : {}),
             }}
             onClick={() =>
-              setPlaying({
+              handleOpenExercise({
                 assignment,
                 exercise: items.find((item) => item.id === assignment.exerciseId),
               })
@@ -829,6 +958,8 @@ export const ExercisesPage = () => {
           )}
         </div>
       </Card>
+
+      <PracticeHubBannerCard assignableClasses={assignableClasses} />
 
       <Spin spinning={loading}>
         {canAuthor(currentUser?.role) ? (
@@ -930,7 +1061,11 @@ export const ExercisesPage = () => {
                                 )}
 
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-                                  {isManualNoteExercise(item) ? (
+                                  {isHubLinkedExercise(item) ? (
+                                    <Tag color={item.hubRef?.activityKind === 'GAME' ? 'gold' : 'blue'} style={{ borderRadius: 4, margin: 0, fontWeight: 700 }}>
+                                      {item.hubRef?.activityKind === 'GAME' ? '🎮 LAK Game' : `🚀 LAK Hub • ${item.hubRef?.itemCount || 0}`}
+                                    </Tag>
+                                  ) : isManualNoteExercise(item) ? (
                                     <Tag color="purple" style={{ borderRadius: 4, margin: 0, fontWeight: 600 }}>
                                       📋 {isEnglish ? 'Manual Note' : 'Nhập Tay'}
                                     </Tag>
@@ -1401,7 +1536,66 @@ export const ExercisesPage = () => {
         saving={saving}
         onSave={save}
         onCancel={() => setBuilder(null)}
+        assignableClasses={assignableClasses}
+        assignableStudents={assignableStudents}
+        preferredLevels={
+          currentUser?.role === 'teacher'
+            ? Array.from(
+                new Set(
+                  classes
+                    .map((c) => {
+                      const matchedCourse = courses.find((cr) => cr.id === c.courseId);
+                      return (
+                        matchedCourse?.level ||
+                        c.level ||
+                        c.curriculumLevelCode ||
+                        c.levelCode ||
+                        ''
+                      );
+                    })
+                    .filter(Boolean)
+                )
+              )
+            : []
+        }
+        onPreviewHubSkill={(skillId) =>
+          handleOpenExercise({
+            assignment: { id: `preview_${skillId}` },
+            exercise: { exerciseMode: 'HUB_LINKED', hubRef: { lakSkillId: skillId } },
+            preview: true,
+          })
+        }
       />
+
+      {/* Drawer Chạy Trực Tiếp Bài Tập / Game Được Giao Trên LakExerciseHub */}
+      <Drawer
+        open={Boolean(hubPlayerDrawerUrl)}
+        onClose={() => setHubPlayerDrawerUrl('')}
+        destroyOnHidden
+        title={
+          <Space>
+            <RocketOutlined style={{ color: '#0284c7' }} />
+            <span>
+              {isEnglish
+                ? 'LAK Exercise & Game Hub — Assigned Activity'
+                : 'Làm Bài Tập & Game Trên Thư Viện LAK Hub'}
+            </span>
+          </Space>
+        }
+        styles={{
+          wrapper: { width: isMobile ? '100%' : '88vw' },
+          body: { padding: 0, overflow: 'hidden' },
+        }}
+      >
+        {hubPlayerDrawerUrl ? (
+          <iframe
+            title="LAK Assigned Hub Activity"
+            data-testid="iframe-assigned-hub-player"
+            src={hubPlayerDrawerUrl}
+            style={{ width: '100%', height: 'calc(100vh - 60px)', border: 'none' }}
+          />
+        ) : null}
+      </Drawer>
 
       {/* Modal Giao Bài Tập Cho Lớp / Học Viên Với UI/UX 2 Tab Mới */}
       <ExerciseAssignmentModal

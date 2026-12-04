@@ -183,7 +183,7 @@ export const ExerciseAssignmentModal = ({
               )}
             </div>
             <div style={{ fontSize: 12, color: '#64748b', fontWeight: 400 }}>
-              {exercise?.title} • {exercise?.questions?.length || 0} {isEnglish ? 'questions' : 'câu hỏi'}
+              {exercise?.title} • {exercise?.hubRef?.itemCount || exercise?.questions?.length || 0} {isEnglish ? 'questions' : 'câu hỏi'}
             </div>
           </div>
         </div>
@@ -513,6 +513,7 @@ export const ExerciseAssignmentModal = ({
                   <Button
                     type="primary"
                     icon={<SendOutlined />}
+                    data-testid="btn-confirm-distribute-exercise"
                     loading={saving}
                     disabled={isSubmitDisabled}
                     onClick={handleSubmit}

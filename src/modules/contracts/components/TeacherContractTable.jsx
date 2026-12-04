@@ -33,7 +33,7 @@ export const TeacherContractTable = ({
         title: t('contracts.table.colContractCode'),
         dataIndex: 'id',
         key: 'id',
-        render: (text) => <Text strong>{text}</Text>,
+        render: (text) => <Text strong style={{ whiteSpace: 'nowrap' }}>{text}</Text>,
       },
       {
         title: t('contracts.table.colTeacherName'),
@@ -67,8 +67,8 @@ export const TeacherContractTable = ({
               (type || '').includes('Full-time')
                 ? 'blue'
                 : (type || '').includes('Part-time')
-                ? 'cyan'
-                : 'orange'
+                  ? 'cyan'
+                  : 'orange'
             }
           >
             {type}
@@ -103,22 +103,22 @@ export const TeacherContractTable = ({
       },
       ...(canManage
         ? [
-            {
-              title: t('contracts.table.colActions'),
-              key: 'actions',
-              render: (_, record) =>
-                record.source === CONTRACT_SOURCE.PROFILE_SYNCED && onCreateForTeacher ? (
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => onCreateForTeacher(record.teacherId)}
-                  >
-                    {isEnglish ? 'Issue Contract' : 'Tạo HĐ chính thức'}
-                  </Button>
-                ) : null,
-            },
-          ]
+          {
+            title: t('contracts.table.colActions'),
+            key: 'actions',
+            render: (_, record) =>
+              record.source === CONTRACT_SOURCE.PROFILE_SYNCED && onCreateForTeacher ? (
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => onCreateForTeacher(record.teacherId)}
+                >
+                  {isEnglish ? 'Issue Contract' : 'Tạo HĐ chính thức'}
+                </Button>
+              ) : null,
+          },
+        ]
         : []),
     ],
     [isEnglish, language, t, canManage, onCreateForTeacher]
@@ -176,11 +176,11 @@ export const TeacherContractTable = ({
 
   return (
     <Table
+      size="middle"
       columns={columns}
       dataSource={contracts}
       rowKey="id"
-      scroll={{ x: 'max-content' }}
-      pagination={{ pageSize: 8 }}
+      pagination={{ pageSize: 8, hideOnSinglePage: true }}
       locale={{
         emptyText: (
           <Empty
