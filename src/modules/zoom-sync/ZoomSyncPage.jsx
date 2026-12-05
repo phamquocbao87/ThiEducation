@@ -117,7 +117,9 @@ export const ZoomSyncPage = () => {
           currentEnv={ctrl.currentEnv}
           liveClasses={ctrl.liveClasses}
           simulating={ctrl.simulatingLeave}
+          syncingLiveClassId={ctrl.syncingLiveClassId}
           onSimulateEarlyLeave={ctrl.handleSimulateEarlyLeave}
+          onSyncLiveParticipants={ctrl.handleSyncLiveParticipants}
         />
       ),
     },

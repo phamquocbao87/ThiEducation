@@ -20,6 +20,7 @@ export function useZoomSyncController() {
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [syncingBackfill, setSyncingBackfill] = useState(false);
   const [simulatingLeave, setSimulatingLeave] = useState(false);
+  const [syncingLiveClassId, setSyncingLiveClassId] = useState(null);
 
   const [statusData, setStatusData] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
@@ -149,6 +150,30 @@ export function useZoomSyncController() {
     }
   };
 
+  const handleSyncLiveParticipants = async (classId = null) => {
+    const busyKey = classId || 'ALL';
+    setSyncingLiveClassId(busyKey);
+    try {
+      const data = await ZoomLiveMonitorModuleService.syncLiveParticipants({
+        classId,
+        targetEnv: currentEnv,
+        actorId,
+        actorRole,
+      });
+      const synced = Array.isArray(data?.synced) ? data.synced : [];
+      const totalOnline = synced.reduce((sum, x) => sum + Number(x?.liveParticipantCount || 0), 0);
+      message.success(
+        classId
+          ? `Đã đồng bộ phòng Zoom lớp ${classId}: ${totalOnline} người đang online!`
+          : `Đã đồng bộ trực tiếp từ Zoom Cloud: ${totalOnline} thành viên đang online!`
+      );
+    } catch (err) {
+      message.error(err?.message || 'Không thể đồng bộ danh sách người đang online từ Zoom.');
+    } finally {
+      setSyncingLiveClassId(null);
+    }
+  };
+
   return {
     currentEnv,
     statusData,
@@ -167,11 +192,13 @@ export function useZoomSyncController() {
     loadingAudit,
     syncingBackfill,
     simulatingLeave,
+    syncingLiveClassId,
     loadAllOverview,
     loadMissingAudit,
     handleUpdateRouterConfig,
     handleLinkClass,
     handleRunBackfill,
     handleSimulateEarlyLeave,
+    handleSyncLiveParticipants,
   };
 }

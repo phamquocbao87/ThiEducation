@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-05T11:29:48.972Z",
+  "updatedAt": "2026-12-05T13:25:43.873Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -492,6 +492,16 @@
       "route": "/courses-classes",
       "title": "Kiểm toán 62 Modal/Drawer toàn hệ thống & khóa lỗi tự bật mở lại ClassFormDrawer / ClassRosterDrawer khi vào qua URL deep-link (?classId=&action=edit|roster)",
       "assertionSummary": "Truy cập /courses-classes?tab=classes&classId=LH004&action=roster|edit tự mở đúng Drawer, khóa quyền canManage cho action=edit và xóa sạch classId/action khỏi URL (giữ nguyên tab); đóng Drawer bằng nút X/Cancel không bao giờ tự bật mở lại khi danh sách lớp cập nhật; Desktop 1366px & Mobile 390px Zero Overflow-X",
+      "addedAt": "2026-12-05"
+    },
+    {
+      "id": "BG-20261205-04",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/bg_20261205_zoom_live_participants_resilience.spec.md (05/12/2026)",
+      "role": "admin,director,academic,teacher,student",
+      "route": "/zoom-sync?tab=live & /classroom/:id?tab=zoom-link",
+      "title": "Chống xóa trắng danh sách người đang học do gói retry meeting.started đến trễ và bổ sung đồng bộ trực tiếp từ Zoom Live Metrics API",
+      "assertionSummary": "test_zoom_live_resilience.mjs PASS 3/3 (giữ nguyên 100% activeParticipants & recentLeaves khi meeting.started cùng UUID đến muộn, khử trùng lặp khi học viên rớt mạng vào lại, hợp nhất join_before_host); /link-class & nút Đồng Bộ Đang Online (/zoom-sync?tab=live, /classroom/:id?tab=zoom-link) kéo danh sách thực tế từ /metrics/meetings/{id}/participants?type=live; Học viên HV801 ẩn 100% tên bạn học trong Zoom (PII Guard); Desktop 1366px & Mobile 390px Zero Overflow-X",
       "addedAt": "2026-12-05"
     }
   ]

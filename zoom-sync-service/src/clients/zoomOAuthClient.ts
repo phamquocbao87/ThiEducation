@@ -201,4 +201,104 @@ export class ZoomOAuthClient {
 
     return allMeetings;
   }
+
+  /**
+   * Lọc & khử trùng lặp danh sách thành viên đang thực sự ở trong phòng Zoom (status=in_meeting, chưa có leave_time)
+   */
+  static extractActiveZoomParticipants(rawParticipants: any[] = []): Array<{
+    zoomUserName: string;
+    participantUserId: string;
+    joinedAt: string;
+  }> {
+    const seen = new Set<string>();
+    const active: Array<{
+      zoomUserName: string;
+      participantUserId: string;
+      joinedAt: string;
+    }> = [];
+    const nowIso = new Date().toISOString();
+
+    for (const p of rawParticipants || []) {
+      if (!p) continue;
+      if (p.leave_time || String(p.status || '').toLowerCase() === 'left') continue;
+      const name = String(p.user_name || 'Participant').trim() || 'Participant';
+      const uid = String(p.participant_uuid || p.user_id || p.id || '').trim();
+      const dedupKey = uid || name.toLowerCase();
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+      active.push({
+        zoomUserName: name,
+        participantUserId: String(p.user_id || p.participant_uuid || ''),
+        joinedAt: p.join_time || nowIso,
+      });
+    }
+    return active;
+  }
+
+  /**
+   * Đọc trực tiếp trạng thái Live & danh sách người đang trong phòng từ Zoom Dashboard Metrics API
+   * (Khắc phục triệt để trường hợp liên kết lớp giữa giờ học, join_before_host hoặc gói webhook bị trễ)
+   */
+  static async fetchLiveMeetingParticipants(meetingId: string | number): Promise<{
+    isLiveOnZoom: boolean;
+    currentMeetingUuid: string;
+    startedAt: string | null;
+    activeParticipants: Array<{
+      zoomUserName: string;
+      participantUserId: string;
+      joinedAt: string;
+    }>;
+    liveParticipantCount: number;
+  }> {
+    const cleanId = String(meetingId || '').replace(/\D/g, '');
+    if (!cleanId) {
+      return {
+        isLiveOnZoom: false,
+        currentMeetingUuid: '',
+        startedAt: null,
+        activeParticipants: [],
+        liveParticipantCount: 0,
+      };
+    }
+
+    const detail = await this.request<any>(`/meetings/${cleanId}`).catch(() => null);
+    const isStarted = detail?.status === 'started';
+
+    const collectedRaw: any[] = [];
+    let nextPageToken = '';
+    let metricsSucceeded = false;
+
+    try {
+      for (let page = 0; page < 5; page++) {
+        const tokenParam = nextPageToken
+          ? `&next_page_token=${encodeURIComponent(nextPageToken)}`
+          : '';
+        const metrics = await this.request<{
+          participants?: any[];
+          next_page_token?: string;
+        }>(`/metrics/meetings/${cleanId}/participants?type=live&page_size=100${tokenParam}`);
+        metricsSucceeded = true;
+        if (Array.isArray(metrics?.participants)) {
+          collectedRaw.push(...metrics.participants);
+        }
+        if (!metrics?.next_page_token) break;
+        nextPageToken = metrics.next_page_token;
+      }
+    } catch {
+      // Phòng hiện không có phiên live trên Dashboard Metrics (VD: code 3001 khi phòng đang nghỉ)
+    }
+
+    const activeParticipants = metricsSucceeded
+      ? this.extractActiveZoomParticipants(collectedRaw)
+      : [];
+    const isLiveOnZoom = Boolean(isStarted || activeParticipants.length > 0);
+
+    return {
+      isLiveOnZoom,
+      currentMeetingUuid: isLiveOnZoom ? String(detail?.uuid || '') : '',
+      startedAt: isLiveOnZoom ? activeParticipants[0]?.joinedAt || null : null,
+      activeParticipants,
+      liveParticipantCount: activeParticipants.length,
+    };
+  }
 }

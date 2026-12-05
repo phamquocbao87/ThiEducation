@@ -785,6 +785,68 @@ def check_modal_deeplink_close_guard_bg_20261205_02_03(browser, base_url, shot_d
     print('  [PASS] BG-20261205-03: /courses-classes deep-link close guard (roster & edit Drawers, RBAC canManage guard, Mobile 390px) verified')
 
 
+def check_zoom_live_participants_resilience_bg_20261205_04(browser, base_url, shot_dir=None):
+    """BG-20261205-04: Webhook meeting.started retry preservation unit suite + Live Sync UI controls + Student Zoom PII Guard."""
+    root_dir = Path(__file__).resolve().parent.parent
+    unit_proc = subprocess.run(
+        ['node', '--test', 'tests/zoom/test_zoom_live_resilience.mjs'],
+        cwd=str(root_dir),
+        capture_output=True,
+        text=True,
+    )
+    assert unit_proc.returncode == 0, (
+        f'[BG-20261205-04] test_zoom_live_resilience.mjs FAILED:\n{unit_proc.stdout}\n{unit_proc.stderr}'
+    )
+
+    # 1. ADM001 on /courses-classes (ZoomRoomLiveSection) & /classroom/LH002?tab=zoom-link (Desktop 1366px + Mobile 390px)
+    ctx_adm = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_lang_init(ctx_adm, lang='en')
+    p_adm = ctx_adm.new_page()
+    adm_errors = []
+    p_adm.on('pageerror', lambda err: adm_errors.append(str(err)))
+    try:
+        login_sso(p_adm, base_url, 'ADM001')
+        p_adm.goto(f'{base_url}/courses-classes', wait_until='domcontentloaded', timeout=45000)
+        live_strip = p_adm.locator('[data-testid="zoom-card-live-section-LH002"]').first
+        live_strip.wait_for(state='visible', timeout=20000)
+        p_adm.wait_for_timeout(1000)
+        assert live_strip.is_visible(), '[BG-20261205-04] Missing zoom-card-live-section-LH002 on /courses-classes!'
+        assert_no_overflow(p_adm, 1366, 'ADM001 /courses-classes Zoom Live Strip Desktop [BG-20261205-04]')
+
+        p_adm.goto(f'{base_url}/classroom/LH002?tab=zoom-link', wait_until='domcontentloaded', timeout=45000)
+        cls_sync_btn = p_adm.locator('[data-testid="btn-refresh-classroom-zoom-live"]').first
+        cls_sync_btn.wait_for(state='visible', timeout=20000)
+        p_adm.wait_for_timeout(800)
+        assert cls_sync_btn.is_visible(), '[BG-20261205-04] Missing btn-refresh-classroom-zoom-live on /classroom/LH002?tab=zoom-link!'
+        assert_no_overflow(p_adm, 1366, 'ADM001 /classroom/LH002?tab=zoom-link Desktop [BG-20261205-04]')
+
+        p_adm.set_viewport_size({'width': 390, 'height': 844})
+        p_adm.wait_for_timeout(450)
+        assert_no_overflow(p_adm, 390, 'ADM001 /classroom/LH002?tab=zoom-link Mobile 390px [BG-20261205-04]')
+        assert len(adm_errors) == 0, f'[BG-20261205-04] ADM001 PageErrors: {adm_errors}'
+    finally:
+        ctx_adm.close()
+
+    # 2. Student HV801 PII Guard: ZoomRoomLiveSection on /courses-classes must NEVER leak fellow Zoom participant names
+    ctx_stu = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_lang_init(ctx_stu, lang='en')
+    p_stu = ctx_stu.new_page()
+    try:
+        login_sso(p_stu, base_url, 'HV801')
+        p_stu.goto(f'{base_url}/courses-classes', wait_until='domcontentloaded', timeout=45000)
+        p_stu.wait_for_timeout(2000)
+        live_sec = p_stu.locator('[data-testid="zoom-card-live-section-LH002"]')
+        if live_sec.count() > 0:
+            sec_txt = live_sec.first.inner_text()
+            for leaked in ('Vu Tuong Vi', 'KENJI', 'Currently in Zoom Room'):
+                assert leaked not in sec_txt, (
+                    f'[BG-20261205-04] Student HV801 ZoomRoomLiveSection leaked participant info "{leaked}": {sec_txt}'
+                )
+    finally:
+        ctx_stu.close()
+    print('  [PASS] BG-20261205-04: Zoom meeting.started retry preservation (3/3), Sync Live UI (/zoom-sync & /classroom) & Student PII Guard verified')
+
+
 def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=None):
     """FT-20261203-01: 4-step Teacher Payroll workflow, 5-status Segmented filter, Audit Log, RBAC & Desktop/Mobile Zero Overflow-X."""
     import json as _json
@@ -1965,9 +2027,10 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_student_tuition_and_topup_gate(browser, base_url, shot_dir)
 
             # ==================================================================
-            # PART E: BG-20261205-02 & BG-20261205-03 DEEP-LINK MODAL/DRAWER CLOSE GUARDS
+            # PART E: BG-20261205-02, BG-20261205-03 & BG-20261205-04 GUARDS
             # ==================================================================
             check_modal_deeplink_close_guard_bg_20261205_02_03(browser, base_url, shot_dir)
+            check_zoom_live_participants_resilience_bg_20261205_04(browser, base_url, shot_dir)
 
         finally:
             browser.close()

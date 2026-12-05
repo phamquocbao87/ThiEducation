@@ -1,13 +1,15 @@
-import React from 'react';
-import { Popover, Space, Tag, Typography } from 'antd';
+import React, { useState } from 'react';
+import { Button, Popover, Space, Tag, Tooltip, Typography, message } from 'antd';
 import {
   CloudFilled,
+  ReloadOutlined,
   TeamOutlined,
   VideoCameraFilled,
   WarningFilled,
 } from '@ant-design/icons';
 import { useLanguage } from '../../core/context/LanguageContext';
 import { useZoomClassesLiveMap } from '../hooks/useZoomClassesLiveMap';
+import { ZoomBackendGateway } from '../services/ZoomBackendGateway';
 
 const { Text } = Typography;
 
@@ -39,6 +41,36 @@ export const ZoomRoomLiveSection = ({
 
   const normalizedRole = String(role || 'academic').toLowerCase();
   const isStudent = normalizedRole === 'student';
+  const [syncingLive, setSyncingLive] = useState(false);
+
+  const handleSyncLiveNow = async (e) => {
+    e?.stopPropagation?.();
+    if (!resolvedId || isStudent || syncingLive) return;
+    setSyncingLive(true);
+    try {
+      const targetEnv = ZoomBackendGateway.getCurrentTargetEnv();
+      const res = await ZoomBackendGateway.call('/sync-live-participants', {
+        method: 'POST',
+        targetEnv,
+        actorRole: normalizedRole,
+        body: { classId: resolvedId },
+      });
+      const item = (res?.data?.synced || []).find((x) => String(x.classId) === resolvedId);
+      const cnt = Number(item?.liveParticipantCount || 0);
+      message.success(
+        isEnglish
+          ? `Zoom room synced: ${cnt} participant(s) currently online.`
+          : `Đã đồng bộ Zoom: hiện có ${cnt} thành viên đang online.`
+      );
+    } catch (err) {
+      message.error(
+        err?.message ||
+          (isEnglish ? 'Unable to sync Zoom live participants' : 'Không thể đồng bộ người đang online từ Zoom')
+      );
+    } finally {
+      setSyncingLive(false);
+    }
+  };
 
   const isLiveOnZoom = Boolean(zoomLiveState?.isLiveOnZoom);
   const participantCount = Number(zoomLiveState?.liveParticipantCount || 0);
@@ -134,10 +166,23 @@ export const ZoomRoomLiveSection = ({
       <Popover
         content={popoverContent}
         trigger={['hover', 'click']}
-        title={
-          <span style={{ fontSize: 12.5 }}>
-            📡 Zoom Live • {prettyId}
-          </span>
+      title={
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 12.5 }}>
+              📡 Zoom Live • {prettyId}
+            </span>
+            <Button
+              size="small"
+              type="link"
+              icon={<ReloadOutlined spin={syncingLive} />}
+              loading={syncingLive}
+              data-testid={`btn-popover-sync-zoom-live-${resolvedId}`}
+              onClick={handleSyncLiveNow}
+              style={{ padding: '0 4px', height: 22, fontSize: 11.5 }}
+            >
+              {isEnglish ? 'Sync' : 'Làm mới'}
+            </Button>
+          </div>
         }
       >
         <div
@@ -234,12 +279,24 @@ export const ZoomRoomLiveSection = ({
       </Space>
 
       {!isStudent && (
-        <Tag
-          color="processing"
-          style={{ margin: 0, fontSize: 10, borderRadius: 4, padding: '0 5px', whiteSpace: 'nowrap' }}
-        >
-          {isEnglish ? 'Auto-Sync ON' : 'Tự lưu Video'}
-        </Tag>
+        <Space size={4}>
+          <Tag
+            color="processing"
+            style={{ margin: 0, fontSize: 10, borderRadius: 4, padding: '0 5px', whiteSpace: 'nowrap' }}
+          >
+            {isEnglish ? 'Auto-Sync ON' : 'Tự lưu Video'}
+          </Tag>
+          <Tooltip title={isEnglish ? 'Check live Zoom participants now' : 'Kiểm tra người đang online trong Zoom'}>
+            <Button
+              size="small"
+              type="text"
+              icon={<ReloadOutlined spin={syncingLive} />}
+              data-testid={`btn-strip-sync-zoom-live-${resolvedId}`}
+              onClick={handleSyncLiveNow}
+              style={{ minWidth: 24, width: 24, height: 22, padding: 0, color: '#0284c7' }}
+            />
+          </Tooltip>
+        </Space>
       )}
     </div>
   );

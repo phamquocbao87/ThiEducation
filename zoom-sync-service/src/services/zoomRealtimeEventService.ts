@@ -5,6 +5,7 @@ import {
   getDocs,
   setDoc,
 } from '../config/adminFirestoreCompat';
+import { ZoomOAuthClient } from '../clients/zoomOAuthClient';
 import {
   matchZoomEventToLakClass,
   normalizeZoomMeetingId,
@@ -13,6 +14,178 @@ import {
 } from './zoomClassMatcher';
 import { getZoomRouterConfig, LakEnvKey } from '../config/firestoreRouter';
 import { syncSingleZoomMeetingRecordingToTargets } from './zoomRecordingStreamService';
+
+export function mergeMeetingStartedLiveState(params: {
+  prevLive: any;
+  incomingUuid?: string;
+  startedAt?: string;
+  nowIso: string;
+  apiSnapshot?: {
+    isLiveOnZoom: boolean;
+    currentMeetingUuid?: string;
+    activeParticipants?: Array<{
+      zoomUserName: string;
+      participantUserId: string;
+      joinedAt: string;
+    }>;
+  } | null;
+}) {
+  const { prevLive = {}, incomingUuid = '', startedAt, nowIso, apiSnapshot = null } = params;
+  const prevUuid = String(prevLive.currentMeetingUuid || '').trim();
+  const nextUuid = String(incomingUuid || apiSnapshot?.currentMeetingUuid || prevUuid).trim();
+
+  const isSameMeetingRetry = Boolean(
+    prevLive.isLiveOnZoom &&
+      prevUuid &&
+      nextUuid &&
+      prevUuid === nextUuid
+  );
+
+  // Học viên vào phòng trước Host (join_before_host: true) trong vòng 30 phút trước khi meeting.started nổ
+  const prevWebhookMs = Date.parse(prevLive.lastWebhookAt || '') || 0;
+  const nowMs = Date.parse(nowIso) || Date.now();
+  const hasRecentJoinBeforeHost = Boolean(
+    prevLive.isLiveOnZoom &&
+      !prevUuid &&
+      Array.isArray(prevLive.activeParticipants) &&
+      prevLive.activeParticipants.length > 0 &&
+      nowMs - prevWebhookMs <= 30 * 60 * 1000
+  );
+
+  const baseList: any[] =
+    isSameMeetingRetry || hasRecentJoinBeforeHost
+      ? Array.isArray(prevLive.activeParticipants)
+        ? [...prevLive.activeParticipants]
+        : []
+      : [];
+
+  const apiList: any[] = Array.isArray(apiSnapshot?.activeParticipants)
+    ? apiSnapshot!.activeParticipants!
+    : [];
+
+  // Nếu có snapshot thực tế từ Zoom Live Metrics API, hợp nhất để không sót ai và vẫn giữ người đã bắt qua webhook
+  const mergedMap = new Map<string, any>();
+  for (const p of [...apiList, ...baseList]) {
+    if (!p || !p.zoomUserName) continue;
+    const key = String(p.zoomUserName).trim().toLowerCase();
+    if (!mergedMap.has(key)) {
+      mergedMap.set(key, p);
+    }
+  }
+  const mergedParticipants = Array.from(mergedMap.values()).slice(-60);
+
+  return {
+    ...prevLive,
+    isLiveOnZoom: true,
+    currentMeetingUuid: nextUuid,
+    startedAt:
+      (isSameMeetingRetry && prevLive.startedAt) ||
+      startedAt ||
+      mergedParticipants[0]?.joinedAt ||
+      nowIso,
+    endedAt: null,
+    liveParticipantCount: mergedParticipants.length,
+    activeParticipants: mergedParticipants,
+    recentLeaves:
+      isSameMeetingRetry && Array.isArray(prevLive.recentLeaves)
+        ? prevLive.recentLeaves
+        : [],
+    lastWebhookAt: nowIso,
+    lastEventType: isSameMeetingRetry ? 'meeting.started_retry_preserved' : 'meeting.started',
+  };
+}
+
+/**
+ * Đồng bộ trực tiếp danh sách người đang trong phòng Zoom từ Zoom Live Metrics API cho 1 hoặc toàn bộ lớp đã liên kết
+ */
+export async function syncLiveParticipantsForTargets(
+  targets: Array<{ env: LakEnvKey; db: Firestore }>,
+  options: { classId?: string } = {}
+) {
+  const nowIso = new Date().toISOString();
+  const filterClassId = options.classId ? String(options.classId).trim() : '';
+  const snapshotCache = new Map<string, Awaited<ReturnType<typeof ZoomOAuthClient.fetchLiveMeetingParticipants>>>();
+  const syncedItems: Array<{
+    env: LakEnvKey;
+    classId: string;
+    zoomMeetingId: string;
+    isLiveOnZoom: boolean;
+    liveParticipantCount: number;
+    activeParticipants: any[];
+  }> = [];
+
+  for (const target of targets) {
+    const clsSnap = await getDocs(collection(target.db, 'classes'));
+    const allClasses = clsSnap.docs
+      .map((d) => ({ ...(d.data() as any), id: d.id }))
+      .filter((c) => c && !c.isDeleted && c.status !== 'Deleted');
+
+    for (const cls of allClasses) {
+      if (filterClassId && String(cls.id) !== filterClassId) continue;
+      const cleanId =
+        normalizeZoomMeetingId(cls.zoomConfig?.zoomMeetingId) ||
+        normalizeZoomMeetingId(cls.meetingId);
+      if (!cls.zoomConfig?.isLinked || !cleanId) continue;
+
+      let liveSnap = snapshotCache.get(cleanId);
+      if (!liveSnap) {
+        liveSnap = await ZoomOAuthClient.fetchLiveMeetingParticipants(cleanId);
+        snapshotCache.set(cleanId, liveSnap);
+      }
+
+      const prevLive = cls.zoomLiveState || {};
+      const sameSession = Boolean(
+        liveSnap.isLiveOnZoom &&
+          liveSnap.currentMeetingUuid &&
+          prevLive.currentMeetingUuid === liveSnap.currentMeetingUuid
+      );
+
+      const nextLiveState = liveSnap.isLiveOnZoom
+        ? {
+            ...prevLive,
+            isLiveOnZoom: true,
+            currentMeetingUuid: liveSnap.currentMeetingUuid || prevLive.currentMeetingUuid || '',
+            startedAt:
+              (sameSession && prevLive.startedAt) ||
+              liveSnap.startedAt ||
+              prevLive.startedAt ||
+              nowIso,
+            endedAt: null,
+            liveParticipantCount: liveSnap.liveParticipantCount,
+            activeParticipants: liveSnap.activeParticipants,
+            recentLeaves: Array.isArray(prevLive.recentLeaves) && sameSession ? prevLive.recentLeaves : [],
+            lastWebhookAt: nowIso,
+            lastEventType: 'live_metrics.synced',
+          }
+        : {
+            ...prevLive,
+            isLiveOnZoom: false,
+            endedAt: prevLive.isLiveOnZoom ? nowIso : prevLive.endedAt || null,
+            liveParticipantCount: 0,
+            activeParticipants: [],
+            lastWebhookAt: nowIso,
+            lastEventType: 'live_metrics.idle',
+          };
+
+      await setDoc(
+        doc(target.db, 'classes', cls.id),
+        { zoomLiveState: nextLiveState },
+        { merge: true }
+      );
+
+      syncedItems.push({
+        env: target.env,
+        classId: cls.id,
+        zoomMeetingId: cleanId,
+        isLiveOnZoom: nextLiveState.isLiveOnZoom,
+        liveParticipantCount: nextLiveState.liveParticipantCount,
+        activeParticipants: nextLiveState.activeParticipants,
+      });
+    }
+  }
+
+  return syncedItems;
+}
 
 function normalizePersonName(s = ''): string {
   return String(s || '')
@@ -107,22 +280,19 @@ export async function handleIncomingZoomWebhookEvent(
       : [];
 
     if (eventType === 'meeting.started') {
+      const apiSnapshot = zoomMeetingId
+        ? await ZoomOAuthClient.fetchLiveMeetingParticipants(zoomMeetingId).catch(() => null)
+        : null;
+      const nextLiveState = mergeMeetingStartedLiveState({
+        prevLive,
+        incomingUuid: obj.uuid || '',
+        startedAt: obj.start_time || nowIso,
+        nowIso,
+        apiSnapshot,
+      });
       await setDoc(
         doc(target.db, 'classes', cls.id),
-        {
-          zoomLiveState: {
-            ...prevLive,
-            isLiveOnZoom: true,
-            currentMeetingUuid: obj.uuid || '',
-            startedAt: obj.start_time || nowIso,
-            endedAt: null,
-            liveParticipantCount: 0,
-            activeParticipants: [],
-            recentLeaves: [],
-            lastWebhookAt: nowIso,
-            lastEventType: eventType,
-          },
-        },
+        { zoomLiveState: nextLiveState },
         { merge: true }
       );
     } else if (eventType === 'meeting.ended') {

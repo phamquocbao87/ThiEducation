@@ -32,7 +32,10 @@ import {
   auditZoomCloudRecordingsAgainstDb,
   syncSingleZoomMeetingRecordingToTargets,
 } from './services/zoomRecordingStreamService';
-import { handleIncomingZoomWebhookEvent } from './services/zoomRealtimeEventService';
+import {
+  handleIncomingZoomWebhookEvent,
+  syncLiveParticipantsForTargets,
+} from './services/zoomRealtimeEventService';
 
 dotenv.config();
 
@@ -290,13 +293,37 @@ app.post('/link-class', async (req, res) => {
       return;
     }
 
+    // Nếu phòng Zoom vừa liên kết hiện đang diễn ra ca học trực tuyến, tự động kéo ngay danh sách người đang trong phòng!
+    const liveSynced = await syncLiveParticipantsForTargets(writeTargets, {
+      classId: String(classId),
+    }).catch(() => []);
+
     res.json({
       success: true,
       writtenEnvs: updatedEnvs,
-      data: { classId, zoomConfig: finalZoomConfig },
+      data: { classId, zoomConfig: finalZoomConfig, liveSynced },
     });
   } catch (err: any) {
     res.status(400).json({ success: false, error: err?.message });
+  }
+});
+
+// 2.4.1. Đồng bộ tức thì danh sách người đang online trong phòng Zoom từ Zoom Live Metrics API (1 lớp hoặc toàn bộ lớp)
+app.post('/sync-live-participants', async (req, res) => {
+  try {
+    const writeTargets = await resolveWriteTargetsForAction(readReqEnv(req));
+    const classId = req.body?.classId ? String(req.body.classId).trim() : undefined;
+    const synced = await syncLiveParticipantsForTargets(writeTargets, { classId });
+    res.json({
+      success: true,
+      writtenEnvs: writeTargets.map((t) => t.env),
+      data: { synced },
+    });
+  } catch (err: any) {
+    res.status(400).json({
+      success: false,
+      error: err?.message || 'Failed to sync live Zoom participants',
+    });
   }
 });
 

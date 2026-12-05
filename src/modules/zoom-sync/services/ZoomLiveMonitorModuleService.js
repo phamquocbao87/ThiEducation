@@ -35,4 +35,15 @@ export class ZoomLiveMonitorModuleService extends BaseModuleService {
     });
     return res.data;
   }
+
+  static async syncLiveParticipants({ classId = null, targetEnv = null, actorId = 'ADM001', actorRole = '' } = {}) {
+    const res = await ZoomBackendGateway.call('/sync-live-participants', {
+      method: 'POST',
+      targetEnv,
+      actorId,
+      actorRole,
+      body: classId ? { classId } : {},
+    });
+    return res.data;
+  }
 }

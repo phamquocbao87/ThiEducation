@@ -112,6 +112,7 @@ async function main() {
   execFileSync('node', ['scripts/verify_deployment_safety.mjs'], { cwd: ROOT, stdio: 'inherit' });
   execFileSync('node', ['scripts/test_classroom_model.mjs'], { cwd: ROOT, stdio: 'inherit' });
   execFileSync('node', ['--test', 'tests/attendance/test_evaluation_date_and_sort.mjs'], { cwd: ROOT, stdio: 'inherit' });
+  execFileSync('node', ['--test', 'tests/zoom/test_zoom_live_resilience.mjs'], { cwd: ROOT, stdio: 'inherit' });
 
   let spawnedVite = null;
   try {

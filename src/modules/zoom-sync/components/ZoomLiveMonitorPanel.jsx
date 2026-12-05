@@ -13,6 +13,7 @@ import {
 import {
   BellOutlined,
   ExperimentOutlined,
+  ReloadOutlined,
   TeamOutlined,
   VideoCameraFilled,
   WarningOutlined,
@@ -30,7 +31,9 @@ export const ZoomLiveMonitorPanel = ({
   currentEnv,
   liveClasses = [],
   simulating = false,
+  syncingLiveClassId = null,
   onSimulateEarlyLeave,
+  onSyncLiveParticipants,
 }) => {
   const { isEnglish } = useLanguage();
   const isMobile = useIsMobile();
@@ -64,27 +67,47 @@ export const ZoomLiveMonitorPanel = ({
                 : 'Khi có học viên thoát/rớt khỏi phòng Zoom giữa giờ (trước giờ tan lớp tối thiểu 10 phút), hệ thống tự động cập nhật trạng thái lớp realtime và bắn chuông báo cho Giáo viên đứng lớp + Giáo vụ hỗ trợ ngay.'}
             </Text>
 
-            {currentEnv === 'dev' && (
+            <Space wrap size={8} style={isMobile ? { width: '100%' } : { flexShrink: 0 }}>
               <Button
-                type="dashed"
-                icon={<ExperimentOutlined />}
-                loading={simulating}
-                data-testid="btn-simulate-zoom-early-leave-dev"
-                onClick={() => onSimulateEarlyLeave?.('LH004', 'KENJI< PHÚ QUÝ>')}
+                type="primary"
+                icon={<ReloadOutlined spin={syncingLiveClassId === 'ALL'} />}
+                loading={syncingLiveClassId === 'ALL'}
+                data-testid="btn-sync-all-zoom-live-participants"
+                onClick={() => onSyncLiveParticipants?.(null)}
                 style={{
                   minHeight: isMobile ? 40 : 36,
                   borderRadius: 8,
-                  borderColor: '#2563eb',
-                  color: '#1d4ed8',
                   fontWeight: 600,
                   whiteSpace: 'nowrap',
+                  flex: isMobile ? 1 : undefined,
                 }}
               >
-                {isEnglish
-                  ? '🧪 Test Student Leave Alert (DEV)'
-                  : '🧪 Giả Lập Học Sinh Rời Lớp (Test Chuông DEV)'}
+                {isEnglish ? 'Sync Live Roster' : 'Đồng Bộ Đang Online'}
               </Button>
-            )}
+
+              {currentEnv === 'dev' && (
+                <Button
+                  type="dashed"
+                  icon={<ExperimentOutlined />}
+                  loading={simulating}
+                  data-testid="btn-simulate-zoom-early-leave-dev"
+                  onClick={() => onSimulateEarlyLeave?.('LH004', 'KENJI< PHÚ QUÝ>')}
+                  style={{
+                    minHeight: isMobile ? 40 : 36,
+                    borderRadius: 8,
+                    borderColor: '#2563eb',
+                    color: '#1d4ed8',
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                    flex: isMobile ? 1 : undefined,
+                  }}
+                >
+                  {isEnglish
+                    ? '🧪 Test Leave Alert (DEV)'
+                    : '🧪 Test Chuông Rời Lớp (DEV)'}
+                </Button>
+              )}
+            </Space>
           </div>
         }
       />
@@ -133,19 +156,33 @@ export const ZoomLiveMonitorPanel = ({
                         </Text>
                       </Space>
 
-                      {isLive ? (
-                        <Tag
-                          color="success"
-                          icon={<VideoCameraFilled />}
-                          style={{ margin: 0, fontWeight: 700, borderRadius: 6 }}
-                        >
-                          🔴 LIVE ON ZOOM ({activeParts.length})
-                        </Tag>
-                      ) : (
-                        <Tag style={{ margin: 0, borderRadius: 6 }}>
-                          {isEnglish ? 'Idle / Waiting' : 'Đang nghỉ / Chờ đến giờ'}
-                        </Tag>
-                      )}
+                      <Space size={6} wrap>
+                        {isLive ? (
+                          <Tag
+                            color="success"
+                            icon={<VideoCameraFilled />}
+                            style={{ margin: 0, fontWeight: 700, borderRadius: 6 }}
+                          >
+                            🔴 LIVE ON ZOOM ({activeParts.length})
+                          </Tag>
+                        ) : (
+                          <Tag style={{ margin: 0, borderRadius: 6 }}>
+                            {isEnglish ? 'Idle / Waiting' : 'Đang nghỉ / Chờ đến giờ'}
+                          </Tag>
+                        )}
+                        {cls.zoomConfig?.isLinked && (
+                          <Button
+                            size="small"
+                            icon={<ReloadOutlined spin={syncingLiveClassId === cls.id} />}
+                            loading={syncingLiveClassId === cls.id}
+                            data-testid={`btn-sync-zoom-live-${cls.id}`}
+                            onClick={() => onSyncLiveParticipants?.(cls.id)}
+                            style={{ borderRadius: 6, minHeight: isMobile ? 34 : 26, fontSize: 12 }}
+                          >
+                            {isEnglish ? 'Sync' : 'Đồng bộ'}
+                          </Button>
+                        )}
+                      </Space>
                     </div>
 
                     <Text type="secondary" style={{ fontSize: 12 }}>

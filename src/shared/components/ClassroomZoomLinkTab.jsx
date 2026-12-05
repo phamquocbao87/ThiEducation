@@ -56,6 +56,7 @@ export const ClassroomZoomLinkTab = ({ cls, currentUser }) => {
   const [linking, setLinking] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
   const [syncingUuid, setSyncingUuid] = useState(null);
+  const [syncingLive, setSyncingLive] = useState(false);
   const [apiError, setApiError] = useState('');
 
   const [mySuggestion, setMySuggestion] = useState(null);
@@ -124,6 +125,39 @@ export const ClassroomZoomLinkTab = ({ cls, currentUser }) => {
   const isAlreadyLinked = Boolean(cls?.zoomConfig?.isLinked || mySuggestion?.isAlreadyLinked);
   const linkedConfig = cls?.zoomConfig || mySuggestion?.zoomConfig || null;
   const liveState = cls?.zoomLiveState || {};
+  const liveActiveParticipants = Array.isArray(liveState.activeParticipants)
+    ? liveState.activeParticipants
+    : [];
+
+  const handleRefreshLiveParticipants = async () => {
+    if (!cls?.id) return;
+    setSyncingLive(true);
+    try {
+      const res = await ZoomBackendGateway.call('/sync-live-participants', {
+        method: 'POST',
+        targetEnv,
+        actorId,
+        actorRole,
+        body: { classId: cls.id },
+      });
+      const syncedItem = (res?.data?.synced || []).find((x) => String(x.classId) === String(cls.id));
+      const count = Number(syncedItem?.liveParticipantCount || 0);
+      message.success(
+        isEnglish
+          ? `Synced live Zoom room: ${count} participant(s) currently online!`
+          : `Đã đồng bộ phòng Zoom: hiện có ${count} thành viên đang online!`
+      );
+    } catch (err) {
+      message.error(
+        err?.message ||
+          (isEnglish
+            ? 'Failed to sync live Zoom participants.'
+            : 'Không thể đồng bộ danh sách người đang online trong Zoom.')
+      );
+    } finally {
+      setSyncingLive(false);
+    }
+  };
 
   const handleConfirmLink = async () => {
     if (!cls?.id || !selectedRoomId) return;
@@ -667,18 +701,69 @@ export const ClassroomZoomLinkTab = ({ cls, currentUser }) => {
                   border: liveState.isLiveOnZoom ? '1.5px solid #22c55e' : '1px solid #e2e8f0',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text strong style={{ fontSize: 13.5 }}>
-                    📡 {isEnglish ? 'Realtime Zoom Room Status' : 'Trạng Thái Phòng Zoom Trực Tuyến'}
-                  </Text>
-                  {liveState.isLiveOnZoom ? (
-                    <Tag color="success" style={{ margin: 0, fontWeight: 700, borderRadius: 6 }}>
-                      🟢 LIVE ({liveState.liveParticipantCount || 0} online)
-                    </Tag>
-                  ) : (
-                    <Tag style={{ margin: 0, borderRadius: 6 }}>
-                      {isEnglish ? 'Idle / Offline' : 'Phòng đang nghỉ'}
-                    </Tag>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <Text strong style={{ fontSize: 13.5 }}>
+                      📡 {isEnglish ? 'Realtime Zoom Room Status' : 'Trạng Thái Phòng Zoom Trực Tuyến'}
+                    </Text>
+                    <Space size={6} wrap>
+                      {liveState.isLiveOnZoom ? (
+                        <Tag color="success" style={{ margin: 0, fontWeight: 700, borderRadius: 6 }}>
+                          🟢 LIVE ({liveState.liveParticipantCount || 0} online)
+                        </Tag>
+                      ) : (
+                        <Tag style={{ margin: 0, borderRadius: 6 }}>
+                          {isEnglish ? 'Idle / Offline' : 'Phòng đang nghỉ'}
+                        </Tag>
+                      )}
+                      {isAlreadyLinked && (
+                        <Button
+                          size="small"
+                          type="default"
+                          icon={<ReloadOutlined spin={syncingLive} />}
+                          loading={syncingLive}
+                          data-testid="btn-refresh-classroom-zoom-live"
+                          onClick={handleRefreshLiveParticipants}
+                          style={{ borderRadius: 6, minHeight: isMobile ? 34 : 26, fontSize: 12 }}
+                        >
+                          {isEnglish ? 'Sync Live' : 'Đồng bộ Live'}
+                        </Button>
+                      )}
+                    </Space>
+                  </div>
+
+                  {liveState.isLiveOnZoom && liveActiveParticipants.length > 0 && (
+                    <div
+                      data-testid={`classroom-zoom-live-participants-${cls?.id}`}
+                      style={{
+                        background: '#f0fdf4',
+                        border: '1px solid #bbf7d0',
+                        borderRadius: 8,
+                        padding: '8px 10px',
+                      }}
+                    >
+                      <Text strong style={{ fontSize: 12, color: '#166534', display: 'block', marginBottom: 4 }}>
+                        👥{' '}
+                        {isEnglish
+                          ? `Currently online in Zoom (${liveActiveParticipants.length}):`
+                          : `Đang có mặt trong phòng Zoom (${liveActiveParticipants.length}):`}
+                      </Text>
+                      <Space size={[4, 4]} wrap>
+                        {liveActiveParticipants.map((p, idx) => (
+                          <Tag key={idx} color="green" style={{ margin: 0, fontSize: 11, borderRadius: 4 }}>
+                            {p.zoomUserName}
+                          </Tag>
+                        ))}
+                      </Space>
+                    </div>
                   )}
                 </div>
               </Card>
