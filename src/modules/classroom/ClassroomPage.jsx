@@ -56,6 +56,7 @@ export default function ClassroomPage() {
   const [quickNoteModalOpen, setQuickNoteModalOpen] = useState(false);
   const [lessonPlanModalOpen, setLessonPlanModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState(null);
+  const [planConflictBanner, setPlanConflictBanner] = useState('');
   const [courseUploadModalOpen, setCourseUploadModalOpen] = useState(false);
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [isSavingPlan, setIsSavingPlan] = useState(false);
@@ -167,13 +168,16 @@ export default function ClassroomPage() {
     const sessionIndex = typeof arg1 === 'number' ? arg1 : arg1?.sessionIndex || arg2?.sessionIndex;
     const planData = typeof arg1 === 'object' ? arg1 : arg2 || {};
     setIsSavingPlan(true);
+    setPlanConflictBanner('');
     try {
       await c.saveLessonPlan(sessionIndex, { ...planData, sessionIndex });
       setLessonPlanModalOpen(false);
       setEditingPlan(null);
-      message.success('Đã lưu giáo án thành công!');
+      message.success(isEnglish ? 'Lesson plan saved successfully!' : 'Đã lưu giáo án thành công!');
     } catch (err) {
-      message.error(err.message || 'Lỗi lưu giáo án');
+      const msg = err?.message || (isEnglish ? 'Failed to save lesson plan' : 'Lỗi lưu giáo án');
+      if (msg.includes('cập nhật')) setPlanConflictBanner(msg);
+      message.error(msg);
     } finally {
       setIsSavingPlan(false);
     }
@@ -353,6 +357,7 @@ export default function ClassroomPage() {
             onClassRecordingUploaded={c.addClassRecording}
             onDeleteClassRecording={c.deleteClassRecording}
             onOpenEditor={(plan) => {
+              setPlanConflictBanner('');
               setEditingPlan(plan);
               setLessonPlanModalOpen(true);
             }}
@@ -514,8 +519,14 @@ export default function ClassroomPage() {
         initialPlan={typeof editingPlan === 'object' ? editingPlan : c.lessonPlans?.[editingPlan] || null}
         previousPlan={c.lessonPlans?.[(typeof editingPlan === 'number' ? editingPlan : (editingPlan?.sessionIndex || activeSessionIndex || currentOrUpcomingSessionIndex || 1)) - 1]}
         loading={isSavingPlan}
+        conflictBanner={planConflictBanner}
+        onReloadConflict={async (targetIdx) => {
+          setPlanConflictBanner('');
+          if (targetIdx) setEditingPlan(Number(targetIdx));
+        }}
         onSave={handleSaveLessonPlan}
         onCancel={() => {
+          setPlanConflictBanner('');
           setLessonPlanModalOpen(false);
           setEditingPlan(null);
         }}

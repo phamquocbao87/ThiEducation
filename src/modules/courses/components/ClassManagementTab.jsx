@@ -34,7 +34,9 @@ import {
   BellOutlined,
   WarningOutlined,
   DesktopOutlined,
+  DollarOutlined,
 } from '@ant-design/icons';
+import { formatCurrency } from '../../../shared/utils/formatter';
 import {
   CLASS_STATUS_COLORS,
   IS_STUDENT_ENROLLMENT_ENABLED,
@@ -210,6 +212,10 @@ export const ClassManagementTab = ({
         <Row gutter={[16, 16]}>
           {classes.map((record) => {
             const foundCourse = courses.find((c) => c.id === record.courseId);
+            const resolvedClassFee =
+              Number(record.feePerMonth) > 0
+                ? Number(record.feePerMonth)
+                : Number(foundCourse?.feePerMonth) || 2500000;
             const maxClassSize = Number(foundCourse?.maxClassSize) || 18;
             const isUnassignedTeacher =
               !record.teacherId || record.teacherName === 'Chưa phân công';
@@ -555,6 +561,32 @@ export const ClassManagementTab = ({
                         )}
                       </Space>
                     </div>
+
+                    {/* Học phí định mức tháng của lớp (Hiện rõ cho Học viên lớp đó & Staff; ẨN 100% với GV bản xứ & Lesson Planner) */}
+                    {!isTeacherRole &&
+                      currentUser?.role !== 'lesson_planner' &&
+                      (!isStudentRole || isAlreadyEnrolled) && (
+                        <div
+                          data-testid={`class-monthly-fee-${record.id}`}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            fontSize: 13,
+                            gap: 8,
+                          }}
+                        >
+                          <Space size={6}>
+                            <DollarOutlined style={{ color: '#7e22ce' }} />
+                            <Text type="secondary">
+                              {isEnglish ? 'Monthly Fee:' : 'Học phí lớp:'}
+                            </Text>
+                          </Space>
+                          <Text strong style={{ color: '#7e22ce', whiteSpace: 'nowrap' }}>
+                            {formatCurrency(resolvedClassFee)}/{isEnglish ? 'mo' : 'tháng'}
+                          </Text>
+                        </div>
+                      )}
 
                     {/* Ngày bắt đầu lớp học */}
                     {record.startDate && (

@@ -40,6 +40,11 @@ import { AbsenceRequestService } from '../../attendance/services/AbsenceRequestS
 import { StudentNoteService } from '../services/StudentNoteService';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import {
+  normalizeSessionDateIso,
+  normalizeSessionDateKey,
+  parseSessionDateMs,
+} from '../../../shared/utils/classSessionUtils';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -118,10 +123,16 @@ export const StudentAcademicTranscriptTab = ({
               const studentEvals = data.studentEvaluations || {};
               const stEv = studentEvals[studentId] || studentEvals[student.code];
               if (stEv) {
+                const rawDate = data.date || data.dateIso || data.sessionStart || '';
                 evals.push({
                   id: d.id,
-                  date: data.date || '',
-                  dateIso: data.dateIso || '',
+                  date: normalizeSessionDateKey(rawDate) || data.date || '',
+                  dateIso: normalizeSessionDateIso(rawDate) || data.dateIso || '',
+                  sortMs:
+                    Number(data.sessionStart) ||
+                    parseSessionDateMs(rawDate) ||
+                    Date.parse(data.createdAt || '') ||
+                    0,
                   teacherName: data.teacherName || activeClass.teacherName || 'Native Teacher',
                   stars: stEv.stars || stEv.rating || 5,
                   comment: stEv.comment || '',
@@ -133,7 +144,7 @@ export const StudentAcademicTranscriptTab = ({
                 });
               }
             });
-            evals.sort((a, b) => new Date(b.dateIso || 0) - new Date(a.dateIso || 0));
+            evals.sort((a, b) => (b.sortMs || 0) - (a.sortMs || 0));
           } catch (e) {
             console.warn('Lỗi đọc session_evaluations:', e);
           }

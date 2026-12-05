@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Card, Row, Col, Typography, Tag, Space, Table, Rate, Button, Popover, Empty, Tabs, Avatar } from 'antd';
+import { Card, Row, Col, Typography, Tag, Space, Table, Rate, Button, Popover, Empty, Tabs, Avatar, Select, Grid } from 'antd';
 import {
   UserOutlined,
   CheckCircleOutlined,
@@ -13,12 +13,16 @@ import {
   ClockCircleOutlined,
   FieldTimeOutlined,
   MessageOutlined,
+  SortAscendingOutlined,
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { FormattedText } from '../../../shared/components/controls/FormattedText';
+import { normalizeSessionDateKey } from '../../../shared/utils/classSessionUtils';
+import { EVALUATION_SORT_MODES } from '../models/attendance.model';
 import { HomeworkAssignmentPanel } from './HomeworkAssignmentPanel';
 
 const { Title, Text, Paragraph } = Typography;
+const { useBreakpoint } = Grid;
 
 const stripHtmlPreview = (raw = '') =>
   String(raw || '')
@@ -37,9 +41,13 @@ export const StudentAttendancePersonalView = ({
   myPersonalAttendances = [],
   scopedHomeworks = [],
   personalStats = {},
+  sortBy = EVALUATION_SORT_MODES.DATE_DESC,
+  onChangeSortBy,
   onSubmitHomework,
 }) => {
   const { t, isEnglish } = useLanguage();
+  const screens = useBreakpoint();
+  const isMobile = !screens.md;
 
   const studentName = currentUser?.name || 'Học viên';
   const studentEnglishName = currentUser?.englishName || studentName;
@@ -52,15 +60,24 @@ export const StudentAttendancePersonalView = ({
     () => [
       {
         title: isEnglish ? 'Session Date' : 'Ngày Học',
-        dataIndex: 'date',
+        dataIndex: 'displayDate',
         key: 'date',
-        width: 130,
-        render: (dateStr, record) => (
-          <Space size={4}>
-            <CalendarOutlined style={{ color: '#1890ff' }} />
-            <Text strong>{dateStr || (record.sessionStart ? new Date(record.sessionStart).toLocaleDateString(isEnglish ? 'en-US' : 'vi-VN') : '—')}</Text>
-          </Space>
-        ),
+        width: 140,
+        render: (displayDate, record) => {
+          const unifiedDate =
+            displayDate ||
+            normalizeSessionDateKey(record.date || record.sessionStart) ||
+            record.date ||
+            '—';
+          return (
+            <Space size={4} style={{ whiteSpace: 'nowrap' }}>
+              <CalendarOutlined style={{ color: '#1890ff' }} />
+              <Text strong style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                {unifiedDate}
+              </Text>
+            </Space>
+          );
+        },
       },
       {
         title: isEnglish ? 'Classroom & Teacher' : 'Lớp Học & Giáo Viên',
@@ -408,6 +425,37 @@ export const StudentAttendancePersonalView = ({
                 style={{ borderRadius: 12, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}
                 bodyStyle={{ padding: 16 }}
               >
+                {onChangeSortBy && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: isMobile ? 'stretch' : 'flex-end',
+                      marginBottom: 12,
+                    }}
+                  >
+                    <Select
+                      data-testid="select-student-evaluation-sort"
+                      value={sortBy}
+                      onChange={onChangeSortBy}
+                      suffixIcon={<SortAscendingOutlined style={{ color: '#1677ff' }} />}
+                      style={{
+                        width: isMobile ? '100%' : 260,
+                        height: isMobile ? 40 : 36,
+                        borderRadius: 8,
+                      }}
+                      options={[
+                        {
+                          value: EVALUATION_SORT_MODES.DATE_DESC,
+                          label: isEnglish ? 'Sort: Newest Date First' : 'Sắp xếp: Ngày mới nhất trước',
+                        },
+                        {
+                          value: EVALUATION_SORT_MODES.DATE_ASC,
+                          label: isEnglish ? 'Sort: Oldest Date First' : 'Sắp xếp: Ngày cũ nhất trước',
+                        },
+                      ]}
+                    />
+                  </div>
+                )}
                 <Table
                   columns={columns}
                   dataSource={myPersonalAttendances}

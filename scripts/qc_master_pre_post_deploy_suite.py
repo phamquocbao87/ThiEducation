@@ -146,6 +146,95 @@ def check_lesson_planner_ui(browser, base_url):
         context.close()
 
 
+def check_student_tuition_and_topup_gate(browser, base_url, shot_dir=None):
+    """FT-20261205-01: Read-only safe verification of Tuition Engine, Per-Class Fee, Top-Up Store, VietQR, Accountant Read-Only & Teacher Privacy."""
+    root_dir = Path(__file__).resolve().parent.parent
+    unit_proc = subprocess.run(
+        ['node', '--test', 'tests/tuition/test_tuition_engine.mjs'],
+        cwd=str(root_dir),
+        capture_output=True,
+        text=True,
+    )
+    assert unit_proc.returncode == 0, (
+        f'[FT-20261205-01] Tuition calculation & RBAC unit tests failed:\n{unit_proc.stdout}\n{unit_proc.stderr}'
+    )
+
+    # 1) Academic (ACA404): Sees class monthly fee on /courses-classes & full management controls on /tuition-fees
+    ctx_aca = browser.new_context(viewport={'width': 1366, 'height': 840})
+    try:
+        set_english_init(ctx_aca)
+        p_aca = ctx_aca.new_page()
+        login_sso(p_aca, base_url, 'ACA404')
+        p_aca.goto(f'{base_url}/courses-classes', wait_until='domcontentloaded')
+        p_aca.locator('[data-testid^="class-monthly-fee-"]').first.wait_for(state='visible', timeout=18000)
+        p_aca.goto(f'{base_url}/tuition-fees', wait_until='domcontentloaded')
+        p_aca.locator('[data-testid="btn-open-bank-qr-settings"]').wait_for(state='visible', timeout=18000)
+        p_aca.locator('[data-testid^="btn-open-evidence-"]').first.wait_for(state='visible', timeout=18000)
+        assert p_aca.locator('[data-testid^="btn-open-adjust-"]').count() >= 1, '[FT-20261205-01] Academic missing +/- Adjust button'
+        assert p_aca.locator('[data-testid^="btn-open-topup-"]').count() >= 1, '[FT-20261205-01] Academic missing + Top-Up button'
+        assert_no_overflow(p_aca, 1366, 'Academic /tuition-fees Desktop [FT-20261205-01]')
+        save_shot(p_aca, shot_dir, 'ft_tuition_academic_overview_desktop.png')
+        p_aca.get_by_role('tab', name='Top-Up Catalog').click()
+        p_aca.locator('[data-testid="btn-create-topup-catalog"]').wait_for(state='visible', timeout=10000)
+        p_aca.set_viewport_size({'width': 390, 'height': 844})
+        p_aca.wait_for_timeout(450)
+        assert_no_overflow(p_aca, 390, 'Academic /tuition-fees Mobile 390px [FT-20261205-01]')
+    finally:
+        ctx_aca.close()
+
+    # 2) Accountant (ACC330): Strictly Read-Only Audit Mode (0 write/tick/adjust/topup buttons)
+    ctx_acc = browser.new_context(viewport={'width': 1366, 'height': 840})
+    try:
+        set_english_init(ctx_acc)
+        p_acc = ctx_acc.new_page()
+        login_sso(p_acc, base_url, 'ACC330')
+        p_acc.goto(f'{base_url}/tuition-fees', wait_until='domcontentloaded')
+        p_acc.locator('[data-testid="accountant-readonly-banner"]').wait_for(state='visible', timeout=18000)
+        p_acc.locator('[data-testid^="btn-open-evidence-"]').first.wait_for(state='visible', timeout=18000)
+        assert p_acc.locator('[data-testid^="btn-tick-paid-"]').count() == 0, '[FT-20261205-01] Accountant must NOT see Mark Paid'
+        assert p_acc.locator('[data-testid^="btn-open-adjust-"]').count() == 0, '[FT-20261205-01] Accountant must NOT see Adjust'
+        assert p_acc.locator('[data-testid^="btn-open-topup-"]').count() == 0, '[FT-20261205-01] Accountant must NOT see Assign Top-Up'
+        assert p_acc.locator('[data-testid="btn-open-bank-qr-settings"]').count() == 0, '[FT-20261205-01] Accountant must NOT see VietQR Setup'
+        assert_no_overflow(p_acc, 1366, 'Accountant /tuition-fees Desktop [FT-20261205-01]')
+    finally:
+        ctx_acc.close()
+
+    # 3) Student (HV196): Sees enrolled class monthly fee, personal debt portal, VietQR & Top-Up Store
+    ctx_stu = browser.new_context(viewport={'width': 1366, 'height': 840})
+    try:
+        set_english_init(ctx_stu)
+        p_stu = ctx_stu.new_page()
+        login_sso(p_stu, base_url, 'HV196')
+        p_stu.goto(f'{base_url}/courses-classes', wait_until='domcontentloaded')
+        p_stu.locator('[data-testid^="class-monthly-fee-"]').first.wait_for(state='visible', timeout=18000)
+        p_stu.goto(f'{base_url}/tuition-fees', wait_until='domcontentloaded')
+        p_stu.locator('[data-testid="student-personal-debt-banner"]').wait_for(state='visible', timeout=18000)
+        p_stu.locator('[data-testid="student-topup-store"]').wait_for(state='visible', timeout=12000)
+        assert p_stu.locator('[data-testid^="btn-student-request-topup-"]').count() >= 1, '[FT-20261205-01] Student Top-Up store items missing'
+        assert_no_overflow(p_stu, 1366, 'Student /tuition-fees Desktop [FT-20261205-01]')
+        p_stu.set_viewport_size({'width': 390, 'height': 844})
+        p_stu.wait_for_timeout(450)
+        assert_no_overflow(p_stu, 390, 'Student /tuition-fees Mobile 390px [FT-20261205-01]')
+    finally:
+        ctx_stu.close()
+
+    # 4) Native Teacher (GV952): 0% class fee exposure & 403 on /tuition-fees
+    ctx_tch = browser.new_context(viewport={'width': 1366, 'height': 840})
+    try:
+        set_english_init(ctx_tch)
+        p_tch = ctx_tch.new_page()
+        login_sso(p_tch, base_url, 'GV952')
+        p_tch.goto(f'{base_url}/courses-classes', wait_until='domcontentloaded')
+        p_tch.wait_for_timeout(1800)
+        assert p_tch.locator('[data-testid^="class-monthly-fee-"]').count() == 0, '[FT-20261205-01] Teacher saw class monthly fee!'
+        p_tch.goto(f'{base_url}/tuition-fees', wait_until='domcontentloaded')
+        p_tch.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=15000)
+    finally:
+        ctx_tch.close()
+
+    print('  [PASS] FT-20261205-01: Tuition Engine (4/4), Per-Class Fee, Top-Up Store, VietQR, Accountant Read-Only & Teacher 0% Fee Privacy verified')
+
+
 def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
     """BG-20261202-01: read-only multi-session switch & scheduleHistory merge invariance on LH002."""
     context = browser.new_context(viewport={'width': 1366, 'height': 840})
@@ -284,7 +373,12 @@ def check_phase1_auth_resilience(browser, base_url, shot_dir=None):
 
 
 def check_conduct_score_post_read_bug_20261202_04(browser, base_url, shot_dir=None):
-    """BUG-20261202-04: HV891 & HV801 Session 10 show Reviewed After Class (POST_READ) & multi-session ConductScore."""
+    """BUG-20261202-04 & BG-20261205-01: POST_READ history preserved + explicit lessonPrep.date sessionStartMs resolution."""
+    subprocess.run(
+        ['node', '--test', 'tests/lesson_reader/test_session_start_ms.mjs'],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        check=True,
+    )
     for uid in ('HV891', 'HV801'):
         ctx = browser.new_context(viewport={'width': 1366, 'height': 840})
         set_english_init(ctx)
@@ -555,6 +649,140 @@ def check_unified_lesson_plan_editor_fb_20261202_01(browser, base_url, shot_dir=
         ctx.close()
 
     print('  [PASS] FB-20261202-01: Unified LessonPlanEditorModal on /lesson-plans (Desktop 1366px + Mobile 390px) verified')
+
+
+def check_modal_deeplink_close_guard_bg_20261205_02_03(browser, base_url, shot_dir=None):
+    """BG-20261205-02 & BG-20261205-03: Deep-link one-shot query consumption & close guards on /lesson-plans, /classroom/:id & /courses-classes."""
+    # 1. BG-20261205-02: LP001 /dashboard -> /lesson-plans?classId=LH004&session=11 (Cancel, X, Escape, Repeat Deep-link, Mobile 390px)
+    ctx_lp = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_lang_init(ctx_lp, lang='en')
+    p_lp = ctx_lp.new_page()
+    lp_errors = []
+    p_lp.on('pageerror', lambda err: lp_errors.append(str(err)))
+    try:
+        login_sso(p_lp, base_url, 'LP001')
+        p_lp.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
+        p_lp.locator('[data-testid="lesson-planner-overview-panel"]').wait_for(state='visible', timeout=20000)
+        p_lp.wait_for_timeout(1000)
+
+        deep_btn = p_lp.locator('button').filter(has_text='Edit Session').or_(
+            p_lp.locator('button').filter(has_text='Author Now')
+        ).first
+        deep_btn.wait_for(state='visible', timeout=10000)
+        deep_btn.click()
+
+        modal_title = p_lp.locator('[data-testid="lesson-plan-modal-title"]')
+        modal_title.wait_for(state='visible', timeout=15000)
+        p_lp.wait_for_timeout(600)
+        assert 'classId=' not in p_lp.url and 'session=' not in p_lp.url, (
+            f'[BG-20261205-02] Expected classId & session stripped after deep-link open, got: {p_lp.url}'
+        )
+
+        # Close via Cancel button -> must detach and NOT re-open
+        p_lp.locator('.lesson-plan-modal-wrapper button').filter(has_text='Cancel').first.click()
+        modal_title.wait_for(state='detached', timeout=10000)
+        p_lp.wait_for_timeout(700)
+        assert not modal_title.is_visible(), '[BG-20261205-02] LessonPlanEditorModal re-opened after clicking Cancel!'
+
+        # Re-open exact same deep-link -> Close via top-right X (.ant-modal-close)
+        p_lp.goto(f'{base_url}/lesson-plans?classId=LH004&session=11', wait_until='domcontentloaded', timeout=40000)
+        modal_title.wait_for(state='visible', timeout=15000)
+        p_lp.wait_for_timeout(500)
+        p_lp.locator('.lesson-plan-modal-wrapper .ant-modal-close').first.click()
+        modal_title.wait_for(state='detached', timeout=10000)
+        p_lp.wait_for_timeout(700)
+        assert not modal_title.is_visible(), '[BG-20261205-02] LessonPlanEditorModal re-opened after clicking X!'
+
+        # Re-open exact same deep-link -> Verify scrollToFirstError (read-only) & Close via Escape
+        p_lp.goto(f'{base_url}/lesson-plans?classId=LH004&session=11', wait_until='domcontentloaded', timeout=40000)
+        modal_title.wait_for(state='visible', timeout=15000)
+        p_lp.wait_for_timeout(500)
+        p_lp.locator('[data-testid="input-lesson-plan-title"]').fill('')
+        p_lp.locator('[data-testid="btn-save-lesson-plan"]').scroll_into_view_if_needed()
+        p_lp.locator('[data-testid="btn-save-lesson-plan"]').click()
+        p_lp.wait_for_timeout(450)
+        assert p_lp.locator('.ant-form-item-explain-error').first.is_visible(), (
+            '[BG-20261205-02] Expected required lessonTitle validation error visible with scrollToFirstError!'
+        )
+        p_lp.keyboard.press('Escape')
+        modal_title.wait_for(state='detached', timeout=10000)
+        p_lp.wait_for_timeout(700)
+        assert not modal_title.is_visible(), '[BG-20261205-02] LessonPlanEditorModal re-opened after pressing Escape!'
+
+        assert_no_overflow(p_lp, 1366, 'LP001 /lesson-plans Deep-Link Close Guard Desktop [BG-20261205-02]')
+        p_lp.set_viewport_size({'width': 390, 'height': 844})
+        p_lp.wait_for_timeout(400)
+        assert_no_overflow(p_lp, 390, 'LP001 /lesson-plans Deep-Link Close Guard Mobile 390px [BG-20261205-02]')
+        assert len(lp_errors) == 0, f'[BG-20261205-02] LP001 PageErrors: {lp_errors}'
+    finally:
+        ctx_lp.close()
+    print('  [PASS] BG-20261205-02: LessonPlanEditorModal deep-link close guard (Cancel, X, Escape, Repeat Deep-link, scrollToFirstError, Mobile 390px) verified')
+
+    # 2. BG-20261205-03: /courses-classes?tab=classes&classId=LH004&action=roster|edit (ADM001 + GV952 RBAC guard)
+    ctx_adm = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_lang_init(ctx_adm, lang='en')
+    p_adm = ctx_adm.new_page()
+    adm_errors = []
+    p_adm.on('pageerror', lambda err: adm_errors.append(str(err)))
+    try:
+        login_sso(p_adm, base_url, 'ADM001')
+        p_adm.goto(
+            f'{base_url}/courses-classes?tab=classes&classId=LH004&action=roster',
+            wait_until='domcontentloaded',
+            timeout=45000,
+        )
+        p_adm.locator('.ant-drawer-content-wrapper:visible').first.wait_for(state='visible', timeout=15000)
+        p_adm.wait_for_timeout(600)
+        assert 'classId=' not in p_adm.url and 'action=' not in p_adm.url, (
+            f'[BG-20261205-03] Expected classId & action stripped after roster deep-link, got: {p_adm.url}'
+        )
+        p_adm.locator('.ant-drawer-close:visible').first.click()
+        p_adm.wait_for_timeout(750)
+        assert p_adm.locator('.ant-drawer-content-wrapper:visible').count() == 0, (
+            '[BG-20261205-03] ClassRosterDrawer failed to close or re-opened!'
+        )
+
+        p_adm.goto(
+            f'{base_url}/courses-classes?tab=classes&classId=LH004&action=edit',
+            wait_until='domcontentloaded',
+            timeout=45000,
+        )
+        p_adm.locator('.ant-drawer-content-wrapper:visible').first.wait_for(state='visible', timeout=15000)
+        p_adm.wait_for_timeout(600)
+        assert 'classId=' not in p_adm.url and 'action=' not in p_adm.url, (
+            f'[BG-20261205-03] Expected classId & action stripped after edit deep-link, got: {p_adm.url}'
+        )
+        p_adm.locator('.ant-drawer-close:visible').first.click()
+        p_adm.wait_for_timeout(750)
+        assert p_adm.locator('.ant-drawer-content-wrapper:visible').count() == 0, (
+            '[BG-20261205-03] ClassFormDrawer failed to close or re-opened!'
+        )
+        assert_no_overflow(p_adm, 1366, 'ADM001 /courses-classes Deep-Link Close Guard Desktop [BG-20261205-03]')
+        p_adm.set_viewport_size({'width': 390, 'height': 844})
+        p_adm.wait_for_timeout(400)
+        assert_no_overflow(p_adm, 390, 'ADM001 /courses-classes Deep-Link Close Guard Mobile 390px [BG-20261205-03]')
+        assert len(adm_errors) == 0, f'[BG-20261205-03] ADM001 PageErrors: {adm_errors}'
+    finally:
+        ctx_adm.close()
+
+    # RBAC check: Teacher GV952 navigating to ?classId=LH004&action=edit must NOT open ClassFormDrawer
+    ctx_gv = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_lang_init(ctx_gv, lang='en')
+    p_gv = ctx_gv.new_page()
+    try:
+        login_sso(p_gv, base_url, 'GV952')
+        p_gv.goto(
+            f'{base_url}/courses-classes?tab=classes&classId=LH004&action=edit',
+            wait_until='domcontentloaded',
+            timeout=45000,
+        )
+        p_gv.wait_for_timeout(2000)
+        assert p_gv.locator('.ant-drawer-content-wrapper:visible').count() == 0, (
+            '[BG-20261205-03] Teacher GV952 must NOT be able to open ClassFormDrawer via ?action=edit!'
+        )
+    finally:
+        ctx_gv.close()
+    print('  [PASS] BG-20261205-03: /courses-classes deep-link close guard (roster & edit Drawers, RBAC canManage guard, Mobile 390px) verified')
 
 
 def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=None):
@@ -1526,11 +1754,44 @@ def run_master_suite(base_url: str, shot_dir: str = None):
                 cell = eval_rows.nth(row_index).locator('td').nth(3)
                 tags = cell.locator('.ant-tag')
                 labels = [tags.nth(index).inner_text().strip() for index in range(tags.count())]
-                assert sum(label.startswith('Present:') for label in labels) == 1, f'[BG-20261201-01] Invalid present tags: {labels}'
-                assert sum(label.startswith('Absent:') for label in labels) == 1, f'[BG-20261201-01] Invalid absent tags: {labels}'
+                assert sum(bool(re.match(r'^Present:\s*\d+$', label)) for label in labels) == 1, f'[BG-20261201-01/FB-20261205-02] Invalid present tags: {labels}'
+                assert sum(bool(re.match(r'^Absent:\s*\d+$', label)) for label in labels) == 1, f'[BG-20261201-01/FB-20261205-02] Invalid absent tags: {labels}'
                 assert tags.locator('.ant-tag').count() == 0, f'[BG-20261201-01] Nested attendance tags: {labels}'
                 assert len(labels) in (2, 3), f'[BG-20261201-01] Duplicate attendance tags: {labels}'
             print('  [PASS] BG-20261201-01: Attendance counts render once without nested tags')
+
+            # [FB-20261205-02] Unified DD/MM/YYYY session dates (0% NaN sort, 0% undefined) + Filter by Class & Sort by Class/Date
+            assert 'undefined' not in att_tch_txt.lower(), '[FB-20261205-02] Found "undefined" on /class-attendance-evaluation!'
+            assert p_tch.locator('[data-testid="session-evaluation-filter-bar"]').is_visible(), '[FB-20261205-02] Missing session-evaluation-filter-bar!'
+            date_cells_tch = p_tch.locator('[data-testid="session-evaluation-date-cell"]')
+            assert date_cells_tch.count() >= 1, '[FB-20261205-02] Expected >= 1 session-evaluation-date-cell!'
+            parsed_dmy_list = []
+            for d_idx in range(date_cells_tch.count()):
+                d_txt = date_cells_tch.nth(d_idx).inner_text().strip()
+                assert re.match(r'^\d{2}/\d{2}/\d{4}$', d_txt), f'[FB-20261205-02] Non-unified date format: {d_txt}'
+                d_box = date_cells_tch.nth(d_idx).bounding_box()
+                assert d_box and d_box['height'] <= 28, f'[FB-20261205-02] Session date wrapped across lines: {d_txt} ({d_box})'
+                dd_s, mm_s, yy_s = d_txt.split('/')
+                parsed_dmy_list.append((int(yy_s), int(mm_s), int(dd_s)))
+            assert parsed_dmy_list == sorted(parsed_dmy_list, reverse=True), f'[FB-20261205-02] Default sort must be newest-first: {parsed_dmy_list}'
+            p_tch.locator('[data-testid="select-evaluation-sort-by"]').click()
+            p_tch.wait_for_timeout(300)
+            p_tch.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option').filter(has_text='Classroom (A → Z)').first.click()
+            p_tch.wait_for_timeout(350)
+            p_tch.locator('[data-testid="select-evaluation-class-filter"]').click()
+            p_tch.wait_for_timeout(300)
+            cls_filter_opts = p_tch.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+            if cls_filter_opts.count() >= 2:
+                cls_filter_opts.nth(1).click()
+                p_tch.wait_for_timeout(350)
+                filtered_cls_names = [
+                    p_tch.locator('[data-testid="session-evaluation-class-cell"]').nth(ci).inner_text().strip()
+                    for ci in range(p_tch.locator('[data-testid="session-evaluation-class-cell"]').count())
+                ]
+                assert len(set(filtered_cls_names)) <= 1, f'[FB-20261205-02] Class filter did not isolate 1 class: {filtered_cls_names}'
+            p_tch.locator('[data-testid="btn-reset-evaluation-filters"]').click()
+            p_tch.wait_for_timeout(300)
+            print('  [PASS] FB-20261205-02: Unified DD/MM/YYYY dates, 0% undefined counts, Sort by Date/Class & Class Filter verified')
 
             nowrap_spans = p_tch.locator('[data-testid="class-title-time-nowrap"]')
             assert nowrap_spans.count() >= 1, '[FAIL U01-05] Missing nowrap span around class title time + pm!'
@@ -1584,6 +1845,61 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             sub_txt = p_tch.locator('body').inner_text()
             assert 'Subin' in sub_txt and 'Assigned Date' in sub_txt, '[FAIL WT34-06] Missing English Name Subin or Assigned Date on Submissions!'
             assert_no_phone_leaks(sub_txt, 'Teacher Student Submissions')
+
+            # 5) [FB-20261205-01] Teacher Remind Students on /dashboard (Card + Drawer) & /pre-class-prep (Desktop + Mobile 390px)
+            p_tch.goto(f'{base_url}/dashboard', wait_until='domcontentloaded')
+            p_tch.locator('[data-testid="teacher-pre-class-prep-card"]').wait_for(state='visible', timeout=18000)
+            p_tch.wait_for_timeout(1200)
+            assert_no_overflow(p_tch, 1366, 'Teacher /dashboard Desktop [FB-20261205-01]')
+            prep_card_txt = p_tch.locator('[data-testid="teacher-pre-class-prep-card"]').inner_text()
+            assert_no_phone_leaks(prep_card_txt, 'Teacher Dashboard Prep Card [FB-20261205-01]')
+            assert 'zalo' not in prep_card_txt.lower(), '[FB-20261205-01] Zalo leaked on Teacher Dashboard Prep Card!'
+            tch_cls_remind = p_tch.locator('[data-testid^="btn-teacher-remind-class-"]')
+            assert tch_cls_remind.count() >= 1 and 'Remind Students' in tch_cls_remind.first.inner_text(), (
+                '[FB-20261205-01] Missing Remind Students button on Teacher Dashboard Prep Card!'
+            )
+            p_tch.locator('[data-testid^="btn-teacher-inspect-prep-"]').first.click()
+            p_tch.locator('[data-testid="teacher-prep-detail-drawer"]').wait_for(state='visible', timeout=10000)
+            p_tch.wait_for_timeout(500)
+            prep_drawer_txt = p_tch.locator('[data-testid="teacher-prep-detail-drawer"]').inner_text()
+            assert_no_phone_leaks(prep_drawer_txt, 'Teacher Prep Detail Drawer [FB-20261205-01]')
+            assert 'zalo' not in prep_drawer_txt.lower(), '[FB-20261205-01] Zalo leaked inside Teacher Prep Detail Drawer!'
+            assert p_tch.locator('[data-testid="btn-teacher-drawer-remind-all"]').is_visible(), (
+                '[FB-20261205-01] Missing Remind Students batch button in Teacher Drawer!'
+            )
+            assert p_tch.locator('[data-testid^="btn-teacher-remind-student-"]').count() >= 1, (
+                '[FB-20261205-01] Missing single Remind Student button in Teacher Drawer!'
+            )
+            p_tch.keyboard.press('Escape')
+            p_tch.wait_for_timeout(350)
+
+            p_tch.goto(f'{base_url}/pre-class-prep', wait_until='domcontentloaded')
+            p_tch.locator('[data-testid="pre-class-prep-page"]').wait_for(state='visible', timeout=18000)
+            p_tch.locator('[data-testid="btn-prep-bulk-remind"]').wait_for(state='visible', timeout=18000)
+            p_tch.wait_for_timeout(400)
+            assert_no_overflow(p_tch, 1366, 'Teacher /pre-class-prep Desktop [FB-20261205-01]')
+            tch_prep_page_txt = p_tch.locator('[data-testid="pre-class-prep-page"]').inner_text()
+            assert_no_phone_leaks(tch_prep_page_txt, 'Teacher /pre-class-prep [FB-20261205-01]')
+            assert 'zalo' not in tch_prep_page_txt.lower(), '[FB-20261205-01] Zalo leaked on Teacher /pre-class-prep!'
+            assert p_tch.locator('[data-testid^="prep-parent-contact-"]').count() == 0, (
+                '[FB-20261205-01] Parent contact leaked on Teacher /pre-class-prep!'
+            )
+            assert p_tch.locator('[data-testid="select-prep-page-teacher"]').count() == 0, (
+                '[FB-20261205-01] Teacher filter leaked on Teacher /pre-class-prep!'
+            )
+            assert p_tch.locator('[data-testid="btn-prep-bulk-remind"]').is_visible(), (
+                '[FB-20261205-01] Missing Remind All button on Teacher /pre-class-prep!'
+            )
+            assert p_tch.locator('[data-testid^="btn-prep-remind-"]').count() >= 1, (
+                '[FB-20261205-01] Missing individual Remind button on Teacher /pre-class-prep!'
+            )
+            p_tch.set_viewport_size({'width': 390, 'height': 844})
+            p_tch.wait_for_timeout(600)
+            assert_no_overflow(p_tch, 390, 'Teacher /pre-class-prep Mobile 390px [FB-20261205-01]')
+            p_tch.set_viewport_size({'width': 1366, 'height': 840})
+            p_tch.wait_for_timeout(300)
+            print('  [PASS] FB-20261205-01: Teacher GV952 Remind Students on /dashboard + Drawer + /pre-class-prep (0% PII/Zalo, Zero Overflow-X)')
+
             p_tch.goto(f'{base_url}/lesson-plans', wait_until='domcontentloaded')
             p_tch.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=12000)
             ctx_tch.close()
@@ -1642,6 +1958,16 @@ def run_master_suite(base_url: str, shot_dir: str = None):
                 assert_no_overflow(p_mob, 390, f'Mobile 390px Student {route}')
             ctx_mob.close()
             print('  [PASS] INFRA-02: Mobile 390x844 Zero Overflow-X across all 5 Student routes')
+
+            # ==================================================================
+            # PART D: FT-20261205-01 STUDENT TUITION, ADJUSTMENTS, TOP-UP & VIETQR
+            # ==================================================================
+            check_student_tuition_and_topup_gate(browser, base_url, shot_dir)
+
+            # ==================================================================
+            # PART E: BG-20261205-02 & BG-20261205-03 DEEP-LINK MODAL/DRAWER CLOSE GUARDS
+            # ==================================================================
+            check_modal_deeplink_close_guard_bg_20261205_02_03(browser, base_url, shot_dir)
 
         finally:
             browser.close()

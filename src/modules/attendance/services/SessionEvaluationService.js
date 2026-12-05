@@ -1,7 +1,12 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { MaterialService } from '../../materials/services/MaterialService';
+import {
+  EVALUATION_SORT_MODES,
+  filterAndSortEvaluations,
+  normalizeSessionEvaluationRecord,
+} from '../models/attendance.model';
 
 /**
  * Sub-Feature Class 3 (Attendance Module): Session Attendance & 4-Skill English Evaluation
@@ -16,14 +21,20 @@ export class SessionEvaluationService extends BaseModuleService {
   static async getAllEvaluations() {
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (auth?.authStateReady) {
+          await auth.authStateReady();
+        }
         const colRef = collection(db, this.COLLECTION_NAME);
         const snap = await getDocs(colRef);
         if (!snap.empty) {
           const list = snap.docs
-            .map((d) => ({ ...d.data(), id: d.id }))
+            .map((d) => normalizeSessionEvaluationRecord({ ...d.data(), id: d.id }))
             .filter((a) => !a.isDeleted);
-          // Sắp xếp ngày mới nhất lên đầu
-          return list.sort((a, b) => new Date(b.date || b.createdAt || 0) - new Date(a.date || a.createdAt || 0));
+          // Sắp xếp chuẩn xác ngày mới nhất lên đầu (không bị NaN khi có định dạng DD/MM/YYYY)
+          return filterAndSortEvaluations(list, {
+            classFilter: 'ALL',
+            sortBy: EVALUATION_SORT_MODES.DATE_DESC,
+          });
         }
       } catch (err) {
         console.warn('[SessionEvaluationService] Lỗi đọc Firestore evaluations:', err.message);
@@ -122,6 +133,6 @@ export class SessionEvaluationService extends BaseModuleService {
       }
     }
 
-    return [newRecord, ...attendances];
+    return [normalizeSessionEvaluationRecord(newRecord), ...attendances];
   }
 }

@@ -230,17 +230,19 @@ def run_qc():
 
             gv_dash_classes = p_gv.locator("[data-testid^='teacher-prep-class-row-']").count()
             assert 1 <= gv_dash_classes <= 2, f"Ngoài Dashboard GV chỉ được hiện tối đa 2 lớp! Thực tế: {gv_dash_classes}"
+            assert p_gv.locator("[data-testid^='btn-teacher-remind-class-']").count() >= 1, "Ngoài Dashboard GV phải có nút Remind Students cho lớp chưa đọc đủ!"
             p_gv.locator("[data-testid='btn-teacher-view-all-prep']").click()
             p_gv.wait_for_selector("[data-testid='pre-class-prep-page']", timeout=15000)
             p_gv.wait_for_timeout(1200)
 
             assert p_gv.locator("[data-testid^='prep-parent-contact-']").count() == 0, "CẤM lộ SĐT Phụ huynh trên màn hình Giáo viên!"
             assert p_gv.locator("[data-testid='select-prep-page-teacher']").count() == 0, "Giáo viên không cần bộ lọc Giáo viên khác!"
-            assert p_gv.locator("[data-testid='btn-prep-bulk-remind']").count() == 0, "Nút nhắc hàng loạt chỉ dành cho Staff!"
+            assert p_gv.locator("[data-testid='btn-prep-bulk-remind']").is_visible(), "Giáo viên phải thấy nút Nhắc Hàng Loạt (Remind All) cho lớp mình dạy!"
+            assert p_gv.locator("[data-testid^='btn-prep-remind-']").count() >= 1, "Giáo viên phải thấy nút Remind cá nhân trên /pre-class-prep!"
             gv_page_text = p_gv.locator("[data-testid='pre-class-prep-page']").inner_text().lower()
             assert "zalo" not in gv_page_text, "CẤM xuất hiện Zalo trên màn hình Giáo viên bản xứ!"
             check_zero_overflow(p_gv, "GV952 /pre-class-prep Desktop 1280px")
-            print(f"   ✅ [PASS] Giáo viên GV952: Dashboard gọn {gv_dash_classes} lớp; /pre-class-prep 0% SĐT PH, 0% Zalo")
+            print(f"   ✅ [PASS] Giáo viên GV952: Dashboard gọn {gv_dash_classes} lớp có Remind Students; /pre-class-prep có Remind All & 0% SĐT PH, 0% Zalo")
             ctx_gv.close()
 
             # ==================================================================

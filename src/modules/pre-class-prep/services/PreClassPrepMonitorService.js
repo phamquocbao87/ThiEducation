@@ -1,3 +1,5 @@
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { ClassService } from '../../courses/services/ClassService';
 import { UserService } from '../../users/services/UserService';
@@ -7,7 +9,7 @@ import { PreClassPrepReportService, PREP_STATUS } from '../../lesson-reader';
  * PreClassPrepMonitorService — Dedicated Sub-Feature Service (1 Sub-Feature = 1 Class)
  * - Nạp báo cáo chuẩn bị bài trước giờ học đã cô lập chặt chẽ theo 6 Roles RBAC:
  *   + academic / director / admin: Toàn trường, kèm SĐT Phụ huynh + quyền nhắc cá nhân & hàng loạt.
- *   + teacher: Chỉ các lớp GV phụ trách, TUYỆT ĐỐI ẨN 100% SĐT Phụ huynh, Zalo và Học phí.
+ *   + teacher: Chỉ các lớp GV phụ trách + quyền nhắc cá nhân & hàng loạt trong lớp dạy, TUYỆT ĐỐI ẨN 100% SĐT Phụ huynh, Zalo và Học phí.
  *   + student / accountant: Không có quyền truy cập (trả về dữ liệu rỗng).
  */
 export class PreClassPrepMonitorService extends BaseModuleService {
@@ -23,9 +25,35 @@ export class PreClassPrepMonitorService extends BaseModuleService {
       return this.buildEmptyDataset();
     }
 
+    if (IS_FIREBASE_ENABLED && auth && typeof auth.authStateReady === 'function') {
+      try {
+        await auth.authStateReady();
+      } catch {
+        // non-blocking fallback
+      }
+    }
+
+    const fetchScopedUsers = async () => {
+      if (role === 'teacher' && IS_FIREBASE_ENABLED && db) {
+        try {
+          const snap = await getDocs(
+            query(collection(db, UserService.COLLECTION_NAME), where('role', '==', 'student'))
+          );
+          if (!snap.empty) {
+            return snap.docs
+              .map((d) => ({ ...d.data(), firestoreDocId: d.id }))
+              .filter((u) => !u.isDeleted && !u.isMock);
+          }
+        } catch (err) {
+          console.warn('[PreClassPrepMonitorService] Lỗi truy vấn student users cho GV:', err?.message);
+        }
+      }
+      return UserService.getAllUsers().catch(() => []);
+    };
+
     const [allClasses, allUsers] = await Promise.all([
-      ClassService.getAllClasses().catch(() => []),
-      UserService.getAllUsers().catch(() => []),
+      ClassService.getAllClasses(role === 'teacher' ? { teacherId: uid } : {}).catch(() => []),
+      fetchScopedUsers(),
     ]);
 
     const activeClasses = (allClasses || []).filter(
@@ -107,8 +135,34 @@ export class PreClassPrepMonitorService extends BaseModuleService {
     };
   }
 
+  static canUserRemindRow(studentRow, senderUser) {
+    if (!studentRow?.studentId || !studentRow?.classId || !senderUser) return false;
+    const role = String(senderUser.role || '').toLowerCase();
+    if (['academic', 'director', 'admin'].includes(role)) return true;
+    if (role === 'teacher') {
+      const uid = String(senderUser.id || senderUser.code || '');
+      if (!studentRow.teacherId && !studentRow.teacherName) return true;
+      return (
+        (Boolean(uid) && String(studentRow.teacherId || '') === uid) ||
+        Boolean(
+          senderUser.name &&
+            studentRow.teacherName &&
+            String(studentRow.teacherName) === String(senderUser.name)
+        )
+      );
+    }
+    return false;
+  }
+
   static async sendSingleReminder({ studentRow, senderUser, isEnglish = false }) {
     if (!studentRow?.studentId || !studentRow?.classId) return null;
+    if (senderUser && !this.canUserRemindRow(studentRow, senderUser)) {
+      throw new Error(
+        isEnglish
+          ? 'You can only send reading reminders to students in your assigned classes.'
+          : 'Bạn chỉ được phép gửi nhắc đọc bài cho học viên thuộc lớp mình phụ trách.'
+      );
+    }
     return PreClassPrepReportService.sendPreClassPrepReminder({
       studentId: studentRow.studentId,
       studentName: studentRow.studentName,

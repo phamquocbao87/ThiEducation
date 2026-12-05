@@ -21,7 +21,7 @@ import {
 /**
  * PreClassPrepReportService — Dedicated Sub-Feature Service (1 Sub-Feature = 1 Class)
  * Tổng hợp Báo Cáo Chuẩn Bị Bài Trước Giờ Học & Điểm Rèn Luyện cho 3 cấp quản lý:
- * - Giáo viên (`teacher`): Chỉ lớp GV phụ trách, TUYỆT ĐỐI ẨN SĐT Phụ huynh & Zalo.
+ * - Giáo viên (`teacher`): Chỉ lớp GV phụ trách, gửi nhắc đọc bài nội bộ 0ms, TUYỆT ĐỐI ẨN SĐT Phụ huynh & Zalo.
  * - Giáo vụ (`academic`): Toàn trường, kèm SĐT Phụ huynh + nút gửi nhắc nhở đọc bài.
  * - Giám đốc (`director` / `admin`): KPI Toàn trường + Đối soát theo lớp & học viên cần lưu ý.
  */
@@ -278,7 +278,7 @@ export class PreClassPrepReportService extends BaseModuleService {
   }
 
   /**
-   * Giáo vụ / Admin gửi thông báo nhắc nhở học viên đọc bài trước giờ học (0ms Realtime Push)
+   * Giáo viên / Giáo vụ / Admin gửi thông báo nhắc nhở học viên đọc bài trước giờ học (0ms Realtime Push)
    */
   static async sendPreClassPrepReminder({
     studentId,
@@ -291,6 +291,16 @@ export class PreClassPrepReportService extends BaseModuleService {
   }) {
     if (!studentId || !classId) return null;
 
+    const senderRole = String(senderUser?.role || 'academic').toLowerCase();
+    const defaultSenderName =
+      senderRole === 'teacher'
+        ? isEnglish
+          ? 'Class Teacher'
+          : 'Giáo Viên Phụ Trách'
+        : isEnglish
+        ? 'Academic Coordinator'
+        : 'Giáo Vụ Đào Tạo';
+
     return NotificationService.sendNotification({
       recipientId: String(studentId),
       recipientRole: 'student',
@@ -301,15 +311,15 @@ export class PreClassPrepReportService extends BaseModuleService {
       message: isEnglish
         ? `Hi ${studentName}! Please open the Lesson Book Reader for Session ${sessionIndex} before class to earn full Pre-Class Conduct Points.`
         : `Chào ${studentName}! Con nhớ mở Chế độ Đọc Sách bài học Buổi ${sessionIndex} trước giờ lên lớp để nắm vững bài và tích điểm Rèn luyện nhé!`,
-      actionUrl: `/dashboard?openReader=1&classId=${encodeURIComponent(classId)}`,
+      actionUrl: `/dashboard?openReader=1&classId=${encodeURIComponent(classId)}&sessionIndex=${encodeURIComponent(sessionIndex || 1)}`,
       metadata: {
         classId,
         sessionIndex,
         studentId,
       },
-      createdBy: senderUser?.id || 'academic',
-      createdByName: senderUser?.name || 'Giáo Vụ Đào Tạo',
-      createdByRole: senderUser?.role || 'academic',
+      createdBy: senderUser?.id || senderRole,
+      createdByName: senderUser?.name || defaultSenderName,
+      createdByRole: senderRole,
     });
   }
 }

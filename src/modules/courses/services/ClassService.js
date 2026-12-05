@@ -21,6 +21,24 @@ export class ClassService extends BaseModuleService {
   static _allKnownClassIds = new Set();
 
   /**
+   * Lấy mức học phí chuẩn 1 tháng của Lớp học (ưu tiên `cls.feePerMonth`, fallback sang `course.feePerMonth`)
+   */
+  static resolveClassMonthlyFee(cls, courses = []) {
+    const directFee = Number(cls?.feePerMonth);
+    if (Number.isFinite(directFee) && directFee > 0) {
+      return directFee;
+    }
+    const matchedCourse = Array.isArray(courses)
+      ? courses.find((c) => c && String(c.id) === String(cls?.courseId))
+      : null;
+    const courseFee = Number(matchedCourse?.feePerMonth);
+    if (Number.isFinite(courseFee) && courseFee > 0) {
+      return courseFee;
+    }
+    return 2500000;
+  }
+
+  /**
    * Đọc danh sách Lớp học trực tiếp từ Cloud Firestore
    * - Nếu truyền `teacherId`, chỉ truy vấn các lớp của giáo viên đó + lớp chưa phân công (`teacherId == ''`),
    *   đảm bảo tuân thủ Firestore Security Rules cô lập lớp giữa các giáo viên.
@@ -71,12 +89,16 @@ export class ClassService extends BaseModuleService {
       try {
         let resolvedCourseLevel = classData.courseLevel || classData.level || '';
         let resolvedCourseName = classData.courseName || '';
+        let resolvedFeePerMonth = Number(classData.feePerMonth) > 0 ? Number(classData.feePerMonth) : null;
         if (classData.courseId) {
           const parentSnap = await getDoc(doc(db, 'courses', classData.courseId));
           if (parentSnap.exists()) {
             const pData = parentSnap.data();
             if (pData?.level) resolvedCourseLevel = pData.level;
             if (pData?.name) resolvedCourseName = pData.name;
+            if (!resolvedFeePerMonth && Number(pData?.feePerMonth) > 0) {
+              resolvedFeePerMonth = Number(pData.feePerMonth);
+            }
           }
         }
 
@@ -85,6 +107,7 @@ export class ClassService extends BaseModuleService {
           ...classData,
           ...(resolvedCourseLevel ? { courseLevel: resolvedCourseLevel } : {}),
           ...(resolvedCourseName ? { courseName: resolvedCourseName } : {}),
+          ...(resolvedFeePerMonth ? { feePerMonth: resolvedFeePerMonth } : {}),
           isDeleted: Boolean(classData.isDeleted),
           status: classData.isDeleted ? 'Deleted' : classData.status || 'Active',
           deletedAt: classData.isDeleted ? classData.deletedAt || new Date().toISOString() : null,
@@ -287,6 +310,12 @@ export class ClassService extends BaseModuleService {
       platform: 'Zoom Meeting',
       startDate,
       totalSessions: Number(newClass.totalSessions) || 12,
+      feePerMonth:
+        Number(newClass.feePerMonth) > 0
+          ? Number(newClass.feePerMonth)
+          : Number(selectedCourse?.feePerMonth) || 2500000,
+      billingDueDay: Math.min(28, Math.max(1, Number(newClass.billingDueDay) || 1)),
+      feeNote: String(newClass.feeNote || '').trim(),
       meetingLink: studentLink,
       zoomStudentLink: studentLink,
       zoomHostLink: hostLink,
@@ -343,8 +372,8 @@ export class ClassService extends BaseModuleService {
     const selectedTeacher =
       hasTeacherParam && !isClearingTeacher
         ? teachers.find(
-            (t) => t.id === updatedData.teacherId || t.name === updatedData.teacherId
-          )
+          (t) => t.id === updatedData.teacherId || t.name === updatedData.teacherId
+        )
         : null;
     const selectedCourse = courses.find((c) => c.id === updatedData.courseId);
 
@@ -397,6 +426,21 @@ export class ClassService extends BaseModuleService {
         teacherAvatar: isClearingTeacher ? '' : selectedTeacher?.avatar ?? cls.teacherAvatar,
         subject: updatedData.subject?.trim() || selectedCourse?.name || cls.subject,
         startDate: updatedData.startDate || cls.startDate || '04/02/2026',
+        totalSessions: Number(updatedData.totalSessions ?? cls.totalSessions) || 12,
+        feePerMonth:
+          updatedData.feePerMonth !== undefined && Number(updatedData.feePerMonth) > 0
+            ? Number(updatedData.feePerMonth)
+            : Number(cls.feePerMonth) > 0
+              ? Number(cls.feePerMonth)
+              : Number(selectedCourse?.feePerMonth) || 2500000,
+        billingDueDay: Math.min(
+          28,
+          Math.max(1, Number(updatedData.billingDueDay ?? cls.billingDueDay) || 1)
+        ),
+        feeNote:
+          updatedData.feeNote !== undefined
+            ? String(updatedData.feeNote || '').trim()
+            : String(cls.feeNote || ''),
         meetingLink: nextStudentLink,
         zoomStudentLink: nextStudentLink,
         zoomHostLink: nextHostLink,

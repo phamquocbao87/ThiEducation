@@ -26,6 +26,7 @@ import {
   TeamOutlined,
   HistoryOutlined,
   ThunderboltOutlined,
+  DollarOutlined,
 } from '@ant-design/icons';
 import { CLASS_OPERATION_STATUS } from '../models/courses.model';
 import { ClassService } from '../services/ClassService';
@@ -108,11 +109,20 @@ export const ClassFormDrawer = ({
           editingClass.zoomHostLink ||
           studentZoom.replace('/j/', '/s/') + '?role=host';
 
+        const parentCourse = (courses || []).find(
+          (c) => c.id === (editingClass.courseId || courses[0]?.id)
+        );
         form.setFieldsValue({
           courseId: editingClass.courseId || courses[0]?.id,
           name: editingClass.name,
           startDate: editingClass.startDate || '04/02/2026',
           totalSessions: Number(editingClass.totalSessions) || 12,
+          feePerMonth:
+            Number(editingClass.feePerMonth) > 0
+              ? Number(editingClass.feePerMonth)
+              : Number(parentCourse?.feePerMonth) || 2500000,
+          billingDueDay: Number(editingClass.billingDueDay) || 1,
+          feeNote: editingClass.feeNote || '',
           operationStatus: editingClass.operationStatus || 'Đang học ổn định',
           teacherId: editingClass.teacherId || '',
           studentIds: currentStudentIds,
@@ -138,11 +148,19 @@ export const ClassFormDrawer = ({
             ? defaultCourseId
             : courses[0]?.id;
         if (initialCourseId) {
+          const initialCourse = (courses || []).find((c) => c.id === initialCourseId);
+          const nowDt = new Date();
+          const todayDmy = `${String(nowDt.getDate()).padStart(2, '0')}/${String(
+            nowDt.getMonth() + 1
+          ).padStart(2, '0')}/${nowDt.getFullYear()}`;
           form.setFieldsValue({
             courseId: initialCourseId,
             operationStatus: 'Đang học ổn định',
-            startDate: '04/02/2026',
+            startDate: todayDmy,
             totalSessions: 12,
+            feePerMonth: Number(initialCourse?.feePerMonth) || 2500000,
+            billingDueDay: 1,
+            feeNote: '',
             schedule: defaultSched,
           });
         }
@@ -223,6 +241,9 @@ export const ClassFormDrawer = ({
     onSubmit({
       ...values,
       totalSessions: Number(values.totalSessions) || 12,
+      feePerMonth: Number(values.feePerMonth) > 0 ? Number(values.feePerMonth) : 2500000,
+      billingDueDay: Math.min(28, Math.max(1, Number(values.billingDueDay) || 5)),
+      feeNote: String(values.feeNote || '').trim(),
       meetingLink: values.zoomStudentLink || values.meetingLink,
       scheduleData: liveScheduleData,
       ...(provisionedZoomConfig
@@ -365,7 +386,15 @@ export const ClassFormDrawer = ({
                 },
               ]}
             >
-              <Select style={{ width: '100%', height: 40, borderRadius: 8 }}>
+              <Select
+                style={{ width: '100%', height: 40, borderRadius: 8 }}
+                onChange={(nextCourseId) => {
+                  const chosen = (courses || []).find((c) => c.id === nextCourseId);
+                  if (chosen?.feePerMonth && !isEditMode) {
+                    form.setFieldValue('feePerMonth', Number(chosen.feePerMonth) || 2500000);
+                  }
+                }}
+              >
                 {courses.map((c) => (
                   <Option key={c.id} value={c.id}>
                     {c.name} ({c.id})
@@ -456,7 +485,15 @@ export const ClassFormDrawer = ({
               name="operationStatus"
               label={<Text strong>{isEnglish ? 'Operation Status' : 'Trạng Thái Vận Hành'}</Text>}
             >
-              <Select style={{ width: '100%', height: 40, borderRadius: 8 }}>
+              <Select
+                style={{ width: '100%', height: 40, borderRadius: 8 }}
+                onChange={(nextCourseId) => {
+                  const chosen = (courses || []).find((c) => c.id === nextCourseId);
+                  if (chosen?.feePerMonth && !isEditMode) {
+                    form.setFieldValue('feePerMonth', Number(chosen.feePerMonth) || 2500000);
+                  }
+                }}
+              >
                 {Object.values(CLASS_OPERATION_STATUS).map((statusLabel) => (
                   <Option key={statusLabel} value={statusLabel}>
                     {statusLabel}
@@ -464,6 +501,89 @@ export const ClassFormDrawer = ({
                 ))}
                 <Option value="Mới khai giảng">Mới khai giảng</Option>
               </Select>
+            </Form.Item>
+          </Col>
+        </Row>
+
+        {/* Hàng 2.5: Định Mức Học Phí 1 Tháng Của Lớp & Ngày Hạn Đóng Phí */}
+        <Row gutter={16}>
+          <Col xs={24} sm={10}>
+            <Form.Item
+              name="feePerMonth"
+              label={
+                <Space size={6}>
+                  <DollarOutlined style={{ color: '#7e22ce' }} />
+                  <Text strong>
+                    {isEnglish ? 'Monthly Class Fee (VND)' : 'Học Phí Lớp / Tháng (VNĐ)'}
+                  </Text>
+                </Space>
+              }
+              rules={[
+                {
+                  required: true,
+                  message: isEnglish
+                    ? 'Please enter monthly class tuition'
+                    : 'Vui lòng nhập học phí tháng của lớp',
+                },
+              ]}
+            >
+              <InputNumber
+                min={0}
+                step={100000}
+                formatter={(v) => `${v || ''}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                parser={(v) => String(v || '').replace(/[^\d]/g, '')}
+                placeholder="2,500,000"
+                data-testid="input-class-fee-per-month"
+                style={{
+                  width: '100%',
+                  height: 40,
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              />
+            </Form.Item>
+          </Col>
+
+          <Col xs={12} sm={6}>
+            <Form.Item
+              name="billingDueDay"
+              label={
+                <Text strong>
+                  {isEnglish ? 'Monthly Accrual Day' : 'Ngày Tính Nợ Tháng'}
+                </Text>
+              }
+            >
+              <InputNumber
+                min={1}
+                max={28}
+                placeholder="1"
+                data-testid="input-class-billing-due-day"
+                style={{
+                  width: '100%',
+                  height: 40,
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              />
+            </Form.Item>
+          </Col>
+
+          <Col xs={12} sm={8}>
+            <Form.Item
+              name="feeNote"
+              label={<Text strong>{isEnglish ? 'Fee Note' : 'Ghi Chú Đóng Phí'}</Text>}
+            >
+              <Input
+                placeholder={
+                  isEnglish
+                    ? 'Accrued at class start & 1st of month'
+                    : 'VD: Tính nợ đầu lớp & ngày 01 đầu tháng'
+                }
+                data-testid="input-class-fee-note"
+                style={{ width: '100%', height: 40, borderRadius: 8 }}
+              />
             </Form.Item>
           </Col>
         </Row>

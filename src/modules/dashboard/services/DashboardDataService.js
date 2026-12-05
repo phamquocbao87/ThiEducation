@@ -253,17 +253,28 @@ export class DashboardDataService extends BaseModuleService {
    * 5. DÀNH CHO HỌC VIÊN & PHỤ HUYNH (Student Learning Portal)
    * 100% Firestore data lọc theo currentUser
    */
-  static getStudentPortalRealData({ currentUser, classes = [], tuitions = [] } = {}) {
+  static getStudentPortalRealData({ currentUser, classes = [], courses = [], tuitions = [] } = {}) {
     const studentId = currentUser?.id || currentUser?.code || '';
     const enrolledIds = Array.isArray(currentUser?.enrolledClassIds) ? currentUser.enrolledClassIds : [];
+    const courseFeeMap = new Map(
+      (courses || []).map((c) => [String(c.id), Number(c.feePerMonth) || 2500000])
+    );
 
-    // Lọc các lớp học viên đã ghi danh
-    const myClasses = (classes || []).filter((cls) => {
-      if (cls.isDeleted || cls.status === 'Deleted') return false;
-      if (enrolledIds.includes(cls.id) || enrolledIds.includes(cls.code)) return true;
-      if (Array.isArray(cls.studentIds) && cls.studentIds.includes(studentId)) return true;
-      return false;
-    });
+    // Lọc các lớp học viên đã ghi danh & chuẩn hóa mức học phí tháng của từng lớp
+    const myClasses = (classes || [])
+      .filter((cls) => {
+        if (cls.isDeleted || cls.status === 'Deleted') return false;
+        if (enrolledIds.includes(cls.id) || enrolledIds.includes(cls.code)) return true;
+        if (Array.isArray(cls.studentIds) && cls.studentIds.includes(studentId)) return true;
+        return false;
+      })
+      .map((cls) => ({
+        ...cls,
+        effectiveFeePerMonth:
+          Number(cls.feePerMonth) > 0
+            ? Number(cls.feePerMonth)
+            : courseFeeMap.get(String(cls.courseId)) || 2500000,
+      }));
 
     // Sắp xếp lớp học thông minh
     const sortedClasses = sortClassesSmartly(myClasses);

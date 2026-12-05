@@ -16,7 +16,10 @@ import {
   evaluatePrepStatus,
   summarizeMaterialsProgress,
 } from '../models/lessonReader.model';
-import { findClassSession } from '../../../shared/utils/classSessionUtils';
+import {
+  findClassSession,
+  resolveLessonPlanSessionStartMs,
+} from '../../../shared/utils/classSessionUtils';
 
 const LOCAL_CACHE_PREFIX = 'lak_lesson_reading_logs_v1';
 
@@ -145,11 +148,13 @@ export class LessonReadingTrackerService extends BaseModuleService {
 
   /**
    * Xác định mốc bắt đầu buổi học (sessionStartMs) để phân biệt đọc TRƯỚC giờ học hay SAU giờ học.
-   * Ưu tiên ca học sắp tới của lớp (`findClassSession`) nếu giáo án đang là giáo án hiện hành.
+   * Ưu tiên tuyệt đối ngày thực tế của giáo án (`lessonPrep.date` + giờ bắt đầu lớp) để học viên đọc sớm
+   * các buổi tương lai không bị gán nhầm mốc giờ của buổi học hiện hành.
    */
   static resolveEffectiveSessionStartMs(classItem, lessonPrep) {
-    if (lessonPrep?.sessionStartMs && Number(lessonPrep.sessionStartMs) > 0) {
-      return Number(lessonPrep.sessionStartMs);
+    const resolved = resolveLessonPlanSessionStartMs(classItem, lessonPrep);
+    if (resolved && resolved > 0) {
+      return resolved;
     }
     if (classItem) {
       try {
@@ -278,8 +283,13 @@ export class LessonReadingTrackerService extends BaseModuleService {
 
       const nowIso = new Date().toISOString();
       const nowMs = Date.now();
+      const explicitPlanStartMs = resolveLessonPlanSessionStartMs(classItem, lessonPrep, {
+        explicitDateOnly: true,
+      });
       const sessionStartMs =
-        base?.sessionStartMs || this.resolveEffectiveSessionStartMs(classItem, lessonPrep);
+        explicitPlanStartMs ||
+        base?.sessionStartMs ||
+        this.resolveEffectiveSessionStartMs(classItem, lessonPrep);
 
       const objectivesCount = Array.isArray(lessonPrep?.objectives) ? lessonPrep.objectives.length : 0;
       const minRequiredSeconds = computeMinRequiredSeconds(objectivesCount);
@@ -401,8 +411,13 @@ export class LessonReadingTrackerService extends BaseModuleService {
       const base = this._mergeLogRecords(existing, latestLocal);
 
       const nowIso = new Date().toISOString();
+      const explicitPlanStartMs = resolveLessonPlanSessionStartMs(classItem, lessonPrep, {
+        explicitDateOnly: true,
+      });
       const sessionStartMs =
-        base?.sessionStartMs || this.resolveEffectiveSessionStartMs(classItem, lessonPrep);
+        explicitPlanStartMs ||
+        base?.sessionStartMs ||
+        this.resolveEffectiveSessionStartMs(classItem, lessonPrep);
 
       const objectivesCount = Array.isArray(lessonPrep?.objectives) ? lessonPrep.objectives.length : 0;
       const minRequiredSeconds = computeMinRequiredSeconds(objectivesCount);

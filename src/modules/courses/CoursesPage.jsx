@@ -86,9 +86,28 @@ export const CoursesPage = () => {
     [currentUser, allClasses, allCourses]
   );
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // Xử lý Deep-Linking từ Notifications hoặc URL trực tiếp
+  const clearClassDeepLinkParams = React.useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('classId') && !prev.has('action')) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete('classId');
+        next.delete('action');
+        if (
+          typeof window !== 'undefined' &&
+          !new URLSearchParams(window.location.search).has('sso_uid')
+        ) {
+          next.delete('sso_uid');
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  }, [setSearchParams]);
+
+  // Xử lý Deep-Linking từ Notifications hoặc URL trực tiếp (tiêu thụ 1 lần, không tự bật lại khi lưu/đóng)
   React.useEffect(() => {
     const tabParam = searchParams.get('tab');
     const classIdParam = searchParams.get('classId');
@@ -101,17 +120,28 @@ export const CoursesPage = () => {
     }
 
     if (classIdParam && allClasses.length > 0) {
-      const target = allClasses.find((c) => c.id === classIdParam);
+      const target = allClasses.find((c) => c.id === classIdParam || c.code === classIdParam);
+      clearClassDeepLinkParams();
       if (target) {
         if (actionParam === 'roster' || !actionParam) {
           setRosterClass(target);
-        } else if (actionParam === 'edit') {
+        } else if (actionParam === 'edit' && canManage) {
           setEditingClass(target);
           setIsClassModalOpen(true);
         }
       }
     }
-  }, [searchParams, allClasses, setActiveTab, setRosterClass, setEditingClass, setIsClassModalOpen]);
+  }, [
+    searchParams,
+    allClasses,
+    isStudentRole,
+    canManage,
+    setActiveTab,
+    setRosterClass,
+    setEditingClass,
+    setIsClassModalOpen,
+    clearClassDeepLinkParams,
+  ]);
 
   const handleTabChange = (key) => {
     setActiveTab(key);
@@ -158,10 +188,10 @@ export const CoursesPage = () => {
                 ? 'My Classes & Courses'
                 : 'Lớp Học & Khóa Học Của Con'
               : isTeacherRole
-              ? isEnglish
-                ? 'Assigned Classes & Curriculum'
-                : 'Lớp Giảng Dạy & Giáo Trình'
-              : t('courses.pageTitle')}
+                ? isEnglish
+                  ? 'Assigned Classes & Curriculum'
+                  : 'Lớp Giảng Dạy & Giáo Trình'
+                : t('courses.pageTitle')}
           </Title>
           <Text type="secondary">
             {isStudentRole
@@ -169,12 +199,12 @@ export const CoursesPage = () => {
                 ? 'View your enrolled online classes, timetable, and McGraw-Hill Wonders curriculum.'
                 : 'Theo dõi lớp học trực tuyến, thời khóa biểu và giáo trình McGraw-Hill Wonders của bạn.'
               : isTeacherRole
-              ? isEnglish
-                ? 'View your assigned online classes, weekly schedule, and McGraw-Hill Wonders curriculum.'
-                : 'Theo dõi danh sách lớp được phân công giảng dạy, lịch học và giáo trình McGraw-Hill Wonders.'
-              : isEnglish
-              ? 'Organize McGraw-Hill Wonders curriculum programs, set up online classes, and assign 1 Native Teacher per class.'
-              : 'Quản trị chương trình đào tạo McGraw-Hill Wonders ELA, khởi tạo lớp học và phân công 01 Giáo viên bản xứ phụ trách.'}
+                ? isEnglish
+                  ? 'View your assigned online classes, weekly schedule, and McGraw-Hill Wonders curriculum.'
+                  : 'Theo dõi danh sách lớp được phân công giảng dạy, lịch học và giáo trình McGraw-Hill Wonders.'
+                : isEnglish
+                  ? 'Organize McGraw-Hill Wonders curriculum programs, set up online classes, and assign 1 Native Teacher per class.'
+                  : 'Quản trị chương trình đào tạo McGraw-Hill Wonders ELA, khởi tạo lớp học và phân công 01 Giáo viên bản xứ phụ trách.'}
           </Text>
         </div>
         {!isStudentRole && canManage && (
@@ -382,7 +412,10 @@ export const CoursesPage = () => {
         teachers={teachers}
         currentUser={currentUser}
         canManage={canManage}
-        onClose={() => setRosterClass(null)}
+        onClose={() => {
+          setRosterClass(null);
+          clearClassDeepLinkParams();
+        }}
         onEdit={(cls) => {
           setEditingClass(cls);
           setIsClassModalOpen(true);
@@ -407,6 +440,7 @@ export const CoursesPage = () => {
         onCancel={() => {
           setIsClassModalOpen(false);
           setEditingClass(null);
+          clearClassDeepLinkParams();
         }}
         onSubmit={(values) => {
           if (editingClass) {

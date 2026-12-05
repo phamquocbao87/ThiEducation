@@ -2,6 +2,7 @@ import {
   POST_SESSION_FEEDBACK_WINDOW_MS,
   findClassSession,
   getSessionFeedbackWindowState,
+  normalizeSessionDateIso,
   resolveSessionEndMs,
 } from '../utils/classSessionUtils.js';
 import {
@@ -331,13 +332,41 @@ export const buildStudentEvaluation = (cls, old = {}, studentId, evalData = {}, 
     },
   };
 
+  const resolvedStartMs = old.sessionStart || evalData.sessionStart || session?.start;
+  const rawDateCandidate =
+    old.date ||
+    evalData.date ||
+    (resolvedStartMs ? classroomDate(resolvedStartMs) : classroomDate(now));
+  const normalizedDate = normalizeSessionDateIso(rawDateCandidate) || rawDateCandidate;
+
+  const presenceMap = old.sessionId === sessionId ? old.presence || {} : {};
+  const hasExplicitPresence = Object.keys(presenceMap).length > 0;
+  const evaluatedRosterIds = ids.filter((id) => Boolean(studentEvaluations[id]));
+  const presentCount = hasExplicitPresence
+    ? ids.filter((id) => presenceMap[id] === PRESENCE.ONLINE).length
+    : Array.isArray(old.roster) && old.roster.length > 0
+    ? old.roster.filter((r) => r.present === true).length
+    : evaluatedRosterIds.length;
+  const absentCount = hasExplicitPresence
+    ? ids.filter((id) => presenceMap[id] === PRESENCE.OFFLINE).length
+    : Array.isArray(old.roster) && old.roster.length > 0
+    ? old.roster.filter((r) => r.present === false).length
+    : 0;
+  const unmarkedCount = hasExplicitPresence
+    ? ids.filter((id) => !presenceMap[id] || presenceMap[id] === PRESENCE.UNMARKED).length
+    : Math.max(0, ids.length - presentCount - absentCount);
+
   return {
     ...old,
     sessionId,
     classId: cls.id,
-    sessionStart: old.sessionStart || evalData.sessionStart || session?.start,
+    sessionStart: resolvedStartMs,
     sessionEnd: old.sessionEnd || evalData.sessionEnd || resolvedEndMs || session?.end,
-    date: old.date || evalData.date || (session?.start ? classroomDate(session.start) : classroomDate(now)),
+    date: normalizedDate,
+    presentCount,
+    absentCount,
+    unmarkedCount,
+    totalStudents: ids.length,
     studentEvaluations,
     updatedAt: new Date(now).toISOString(),
     auditTrail: {

@@ -4,6 +4,7 @@ import { HomeworkAssignmentService } from '../../attendance/services/HomeworkAss
 import { SessionEvaluationService } from '../../attendance/services/SessionEvaluationService.js';
 import { ExerciseAssignmentService } from '../../exercises/services/ExerciseAssignmentService.js';
 import { ExerciseAttemptService } from '../../exercises/services/ExerciseAttemptService.js';
+import { resolveLessonPlanSessionStartMs } from '../../../shared/utils/classSessionUtils.js';
 
 /**
  * Dedicated Service for Student Dashboard Portal (role === 'student')
@@ -107,6 +108,7 @@ export class StudentDashboardService extends BaseModuleService {
       sessionIndex: Number(realPlan.sessionIndex) || 1,
       authorName: realPlan.authorName || classItem?.teacherName || 'Teacher',
       date: realPlan.date || '',
+      sessionStartMs: resolveLessonPlanSessionStartMs(classItem, realPlan),
       unitWeek: realPlan.unitWeek || '',
       lessonTitle: realPlan.lessonTitle || '',
       objectives: rawObjectives,

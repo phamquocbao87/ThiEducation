@@ -33,6 +33,7 @@ import {
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { FormattedText } from '../../../shared/components/controls';
+import { normalizeSessionDateKey } from '../../../shared/utils/classSessionUtils';
 import { ClassroomService } from '../services/ClassroomService';
 
 const { Text, Title, Paragraph } = Typography;
@@ -138,7 +139,10 @@ export const EvaluationHistoryDrawer = ({
         title: doc.lessonPlan?.topic
           ? (isEnglish ? `Session ${sessionNum}: ${doc.lessonPlan.topic}` : `Buổi ${sessionNum}: ${doc.lessonPlan.topic}`)
           : (isEnglish ? `Session ${sessionNum}: Evaluated Class` : `Buổi ${sessionNum}: Đánh Giá Buổi Học`),
-        date: doc.date || (doc.sessionStart ? new Date(doc.sessionStart).toLocaleDateString(isEnglish ? 'en-US' : 'vi-VN') : 'N/A'),
+        date:
+          normalizeSessionDateKey(doc.date || doc.sessionStart) ||
+          doc.date ||
+          'N/A',
         teacherName: doc.teacherName || cls?.teacherName || 'Teacher',
         isCurrent: Boolean(currentSessionId && doc.id === currentSessionId),
         students: studentList,

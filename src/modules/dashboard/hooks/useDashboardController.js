@@ -112,9 +112,10 @@ export const useDashboardController = () => {
       DashboardDataService.getStudentPortalRealData({
         currentUser,
         classes,
+        courses,
         tuitions,
       }),
-    [currentUser, classes, tuitions]
+    [currentUser, classes, courses, tuitions]
   );
 
   // 6. Dữ liệu nhân khẩu học 6 Roles cho IT Admin (Admin)

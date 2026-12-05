@@ -1,5 +1,5 @@
 import React from 'react';
-import { Tabs, Space, Typography, Spin } from 'antd';
+import { Tabs, Space, Typography, Spin, Grid } from 'antd';
 import { StarOutlined, FormOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../core/context/LanguageContext';
 import { useAttendanceController } from './hooks/useAttendanceController';
@@ -11,14 +11,26 @@ import { HomeworkAssignmentPanel } from './components/HomeworkAssignmentPanel';
 import { StudentAttendancePersonalView } from './components/StudentAttendancePersonalView';
 
 const { Title, Text } = Typography;
+const { useBreakpoint } = Grid;
 
 export const AttendancePage = () => {
-  const { t, translateLabel } = useLanguage();
+  const { t, isEnglish, translateLabel } = useLanguage();
+  const screens = useBreakpoint();
+  const isMobile = !screens.md;
   const {
     currentUser,
     loading,
     scopedClasses,
     scopedAttendances,
+    filteredAttendances,
+    evaluationClassOptions,
+    evaluationClassFilter,
+    setEvaluationClassFilter,
+    evaluationSortBy,
+    setEvaluationSortBy,
+    studentSortBy,
+    setStudentSortBy,
+    studentDisplayMap,
     scopedHomeworks,
     studentsInSelectedClass,
     selectedClass,
@@ -59,6 +71,8 @@ export const AttendancePage = () => {
             myPersonalAttendances={myPersonalAttendances}
             scopedHomeworks={scopedHomeworks}
             personalStats={personalStats}
+            sortBy={studentSortBy}
+            onChangeSortBy={setStudentSortBy}
             onSubmitHomework={handleSubmitHomework}
           />
         </Spin>
@@ -92,19 +106,38 @@ export const AttendancePage = () => {
             {
               key: 'evaluations',
               label: (
-                <Space>
+                <Space size={6}>
                   <StarOutlined />
-                  <span>{`${t('pages.tabEvaluations')} (${scopedAttendances.length})`}</span>
+                  <span>
+                    {isMobile
+                      ? `${isEnglish ? 'Evaluations' : 'Nhận xét'} (${scopedAttendances.length})`
+                      : `${t('pages.tabEvaluations')} (${scopedAttendances.length})`}
+                  </span>
                 </Space>
               ),
-              children: <SessionEvaluationTable attendances={scopedAttendances} />,
+              children: (
+                <SessionEvaluationTable
+                  attendances={filteredAttendances}
+                  totalCount={scopedAttendances.length}
+                  classOptions={evaluationClassOptions}
+                  classFilter={evaluationClassFilter}
+                  onChangeClassFilter={setEvaluationClassFilter}
+                  sortBy={evaluationSortBy}
+                  onChangeSortBy={setEvaluationSortBy}
+                  studentDisplayMap={studentDisplayMap}
+                />
+              ),
             },
             {
               key: 'homeworks',
               label: (
-                <Space>
+                <Space size={6}>
                   <FormOutlined />
-                  <span>{`${t('pages.tabHomeworks')} (${scopedHomeworks.length})`}</span>
+                  <span>
+                    {isMobile
+                      ? `${isEnglish ? 'Homework' : 'Bài tập'} (${scopedHomeworks.length})`
+                      : `${t('pages.tabHomeworks')} (${scopedHomeworks.length})`}
+                  </span>
                 </Space>
               ),
               children: (

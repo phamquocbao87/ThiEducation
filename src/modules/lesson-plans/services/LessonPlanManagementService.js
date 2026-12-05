@@ -1,11 +1,14 @@
 import { collection, getDocs } from 'firebase/firestore';
-import { db } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { ClassroomRealtimeService } from '../../../shared/services/ClassroomRealtimeService';
 import { NotificationService, NOTIFICATION_TYPES } from '../../../core/services/NotificationService';
 
 export class LessonPlanManagementService extends BaseModuleService {
   static async listClasses() {
+    if (IS_FIREBASE_ENABLED && auth?.authStateReady) {
+      await auth.authStateReady();
+    }
     const snapshot = await getDocs(collection(db, 'classes'));
     return snapshot.docs.map((item) => ({ ...item.data(), id: item.id }))
       .filter((item) => !item.isDeleted && item.status !== 'Deleted');

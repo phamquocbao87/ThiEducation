@@ -55,4 +55,16 @@
 1. **Dòng Cha Nhóm Theo Giáo Viên:** Gom gọn 1 Giáo viên = 1 dòng tổng hợp, luôn hiển thị trực tiếp các lớp giáo viên đang phụ trách (`Đang dạy: LH002, LH004...`) ngay cả khi đang thu gọn.
 2. **Sổ Xuống Từng Hàng Theo Lớp (1 Lớp = 1 Hàng Riêng):** Giáo viên có bao nhiêu lớp đang dạy thì khi sổ xuống bắt buộc thể hiện bấy nhiêu hàng lớp học riêng biệt (Số buổi × Đơn giá, Thưởng chuyên cần lớp `+`, Khấu trừ theo lớp `-`, Thành tiền lớp và nút `[Thưởng / Trừ]` gắn đúng mã lớp `classId` vào `adjustmentSlips` & `auditLogs`).
 
+---
+
+### 💳 QUY CHUẨN TÍNH NỢ HỌC PHÍ HỌC VIÊN ĐẦU LỚP HỌC & ĐẦU HÀNG THÁNG (`/tuition-fees`)
+1. **Mốc Phát Sinh Nợ Bất Biến (`Đầu Lớp Học` + `Ngày 01 Đầu Hàng Tháng`):**
+   - Kỳ tháng khai giảng lớp (`month === startDate.ym`): Tính phát sinh nợ ngay từ **ngày Đầu lớp học (`startDate`)**.
+   - Các tháng dương lịch tiếp theo khi lớp còn hoạt động (`month > startDate.ym`): Tự động tính phát sinh nợ mới vào **ngày `01` Đầu hàng tháng (`YYYY-MM-01`)**.
+2. **Cộng Dồn Lũy Kế Tự Động & Khóa `0 đ` Kỳ Chưa Tới Hạn:**
+   - Tự động cộng dồn mọi kỳ nợ đã tới hạn (từ tháng đầu lớp học đến ngày `01` đầu tháng hiện tại) vào `priorUnpaidDebt` & `totalOutstandingDebt` kể cả khi chưa tạo bản ghi Firestore.
+   - Các tháng trước ngày mở lớp (`month < startDate.ym`) hoặc các tháng tương lai chưa tới ngày `01` đầu tháng (`now < YYYY-MM-01`) bắt buộc bằng **`0 đ` (`NOT_DUE_YET`)**.
+3. **Phân Quyền Thu Phí & Bảo Mật:** Giáo vụ (`academic`), Giám đốc (`director`), Admin (`admin`) điều chỉnh học phí (`+/-`), quản lý/duyệt Top-Up (`IXL` / Học liệu), cài VietQR và tick `Đã đóng` / `Đóng 1 phần`; Kế toán (`accountant`) ở chế độ **Đối soát `Read-Only`**; Giáo viên (`teacher`) và Chuyên viên giáo án (`lesson_planner`) ẩn **100%** mọi thông tin học phí.
+
+
 

@@ -111,6 +111,7 @@ async function main() {
   console.log('🛡️  [MASTER DEPLOY GATE] Bước 2/4: Chạy kiểm toán Multi-Hosting & Unit Model...');
   execFileSync('node', ['scripts/verify_deployment_safety.mjs'], { cwd: ROOT, stdio: 'inherit' });
   execFileSync('node', ['scripts/test_classroom_model.mjs'], { cwd: ROOT, stdio: 'inherit' });
+  execFileSync('node', ['--test', 'tests/attendance/test_evaluation_date_and_sort.mjs'], { cwd: ROOT, stdio: 'inherit' });
 
   let spawnedVite = null;
   try {

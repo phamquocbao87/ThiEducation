@@ -17,6 +17,7 @@ import {
   findClassSession,
   mergeSessionEvaluationDocs,
   normalizeSessionDateKey,
+  parseSessionDateMs,
 } from '../utils/classSessionUtils';
 import { sortClassesSmartly } from '../utils/scheduleUtils';
 import { LessonPlanHomeworkSyncService } from '../practice-hub/LessonPlanHomeworkSyncService';
@@ -107,8 +108,16 @@ export class ClassroomRealtimeService extends BaseModuleService {
       return snap.docs
         .map((d) => ({ ...d.data(), id: d.id }))
         .sort((a, b) => {
-          const timeA = a.sessionStart || new Date(a.date || a.createdAt || 0).getTime();
-          const timeB = b.sessionStart || new Date(b.date || b.createdAt || 0).getTime();
+          const timeA =
+            Number(a.sessionStart) ||
+            parseSessionDateMs(a.date || a.sessionDate) ||
+            Date.parse(a.createdAt || '') ||
+            0;
+          const timeB =
+            Number(b.sessionStart) ||
+            parseSessionDateMs(b.date || b.sessionDate) ||
+            Date.parse(b.createdAt || '') ||
+            0;
           return timeB - timeA;
         });
     } catch (err) {

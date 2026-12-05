@@ -392,6 +392,7 @@ export const LessonPlanEditorModal = ({
       <Form
         form={form}
         layout="vertical"
+        scrollToFirstError
         onFinish={handleFinish}
         initialValues={{
           status: LESSON_PLAN_STATUS.READY,

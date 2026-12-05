@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { message } from 'antd';
 import { useLocation } from 'react-router-dom';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { PREP_STATUS } from '../../lesson-reader';
 import { PreClassPrepMonitorService } from '../services/PreClassPrepMonitorService';
 
@@ -13,7 +15,7 @@ export const usePreClassPrepMonitor = ({ currentUser, isEnglish = false }) => {
   const location = useLocation();
   const userRole = String(currentUser?.role || '').toLowerCase();
 
-  const canRemind = ['academic', 'director', 'admin'].includes(userRole);
+  const canRemind = ['academic', 'director', 'admin', 'teacher'].includes(userRole);
   const canViewParentContacts = ['academic', 'director', 'admin'].includes(userRole);
   const canFilterTeacher = ['academic', 'director', 'admin'].includes(userRole);
 
@@ -73,6 +75,22 @@ export const usePreClassPrepMonitor = ({ currentUser, isEnglish = false }) => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Khi F5 trực tiếp tại /pre-class-prep: nạp lại ngay khi phiên Firebase Auth vừa khôi phục token từ IndexedDB
+  useEffect(() => {
+    if (!IS_FIREBASE_ENABLED || !auth || !currentUser) return undefined;
+    let initialSkipped = Boolean(auth.currentUser);
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) {
+        if (initialSkipped) {
+          initialSkipped = false;
+          return;
+        }
+        loadData();
+      }
+    });
+    return () => unsub();
+  }, [currentUser?.id, loadData]);
 
   // Danh sách Giáo viên để lọc (chỉ Staff)
   const teacherOptions = useMemo(() => {

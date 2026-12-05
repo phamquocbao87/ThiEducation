@@ -189,7 +189,23 @@ service cloud.firestore {
         myRole() in ['admin', 'director', 'accountant', 'academic'] ||
         (isStudent() && resource.data.studentId == myUserId())
       );
-      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant', 'academic'];
+      allow create: if isManager() || (
+        isStudent() &&
+        request.resource.data.studentId == myUserId() &&
+        request.resource.data.get('tuitionStatus', 'UNPAID') in ['UNPAID', 'PENDING_VERIFICATION'] &&
+        request.resource.data.get('amountPaid', 0) == 0 &&
+        request.resource.data.get('adjustmentSlips', []).size() == 0 &&
+        request.resource.data.get('topupItems', []).size() == 0
+      );
+      allow update: if isManager() || (
+        isStudent() &&
+        resource.data.studentId == myUserId() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'paymentEvidences', 'pendingTopupRequests', 'tuitionStatus', 'updatedAt'
+        ]) &&
+        !(request.resource.data.get('tuitionStatus', '') == 'PAID' && resource.data.get('tuitionStatus', '') != 'PAID')
+      );
+      allow delete: if isManager();
     }
 
     match /tuition/{tuitionId} {
@@ -197,7 +213,17 @@ service cloud.firestore {
         myRole() in ['admin', 'director', 'accountant', 'academic'] ||
         (isStudent() && resource.data.studentId == myUserId())
       );
-      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant', 'academic'];
+      allow write: if isManager();
+    }
+
+    match /tuition_addons_catalog/{addonId} {
+      allow read: if isActive() && myRole() in ['admin', 'director', 'academic', 'accountant', 'student'];
+      allow write: if isManager();
+    }
+
+    match /tuition_settings/{docId} {
+      allow read: if isActive() && myRole() in ['admin', 'director', 'academic', 'accountant', 'student'];
+      allow write: if isManager();
     }
 
     // ------------------------------------------------------------------------

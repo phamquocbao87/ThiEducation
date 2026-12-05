@@ -377,12 +377,24 @@ export class PermissionService {
     return role === this.ROLES.TEACHER;
   }
 
+  static canManageTuition(role) {
+    return ['admin', 'director', 'academic'].includes(role);
+  }
+
   static canConfirmTuitionPayment(role) {
-    return ['admin', 'accountant', 'academic', 'director'].includes(role);
+    return ['admin', 'director', 'academic'].includes(role);
   }
 
   static canSendTuitionReminder(role) {
-    return ['admin', 'academic', 'accountant', 'director'].includes(role);
+    return ['admin', 'director', 'academic'].includes(role);
+  }
+
+  static canUploadTuitionEvidence(role) {
+    return ['admin', 'director', 'academic', 'student'].includes(role);
+  }
+
+  static canViewTuitionAudit(role) {
+    return ['admin', 'director', 'academic', 'accountant'].includes(role);
   }
 }
 

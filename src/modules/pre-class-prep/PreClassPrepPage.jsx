@@ -36,7 +36,7 @@ const { Title, Text } = Typography;
  * PreClassPrepPage — Màn Hình Chuyên Biệt Giám Sát Chuẩn Bị Bài Trước Giờ Học (`/pre-class-prep`)
  * - 6 Roles RBAC:
  *   + academic / director / admin: Toàn trường, SĐT Phụ huynh, Nhắc cá nhân & Nhắc hàng loạt.
- *   + teacher: Chỉ các lớp GV phụ trách, ẩn 100% SĐT Phụ huynh, Zalo và Học phí.
+ *   + teacher: Chỉ các lớp GV phụ trách, gửi nhắc đọc bài cá nhân & hàng loạt, ẩn 100% SĐT Phụ huynh, Zalo và Học phí.
  *   + student / accountant: Chặn 403 tại ProtectedRoute & ẩn khỏi Sidebar.
  */
 export const PreClassPrepPage = () => {
@@ -158,8 +158,8 @@ export const PreClassPrepPage = () => {
             <Text style={{ fontSize: isMobile ? 12 : 13, color: '#6b21a8', display: 'block', marginTop: 2 }}>
               {isTeacher
                 ? isEnglish
-                  ? 'Inspect real-time reading duration, scroll coverage, and Q&A readiness for your assigned classes.'
-                  : 'Theo dõi thời gian đọc thực tế, độ bao phủ bài học và điểm rèn luyện của học viên các lớp bạn dạy.'
+                  ? 'Inspect real-time reading duration, scroll coverage, Q&A readiness, and send instant reading reminders for your assigned classes.'
+                  : 'Theo dõi thời gian đọc thực tế, độ bao phủ bài học, điểm rèn luyện và gửi nhắc đọc bài tức thì cho học viên các lớp bạn dạy.'
                 : isEnglish
                 ? 'Track every student’s pre-class lesson reading progress, coordinate with parents, and send instant reminders.'
                 : 'Theo dõi chi tiết từng học viên & từng lớp học đã đọc bài trước giờ học, phối hợp phụ huynh và gửi nhắc nhở tức thì.'}

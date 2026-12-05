@@ -151,6 +151,7 @@ def main():
     tch_other = users['teacher_other']['token']
     acc = users['accountant']['token']
     stu = users['student']['token']
+    stu_other = users['student_other']['token']
     dis = users['lp_disabled']['token']
 
     # SEC-01 Unauthenticated blocked everywhere
@@ -242,6 +243,99 @@ def main():
     expect('locked LP_MAIN immediately denied lesson_plans write', call(patch_url('classes/CLS_01/lesson_plans/SESSION_1'), 'PATCH', doc(lessonTitle='BlockedAfterLock'), lp), False)
     expect('academic unlocks LP_MAIN in users', call(patch_url('users/LP_MAIN', ['status']), 'PATCH', doc(status='active'), aca), True)
     expect('unlocked LP_MAIN restored classes read', call(f'{DB_ROOT}/classes/CLS_01', token=lp), True)
+
+    # SEC-10 Student Tuition, Top-Up Catalog, Bank Settings & Accountant Read-Only Guard (FT-20261205-01)
+    expect('aca write tuition_addons_catalog allowed', call(patch_url('tuition_addons_catalog/TOP_IXL_12M'), 'PATCH', doc(id='TOP_IXL_12M', titleVi='IXL 12M', unitPrice=450000, isActive=True), aca), True)
+    expect('aca write tuition_settings BANK_CONFIG allowed', call(patch_url('tuition_settings/BANK_CONFIG'), 'PATCH', doc(id='BANK_CONFIG', bankId='VCB', accountNo='1029384756'), aca), True)
+    expect('acc read tuition_addons_catalog allowed', call(f'{DB_ROOT}/tuition_addons_catalog/TOP_IXL_12M', token=acc), True)
+    expect('acc read tuition_settings allowed', call(f'{DB_ROOT}/tuition_settings/BANK_CONFIG', token=acc), True)
+    expect('acc write tuitions denied (Read-Only)', call(patch_url('tuitions/TUI_S1', ['tuitionStatus']), 'PATCH', doc(tuitionStatus='PAID'), acc), False)
+    expect('acc write tuition_addons_catalog denied (Read-Only)', call(patch_url('tuition_addons_catalog/TOP_IXL_12M', ['unitPrice']), 'PATCH', doc(unitPrice=1000), acc), False)
+    expect('acc write tuition_settings denied (Read-Only)', call(patch_url('tuition_settings/BANK_CONFIG', ['accountNo']), 'PATCH', doc(accountNo='99999'), acc), False)
+    expect('tch read tuitions denied', call(f'{DB_ROOT}/tuitions/TUI_S1', token=tch), False)
+    expect('tch read tuition_addons_catalog denied', call(f'{DB_ROOT}/tuition_addons_catalog/TOP_IXL_12M', token=tch), False)
+    expect('tch read tuition_settings denied', call(f'{DB_ROOT}/tuition_settings/BANK_CONFIG', token=tch), False)
+    expect('lp read tuition_addons_catalog denied', call(f'{DB_ROOT}/tuition_addons_catalog/TOP_IXL_12M', token=lp), False)
+    expect('lp read tuition_settings denied', call(f'{DB_ROOT}/tuition_settings/BANK_CONFIG', token=lp), False)
+    expect('stu read own tuition allowed', call(f'{DB_ROOT}/tuitions/TUI_S1', token=stu), True)
+    expect('stu_other read HV_MAIN tuition denied', call(f'{DB_ROOT}/tuitions/TUI_S1', token=stu_other), False)
+    expect('stu read tuition_addons_catalog allowed', call(f'{DB_ROOT}/tuition_addons_catalog/TOP_IXL_12M', token=stu), True)
+    expect('stu read tuition_settings allowed', call(f'{DB_ROOT}/tuition_settings/BANK_CONFIG', token=stu), True)
+    expect(
+        'stu upload paymentEvidences & pendingTopupRequests allowed',
+        call(
+            patch_url('tuitions/TUI_S1', ['paymentEvidences', 'pendingTopupRequests', 'tuitionStatus', 'updatedAt']),
+            'PATCH',
+            doc(
+                paymentEvidences=[{'id': 'EVI_1', 'fileId': 'drv_unc_1'}],
+                pendingTopupRequests=[{'id': 'REQ_1', 'addonId': 'TOP_IXL_12M', 'status': 'PENDING'}],
+                tuitionStatus='PENDING_VERIFICATION',
+                updatedAt='2026-12-05T10:00:00Z',
+            ),
+            stu,
+        ),
+        True,
+    )
+    expect(
+        'stu self-mark PAID denied',
+        call(
+            patch_url('tuitions/TUI_S1', ['tuitionStatus', 'updatedAt']),
+            'PATCH',
+            doc(tuitionStatus='PAID', updatedAt='2026-12-05T10:01:00Z'),
+            stu,
+        ),
+        False,
+    )
+    expect(
+        'stu tamper amountDue denied',
+        call(
+            patch_url('tuitions/TUI_S1', ['amountDue', 'updatedAt']),
+            'PATCH',
+            doc(amountDue=0, updatedAt='2026-12-05T10:02:00Z'),
+            stu,
+        ),
+        False,
+    )
+    expect(
+        'stu safe initial bill create allowed',
+        call(
+            patch_url('tuitions/TUI_HV_MAIN_2026-12'),
+            'PATCH',
+            doc(
+                id='TUI_HV_MAIN_2026-12',
+                studentId='HV_MAIN',
+                month='2026-12',
+                amountDue=2500000,
+                amountPaid=0,
+                adjustmentSlips=[],
+                topupItems=[],
+                pendingTopupRequests=[{'id': 'REQ_2', 'addonId': 'TOP_IXL_12M', 'status': 'PENDING'}],
+                paymentEvidences=[],
+                tuitionStatus='UNPAID',
+            ),
+            stu,
+        ),
+        True,
+    )
+    expect(
+        'stu forged PAID initial bill create denied',
+        call(
+            patch_url('tuitions/TUI_HV_MAIN_FORGED'),
+            'PATCH',
+            doc(
+                id='TUI_HV_MAIN_FORGED',
+                studentId='HV_MAIN',
+                month='2026-12',
+                amountDue=2500000,
+                amountPaid=2500000,
+                adjustmentSlips=[],
+                topupItems=[],
+                tuitionStatus='PAID',
+            ),
+            stu,
+        ),
+        False,
+    )
 
     print('ALL 7-ROLE FIRESTORE RULES & IMPACT ASSERTIONS PASSED!')
 

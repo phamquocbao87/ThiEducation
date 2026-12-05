@@ -16,10 +16,16 @@ export const POST_SESSION_FEEDBACK_WINDOW_MS = POST_SESSION_FEEDBACK_WINDOW_HOUR
 const dateKey = (value) => {
   if (!value) return null;
   if (typeof value.toDate === 'function') value = value.toDate();
-  if (value instanceof Date) value = value.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
-  const text = String(value);
-  const dmy = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  const ymd = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    value = new Date(value);
+  }
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    value = value.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+  }
+  const text = String(value).trim();
+  const dmy = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  const ymd = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   const parts = dmy ? [+dmy[3], +dmy[2], +dmy[1]] : ymd ? [+ymd[1], +ymd[2], +ymd[3]] : null;
   if (!parts) return null;
   const [y, m, d] = parts;
@@ -27,6 +33,8 @@ const dateKey = (value) => {
   const check = new Date(result);
   return check.getUTCFullYear() === y && check.getUTCMonth() === m - 1 && check.getUTCDate() === d ? result : null;
 };
+
+export const parseSessionDateMs = (value) => dateKey(value);
 
 export const normalizeSessionDateKey = (value) => {
   const ms = dateKey(value);
@@ -36,6 +44,16 @@ export const normalizeSessionDateKey = (value) => {
   const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
   const yyyy = dt.getUTCFullYear();
   return `${dd}/${mm}/${yyyy}`;
+};
+
+export const normalizeSessionDateIso = (value) => {
+  const ms = dateKey(value);
+  if (ms === null) return '';
+  const dt = new Date(ms);
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = dt.getUTCFullYear();
+  return `${yyyy}-${mm}-${dd}`;
 };
 
 export const stripFeedbackHtml = (raw = '') =>
@@ -383,4 +401,54 @@ export const generateClassSessionDates = (cls, totalCount = null, isEnglish = fa
     currentDay += DAY;
   }
   return result;
+};
+
+/**
+ * Chuẩn hóa mốc thời gian bắt đầu thực tế (sessionStartMs) cho 1 buổi giáo án cụ thể:
+ * - Ưu tiên 1: Nếu giáo án có ngày tường minh (`lessonPrep.date`), ghép ngày đó với giờ bắt đầu của lớp (`startTime` + `baseTimezoneOffset`).
+ * - Ưu tiên 2: Nếu `lessonPrep.sessionStartMs` hợp lệ (> 0) và không bật `explicitDateOnly`, trả về giá trị đó.
+ * - Ưu tiên 3: Nếu giáo án chưa điền ngày nhưng lớp có `startDate` & `sessionIndex`, tra theo lộ trình chuẩn `generateClassSessionDates`.
+ * - Ưu tiên 4 (Fallback): Ca học hiện hành / sắp tới của lớp (`findClassSession`).
+ */
+export const resolveLessonPlanSessionStartMs = (
+  cls,
+  lessonPrep = null,
+  { explicitDateOnly = false, now = Date.now() } = {}
+) => {
+  const planDateMs = dateKey(lessonPrep?.date);
+  if (planDateMs !== null) {
+    const data = cls?.scheduleData || {};
+    const range = String(cls?.schedule || '').match(/(\d{1,2}:\d{2})\s*(?:[-–~]|to|đến)\s*(\d{1,2}:\d{2})/i);
+    const startMinutes = minutes(data.startTime || range?.[1]) ?? (19 * 60);
+    const offset = Number.isFinite(Number(data.baseTimezoneOffset)) ? Number(data.baseTimezoneOffset) : 7;
+    return planDateMs + startMinutes * 60000 - offset * 3600000;
+  }
+
+  if (explicitDateOnly) {
+    return null;
+  }
+
+  const presetStart = Number(lessonPrep?.sessionStartMs);
+  if (Number.isFinite(presetStart) && presetStart > 0) {
+    return presetStart;
+  }
+
+  const sIdx = Number(lessonPrep?.sessionIndex);
+  if (cls?.startDate && Number.isFinite(sIdx) && sIdx > 0) {
+    const totalNeeded = Math.max(sIdx, Number(cls?.totalSessions) || 12);
+    const generated = generateClassSessionDates(cls, totalNeeded, false);
+    const matched = generated.find((s) => Number(s.sessionIndex) === sIdx);
+    if (matched?.dateMs && matched.dateMs > 0) {
+      return matched.dateMs;
+    }
+  }
+
+  if (cls) {
+    const upcoming = findClassSession(cls, now);
+    if (upcoming?.start && upcoming.start > 0) {
+      return upcoming.start;
+    }
+  }
+
+  return null;
 };

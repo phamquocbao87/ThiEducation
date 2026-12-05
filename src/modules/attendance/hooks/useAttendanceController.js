@@ -7,6 +7,12 @@ import { ClassroomOperationService } from '../services/ClassroomOperationService
 import { StudentProfileService } from '../services/StudentProfileService';
 import { SessionEvaluationService } from '../services/SessionEvaluationService';
 import { HomeworkAssignmentService } from '../services/HomeworkAssignmentService';
+import {
+  EVALUATION_SORT_MODES,
+  extractEvaluationClassOptions,
+  filterAndSortEvaluations,
+  normalizeSessionEvaluationRecord,
+} from '../models/attendance.model';
 
 /**
  * Controller Hook: Quản lý toàn bộ State & Logic cho phân hệ Attendance & Evaluation
@@ -31,6 +37,11 @@ export const useAttendanceController = () => {
   const [isEvaluationModalOpen, setIsEvaluationModalOpen] = useState(false);
   const [isProfileDrawerOpen, setIsProfileDrawerOpen] = useState(false);
   const [studentRoster, setStudentRoster] = useState([]);
+
+  // Bộ lọc Lớp học & Sắp xếp (Sort theo Ngày / Lớp) cho bảng Nhận xét & Điểm danh
+  const [evaluationClassFilter, setEvaluationClassFilter] = useState('ALL');
+  const [evaluationSortBy, setEvaluationSortBy] = useState(EVALUATION_SORT_MODES.DATE_DESC);
+  const [studentSortBy, setStudentSortBy] = useState(EVALUATION_SORT_MODES.DATE_DESC);
 
   // 1. Danh sách học viên thực tế từ Firestore
   const realStudents = useMemo(() => {
@@ -95,11 +106,58 @@ export const useAttendanceController = () => {
     [classes, currentUser]
   );
 
-  // 4. Phân quyền hiển thị đánh giá buổi học
+  // 4. Phân quyền hiển thị đánh giá buổi học (đồng bộ tên lớp hiện hành + chuẩn hóa format ngày & sĩ số)
+  const liveClassById = useMemo(() => {
+    const m = new Map();
+    (classes || []).forEach((c) => {
+      if (c?.id) m.set(c.id, c);
+      if (c?.code) m.set(c.code, c);
+    });
+    return m;
+  }, [classes]);
+
   const scopedAttendances = useMemo(
-    () => SessionEvaluationService.getScopedAttendances(attendances, currentUser),
-    [attendances, currentUser]
+    () =>
+      SessionEvaluationService.getScopedAttendances(attendances, currentUser).map((rec) => {
+        const liveCls = rec?.classId ? liveClassById.get(rec.classId) : null;
+        return normalizeSessionEvaluationRecord({
+          ...rec,
+          className: liveCls?.name || rec.className,
+        });
+      }),
+    [attendances, currentUser, liveClassById]
   );
+
+  // 4b. Tùy chọn lọc Lớp học & danh sách đã lọc/sort cho bảng Nhận xét
+  const evaluationClassOptions = useMemo(
+    () => extractEvaluationClassOptions(scopedAttendances),
+    [scopedAttendances]
+  );
+
+  const filteredAttendances = useMemo(
+    () =>
+      filterAndSortEvaluations(scopedAttendances, {
+        classFilter: evaluationClassFilter,
+        sortBy: evaluationSortBy,
+      }),
+    [scopedAttendances, evaluationClassFilter, evaluationSortBy]
+  );
+
+  // Map tên hiển thị học viên an toàn (0% SĐT phụ huynh, 0% Học phí) để hiển thị trong Popover nhận xét
+  const studentDisplayMap = useMemo(() => {
+    const map = {};
+    (realStudents || []).forEach((s) => {
+      const entry = {
+        id: s.id,
+        code: s.code || s.id,
+        name: s.name || '',
+        englishName: s.englishName || s.name || s.id,
+      };
+      if (s.id) map[s.id] = entry;
+      if (s.code) map[s.code] = entry;
+    });
+    return map;
+  }, [realStudents]);
 
   // 5. Phân quyền hiển thị bài tập về nhà
   const scopedHomeworks = useMemo(
@@ -128,7 +186,11 @@ export const useAttendanceController = () => {
 
   const myPersonalAttendances = useMemo(() => {
     if (!isStudentRole) return [];
-    return scopedAttendances.map((rec) => {
+    const sortedPersonal = filterAndSortEvaluations(scopedAttendances, {
+      classFilter: 'ALL',
+      sortBy: studentSortBy,
+    });
+    return sortedPersonal.map((rec) => {
       // Xác định trạng thái điểm danh cá nhân
       let presence = rec.presence?.[currentStudentId];
       if (!presence) {
@@ -169,10 +231,10 @@ export const useAttendanceController = () => {
         myStars: myEval?.stars || (presence === 'ONLINE' ? 5 : 0),
         myComment: commentText,
         evaluatedByName: myEval?.evaluatedByName || rec.teacherName || 'Teacher Maj',
-        evaluatedAt: myEval?.evaluatedAt || rec.date,
+        evaluatedAt: myEval?.evaluatedAt || rec.displayDate || rec.date,
       };
     });
-  }, [isStudentRole, scopedAttendances, currentStudentId]);
+  }, [isStudentRole, scopedAttendances, currentStudentId, studentSortBy]);
 
   const personalStats = useMemo(() => {
     if (!isStudentRole) return null;
@@ -275,6 +337,15 @@ export const useAttendanceController = () => {
     realStudents,
     scopedClasses,
     scopedAttendances,
+    filteredAttendances,
+    evaluationClassOptions,
+    evaluationClassFilter,
+    setEvaluationClassFilter,
+    evaluationSortBy,
+    setEvaluationSortBy,
+    studentSortBy,
+    setStudentSortBy,
+    studentDisplayMap,
     scopedHomeworks,
     studentsInSelectedClass,
     selectedClass,

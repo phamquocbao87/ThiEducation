@@ -227,6 +227,7 @@ export const TeacherWorkspacePanel = ({ workspaceData = {} }) => {
       <TeacherPreClassPrepCard
         reportData={prepReportData}
         loading={loadingPrepReport}
+        currentUser={currentUser}
       />
 
       {/* 2. Banner Lớp Học Sắp Tới Nổi Bật (Next Class Alert) */}

@@ -46,6 +46,7 @@ Kiểm tra cả giao diện (`PermissionService.js`) **LẪN** tầng máy chủ
   - `teacher` (GV bản xứ): Ẩn 100% học phí, ẩn 100% Zalo, ẩn SĐT phụ huynh; Tab `Curriculum Levels` chỉ hiện cấp độ đang dạy.
   - `student`: Chỉ thấy lớp mình học; ẩn Tab `Curriculum Levels` & KPI toàn trường; ẩn SĐT phụ huynh khác; khóa chỉnh sửa lớp ghi danh.
   - `lesson_planner`: Đọc/soạn giáo án mọi lớp, dùng kho tài liệu riêng tư (cấm Drive `anyone`) & trả lời Q&A; **cấm tuyệt đối** truy cập lương (`payrolls`), hợp đồng (`contracts`), học phí (`tuitions`) và PII trong `users` (chỉ tra tên hiển thị qua `staff_directory`).
+  - `accountant` trên `/tuition-fees`: Chế độ **Đối soát `Read-Only` 100%** (xem công nợ, bảng kê & biên lai; khóa `403` mọi thao tác sửa phí/tick thu tiền — quyền thu & điều chỉnh học phí thuộc `admin`, `director`, `academic`). Chi tiết tại [`.agents/rules/09_tuition_accrual_and_billing_invariants.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/rules/09_tuition_accrual_and_billing_invariants.md).
   - `firestore.rules`: Đảm bảo mọi collection đang dùng trong toàn bộ ERP đều được khai báo quyền đúng cho 7 Roles để không gây lỗi hồi quy `403 PERMISSION_DENIED` trên các module cũ!
 
 ---
@@ -62,6 +63,9 @@ Kiểm tra cả giao diện (`PermissionService.js`) **LẪN** tầng máy chủ
 2. **Real Binary Payload Tests:** Mọi chức năng tải/xem tệp phải test bằng tệp nhị phân thật (`.pdf`, `.xlsx`, `.png`, `.mp3`, `.mp4`), cấm chỉ điền chuỗi URL giả.
 3. **Playwright E2E & Impact Suite:**
    - Mặc định 100% chạy ngầm: `headless=True`, `args=['--headless=new']`, `wait_until='domcontentloaded'` (tuyệt đối cấm `networkidle`).
+   - **Điểm vào SSO & Khôi phục Auth sau F5:** Đường dẫn gốc `/` là Landing Page (không có `.ant-layout-sider`), khi đăng nhập E2E phải vào `/dashboard?sso_uid=<UID>` (bỏ `lak_token_upgrade_deferred` khi test ghi Firestore thật). Các Service truy vấn collection khóa chặt trên `firestore.rules` bắt buộc `await auth.authStateReady()` trước `getDocs`/`getDoc` và lắng nghe `onAuthStateChanged` trong Controller Hook. Nếu thêm collection/rule mới, đồng bộ lên sandbox `lakeducation-dev` bằng `node scripts/restore_dev_firestore_rules.mjs --rules-file firestore.rules` (tuyệt đối không đụng `prod`).
+   - **Selector Ant Design v5 & Skeleton Card:** `<InputNumber data-testid="x" />` gắn `data-testid` trực tiếp lên thẻ `<input>` (dùng `[data-testid="x"]`, không viết `[data-testid="x"] input`). Với `<Card loading={loading}>`, luôn `wait_for` một phần tử con bên trong thân Card trước khi đếm nút.
+   - **Mốc giờ buổi học (`resolveLessonPlanSessionStartMs`):** Khi tính giờ bắt đầu của một buổi `sessionIndex` bất kỳ (như chấm đọc bài trước giờ học), bắt buộc dùng `resolveLessonPlanSessionStartMs(cls, plan)` (`plan.date + startTime` $\rightarrow$ lịch `sessionIndex`), cấm truyền `Date.now()` vào `findClassSession` làm dính nhầm sang ca đang diễn ra.
    - Kiểm tra cả chức năng vừa làm **LẪN** các module lân cận trên cả 7 Roles để chứng minh **Zero Impact Regression**.
 4. **Zero-Residue Teardown:** Luôn bọc trong `try ... finally` để xóa 100% dữ liệu test trên Firestore và tệp test trên Google Drive.
 
@@ -72,15 +76,13 @@ Kiểm tra cả giao diện (`PermissionService.js`) **LẪN** tầng máy chủ
 1. Đăng ký Test Case mới:
    ```bash
    node scripts/register_test_case.mjs \
-     --id "<FT|BG|UF>-YYYYMMDD-NN" \
+     --id "<FT|BG|FB>-YYYYMMDD-NN" \
      --category "<NEW_FEATURE|BUG_FIX|USER_FEEDBACK>" \
-     --module "<module_name>" \
+     --role "admin,director,academic,teacher,lesson_planner,accountant,student" \
+     --route "/<duong_dan_man_hinh>" \
      --title "<Tiêu đề kiểm thử>" \
-     --roles "admin,director,academic,teacher,lesson_planner,accountant,student" \
-     --spec "docs/specs/<spec_file>.spec.md" \
-     --steps "Bước 1 | Bước 2 | Bước 3" \
-     --expected "Kết quả kỳ vọng rõ ràng" \
-     --assertion "assert_<ten_ham_kiem_thu>"
+     --assert "<Tiêu chuẩn PASS cụ thể>" \
+     --source "docs/specs/<spec_file>.spec.md"
    ```
 2. Bổ sung hàm `assert_<ten_ham_kiem_thu>` vào [`scripts/qc_master_pre_post_deploy_suite.py`](file:///Volumes/DATA/projects/ThiEducation/scripts/qc_master_pre_post_deploy_suite.py).
 3. Chạy kiểm tra biên dịch & cổng khóa Deploy:

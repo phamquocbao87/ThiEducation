@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-04T14:16:28.843Z",
+  "updatedAt": "2026-12-05T11:29:48.972Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -433,6 +433,66 @@
       "title": "Import Multi-Select Bài tập & Game LAK Hub (IXL) vào Modal Soạn Giáo Án cho 4 vai trò + Trình chiếu Phòng học & Đồng bộ Bài về nhà chống trùng",
       "assertionSummary": "4 vai trò (admin, director, academic, teacher) mở LessonPlanEditorModal thấy khối Import LAK Hub tự lọc cấp độ lớp, gắn nhãn Trên lớp / Về nhà, trình chiếu tương tác ngay tại phòng học và đồng bộ chống trùng sang /english-exercises; lesson_planner ẩn UI nhưng bảo toàn 100% dữ liệu khi lưu",
       "addedAt": "2026-12-04"
+    },
+    {
+      "id": "FB-20261205-01",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/uf_20261205_teacher_remind_students.spec.md (Feedback #11 - 05/12/2026)",
+      "role": "teacher,academic,student,accountant",
+      "route": "/dashboard,/pre-class-prep",
+      "title": "Bổ sung nút Remind Students (theo lớp, hàng loạt & cá nhân) cho tài khoản Giáo viên trên Dashboard & /pre-class-prep",
+      "assertionSummary": "GV952 thấy nút Remind Students trên TeacherPreClassPrepCard (/dashboard), trong Drawer chi tiết lớp và Remind All / Remind trên /pre-class-prep; truy vấn lớp/học viên tuân thủ Firestore Rules; ẩn 100% SĐT Phụ huynh, Zalo & Học phí; Desktop 1366px & Mobile 390px đạt Zero Overflow-X",
+      "addedAt": "2026-12-05"
+    },
+    {
+      "id": "BG-20261205-01",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/bg_20261205_lesson_plan_session_start_ms.spec.md (05/12/2026)",
+      "role": "student",
+      "route": "/dashboard",
+      "title": "Chuẩn hóa mốc giờ bắt đầu buổi học (sessionStartMs) theo ngày giáo án (lessonPrep.date) để học viên đọc trước buổi tương lai luôn được tính 100% PREPARED",
+      "assertionSummary": "test_session_start_ms.mjs PASS 2/2; resolveLessonPlanSessionStartMs ghép chuẩn lessonPrep.date với startTime & baseTimezoneOffset thay vì lấy nhầm ca học hiện tại; bảo toàn 100% hiển thị lịch sử BUG-20261202-03 & BUG-20261202-04",
+      "addedAt": "2026-12-05"
+    },
+    {
+      "id": "FT-20261205-01",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/ft_20261205_student_tuition_and_topup_system.spec.md",
+      "role": "admin,director,academic,accountant,student,teacher,lesson_planner",
+      "route": "/tuition-fees & /courses-classes",
+      "title": "Phân hệ Học phí theo Lớp + Điều chỉnh cá nhân (+/-) + Cửa hàng & Duyệt Top-Up (IXL/Học liệu) + VietQR + Upload minh chứng Drive + Tick Đã đóng/Đóng 1 phần",
+      "assertionSummary": "Động cơ tính học phí/công nợ/VietQR pass 4/4 unit test; Lớp học hiện học phí tháng cho HV & Quản lý (0% lộ cho GV/Soạn giáo án); Giáo vụ/GĐ/Admin thấy đủ công cụ Điều chỉnh, Top-Up, VietQR, Tick Đã đóng; Kế toán Read-Only 100%; HV thấy cổng học phí cá nhân + VietQR + Top-Up Store; Zero Overflow-X trên 1366px & 390px",
+      "addedAt": "2026-12-05"
+    },
+    {
+      "id": "FB-20261205-02",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/uf_20261205_attendance_feedback_date_and_sort.spec.md (User Feedback 05/12/2026)",
+      "role": "admin,director,academic,teacher,student",
+      "route": "/class-attendance-evaluation",
+      "title": "Đồng nhất định dạng ngày DD/MM/YYYY (chống NaN sort & Present: undefined) và bổ sung bộ Lọc theo Lớp + Sort theo Ngày/Lớp tại mục Nhận xét",
+      "assertionSummary": "test_evaluation_date_and_sort.mjs PASS 4/4; mọi dòng ngày trên SessionEvaluationTable & StudentAttendancePersonalView hiển thị thống nhất DD/MM/YYYY trên 1 dòng, 0% Present: undefined; hỗ trợ lọc riêng từng lớp và Sort theo Ngày (Mới nhất/Cũ nhất) & theo Lớp (A->Z/Z->A) đồng bộ tiêu đề cột; Mobile 390px full-width 40px Zero Overflow-X",
+      "addedAt": "2026-12-05"
+    },
+    {
+      "id": "BG-20261205-02",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/bg_20261205_modal_deeplink_close_guard.spec.md (05/12/2026)",
+      "role": "lesson_planner,teacher,academic,director,admin",
+      "route": "/lesson-plans & /classroom/:id?tab=curriculum",
+      "title": "Sửa dứt điểm lỗi kẹt vòng lặp tự mở lại LessonPlanEditorModal khi vào qua URL deep-link (?classId=&session=) và bổ sung scrollToFirstError + Conflict Banner",
+      "assertionSummary": "Mở từ Dashboard [Edit Session / Author Now] hoặc URL /lesson-plans?classId=LH004&session=11 tự tiêu thụ & xóa sạch classId/session khỏi URL; bấm Cancel, nút X, phím Escape hoặc Lưu đều đóng dứt điểm 100% (0% tự bật lại); mở lại cùng deep-link lần 2 vẫn hoạt động; bật scrollToFirstError & đồng bộ conflictBanner trên /classroom/:id; Mobile 390px Zero Overflow-X",
+      "addedAt": "2026-12-05"
+    },
+    {
+      "id": "BG-20261205-03",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/bg_20261205_modal_deeplink_close_guard.spec.md (05/12/2026)",
+      "role": "admin,director,academic,teacher,student",
+      "route": "/courses-classes",
+      "title": "Kiểm toán 62 Modal/Drawer toàn hệ thống & khóa lỗi tự bật mở lại ClassFormDrawer / ClassRosterDrawer khi vào qua URL deep-link (?classId=&action=edit|roster)",
+      "assertionSummary": "Truy cập /courses-classes?tab=classes&classId=LH004&action=roster|edit tự mở đúng Drawer, khóa quyền canManage cho action=edit và xóa sạch classId/action khỏi URL (giữ nguyên tab); đóng Drawer bằng nút X/Cancel không bao giờ tự bật mở lại khi danh sách lớp cập nhật; Desktop 1366px & Mobile 390px Zero Overflow-X",
+      "addedAt": "2026-12-05"
     }
   ]
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Row,
   Col,
@@ -29,6 +30,7 @@ import { useAuth } from '../../../core/context/AuthContext';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 import { StudentDashboardService } from '../services/StudentDashboardService';
+import { formatCurrency } from '../../../shared/utils/formatter';
 import { FormattedText } from '../../../shared/components/controls';
 import { StudentLearningCornerCard } from './StudentLearningCornerCard';
 import { StudentClassMaterialsCard } from './StudentClassMaterialsCard';
@@ -69,6 +71,8 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
   const { currentUser } = useAuth();
   const { isEnglish, t } = useLanguage();
   const isMobile = useIsMobile();
+  const location = useLocation();
+  const navigate = useNavigate();
   const now = useClassTimer();
 
   const {
@@ -157,20 +161,24 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
   const [selectedClassId, setSelectedClassId] = useState(null);
   const [selectedPrepSession, setSelectedPrepSession] = useState(null);
 
-  // Hỗ trợ deep-link từ Notification (?openReader=1&classId=LH002&qaId=...)
+  // Hỗ trợ deep-link từ Notification (?openReader=1&classId=LH002&sessionIndex=10&qaId=...) kể cả khi đang đứng sẵn tại /dashboard
   useEffect(() => {
     try {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(location.search || '');
       if (params.get('openReader') === '1') {
         const targetCls = params.get('classId');
+        const targetSession = Number(params.get('sessionIndex'));
         if (targetCls) setSelectedClassId(targetCls);
+        if (Number.isFinite(targetSession) && targetSession > 0) {
+          setSelectedPrepSession(targetSession);
+        }
         if (params.get('qaId')) setBookReaderInitialTab('qa');
         setBookReaderOpen(true);
       }
     } catch {
       // ignore
     }
-  }, []);
+  }, [location.search, location.key]);
 
   const activeClassId = useMemo(() => {
     if (selectedClassId && myClasses.some((c) => (c.id || c.code) === selectedClassId)) {
@@ -565,6 +573,22 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
                         <Tag color="purple" style={{ margin: 0, fontSize: 11, borderRadius: 4 }}>
                           {cls.courseLevel || 'Wonders ELA'}
                         </Tag>
+                        <Tag
+                          color="magenta"
+                          data-testid={`student-dashboard-class-fee-${cls.id}`}
+                          onClick={() => navigate('/tuition-fees')}
+                          style={{
+                            margin: 0,
+                            fontSize: 11,
+                            borderRadius: 4,
+                            fontWeight: 700,
+                            whiteSpace: 'nowrap',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          💳 {formatCurrency(cls.effectiveFeePerMonth || cls.feePerMonth || 2500000)}/
+                          {isEnglish ? 'mo' : 'tháng'}
+                        </Tag>
                         {(cls.zoomStudentLink || cls.meetingLink) && (
                           <MeetingPlatformBadge url={cls.zoomStudentLink || cls.meetingLink} size="small" />
                         )}
@@ -575,8 +599,8 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
                           {cls.scheduleData || cls.schedule
                             ? formatScheduleForViewer(cls.scheduleData || cls.schedule, isEnglish, currentUser)
                             : isEnglish
-                            ? 'Unscheduled'
-                            : 'Chưa xếp lịch'}
+                              ? 'Unscheduled'
+                              : 'Chưa xếp lịch'}
                         </span>
                         <span style={{ marginLeft: 10 }}>👨‍🏫 {cls.teacherName || 'Teacher Maj'}</span>
                       </div>
@@ -736,8 +760,8 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
                             {cls.scheduleData || cls.schedule
                               ? formatScheduleForViewer(cls.scheduleData || cls.schedule, isEnglish, currentUser)
                               : isEnglish
-                              ? 'Schedule'
-                              : 'Lịch học'}
+                                ? 'Schedule'
+                                : 'Lịch học'}
                           </div>
                         </div>
                       ),
@@ -805,7 +829,12 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
       {/* Trình Đọc Sách Toàn Màn Hình Dành Cho Người Học (Book Reader + Notes + Ask Teacher Q&A + Active Timer) */}
       <LessonBookReaderModal
         open={bookReaderOpen}
-        onClose={() => setBookReaderOpen(false)}
+        onClose={() => {
+          setBookReaderOpen(false);
+          if (location.search && location.search.includes('openReader=1')) {
+            navigate('/dashboard', { replace: true });
+          }
+        }}
         classItem={activePrepClass}
         lessonPrep={lessonPrep}
         studentUser={currentUser}

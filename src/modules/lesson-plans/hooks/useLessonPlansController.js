@@ -20,9 +20,7 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
 
   const [queryText, setQueryText] = useState('');
   const [selectedClassFilter, setSelectedClassFilter] = useState(searchParams.get('classId') || 'ALL');
-  const [sessionFilter, setSessionFilter] = useState(
-    searchParams.get('session') ? Number(searchParams.get('session')) : 'ALL'
-  );
+  const [sessionFilter, setSessionFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState(null);
   const [materialQuery, setMaterialQuery] = useState('');
@@ -110,20 +108,43 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
     [sessionFilter, isEnglish]
   );
 
+  const clearEditorSearchParams = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('classId') && !prev.has('session')) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete('classId');
+        next.delete('session');
+        if (
+          typeof window !== 'undefined' &&
+          !new URLSearchParams(window.location.search).has('sso_uid')
+        ) {
+          next.delete('sso_uid');
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  }, [setSearchParams]);
+
   const closeEditor = useCallback(() => {
     setConflictBanner('');
     setEditingClass(null);
-  }, []);
+    clearEditorSearchParams();
+  }, [clearEditorSearchParams]);
 
   useEffect(() => {
     const qClassId = searchParams.get('classId');
+    if (!qClassId || loadingClasses || classes.length === 0) return;
     const rawSession = searchParams.get('session');
     const qSession = rawSession ? Number(rawSession) : null;
-    if (qClassId && classes.length > 0 && !editingClass) {
-      const target = classes.find((c) => c.id === qClassId || c.code === qClassId);
-      if (target) queueMicrotask(() => openEditor(target, qSession));
+    const target = classes.find((c) => c.id === qClassId || c.code === qClassId);
+    clearEditorSearchParams();
+    if (target) {
+      setSelectedClassFilter(target.id);
+      queueMicrotask(() => openEditor(target, qSession));
     }
-  }, [classes, searchParams, editingClass, openEditor]);
+  }, [classes, loadingClasses, searchParams, openEditor, clearEditorSearchParams]);
 
   const handleReloadConflictSession = useCallback(
     async (overrideSessionIndex = null) => {
@@ -162,6 +183,7 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
         );
         message.success(isEnglish ? 'Lesson plan saved' : 'Đã lưu giáo án thành công');
         setEditingClass(null);
+        clearEditorSearchParams();
       } catch (err) {
         const msg = err?.message || 'Không thể lưu giáo án';
         if (msg.includes('cập nhật')) setConflictBanner(msg);
@@ -170,7 +192,7 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
         setSavingPlan(false);
       }
     },
-    [editingClass, sessionIndex, currentUser, isEnglish]
+    [editingClass, sessionIndex, currentUser, isEnglish, clearEditorSearchParams]
   );
 
   const classSummaryItems = useMemo(() => {
