@@ -150,9 +150,9 @@ export const ClassroomZoomLinkTab = ({ cls, currentUser }) => {
     } catch (err) {
       message.error(
         err?.message ||
-          (isEnglish
-            ? 'Failed to sync live Zoom participants.'
-            : 'Không thể đồng bộ danh sách người đang online trong Zoom.')
+        (isEnglish
+          ? 'Failed to sync live Zoom participants.'
+          : 'Không thể đồng bộ danh sách người đang online trong Zoom.')
       );
     } finally {
       setSyncingLive(false);
@@ -474,9 +474,8 @@ export const ClassroomZoomLinkTab = ({ cls, currentUser }) => {
                     style={{ width: '100%', height: 40 }}
                     options={zoomRooms.map((rm) => ({
                       value: String(rm.id),
-                      label: `${rm.id} — ${rm.topic} (${
-                        rm.autoRecording === 'cloud' ? '☁️ Cloud' : `⚠️ ${rm.autoRecording}`
-                      })`,
+                      label: `${rm.id} — ${rm.topic} (${rm.autoRecording === 'cloud' ? '☁️ Cloud' : `⚠️ ${rm.autoRecording}`
+                        })`,
                     }))}
                   />
                 </div>
@@ -525,8 +524,8 @@ export const ClassroomZoomLinkTab = ({ cls, currentUser }) => {
                         ? 'Update & Re-Sync Zoom Link'
                         : 'Cập Nhật & Đồng Bộ Lại Với Zoom'
                       : isEnglish
-                      ? 'Confirm Link & Enable Auto-Sync'
-                      : 'Xác Nhận Liên Kết & Bật Tự Đồng Bộ'}
+                        ? 'Confirm Link & Enable Auto-Sync'
+                        : 'Xác Nhận Liên Kết & Bật Tự Đồng Bộ'}
                   </Button>
 
                   <Button

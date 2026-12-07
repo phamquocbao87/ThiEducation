@@ -688,14 +688,14 @@ export const AuthProvider = ({ children }) => {
         persistMinimalSessionCache(retryRes);
         setFirebaseAuthUser(auth?.currentUser || (retryRes.uid ? { uid: retryRes.uid } : null));
         setTokenUpgradeDeferred(false);
-        try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch {}
+        try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch { }
         return retryRes;
       }
       setAuthenticatedUser((prev) => ({ ...(prev || {}), ...res }));
       persistMinimalSessionCache(res);
       setFirebaseAuthUser(auth?.currentUser || (res?.uid ? { uid: res.uid } : null));
       setTokenUpgradeDeferred(false);
-      try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch {}
+      try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch { }
       return res;
     },
     [authenticatedUser, persistMinimalSessionCache]
@@ -705,7 +705,7 @@ export const AuthProvider = ({ children }) => {
     setTokenUpgradeDeferred(true);
     try {
       window.sessionStorage.setItem('lak_token_upgrade_deferred', '1');
-    } catch {}
+    } catch { }
   }, []);
 
   // Tính toán danh sách hồ sơ liên kết (Học viên anh chị em cùng cụm gia đình, hoặc con cái của Cán bộ / Giáo viên)
@@ -804,7 +804,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem(STORAGE_AUTH_USER_KEY);
     localStorage.removeItem('lak_erp_auth_user');
     localStorage.removeItem('lak_active_profile_id');
-    try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch {}
+    try { window.sessionStorage.removeItem('lak_token_upgrade_deferred'); } catch { }
     setTokenUpgradeDeferred(false);
     setFirebaseAuthUser(null);
     setImpersonatedUser(null);
@@ -879,12 +879,12 @@ export const AuthProvider = ({ children }) => {
 
   const needsTokenUpgrade = Boolean(
     IS_FIREBASE_ENABLED &&
-      !IS_LOCAL_EMULATOR &&
-      firebaseAuthReady &&
-      authenticatedUser &&
-      !devAuthBootstrapping &&
-      !firebaseAuthUser &&
-      !tokenUpgradeDeferred
+    !IS_LOCAL_EMULATOR &&
+    firebaseAuthReady &&
+    authenticatedUser &&
+    !devAuthBootstrapping &&
+    !firebaseAuthUser &&
+    !tokenUpgradeDeferred
   );
 
   return (

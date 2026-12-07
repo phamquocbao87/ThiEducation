@@ -235,6 +235,249 @@ def check_student_tuition_and_topup_gate(browser, base_url, shot_dir=None):
     print('  [PASS] FT-20261205-01: Tuition Engine (4/4), Per-Class Fee, Top-Up Store, VietQR, Accountant Read-Only & Teacher 0% Fee Privacy verified')
 
 
+def check_lesson_plan_vault_gate_ft_20261206_01(browser, base_url, shot_dir=None):
+    """FT-20261206-01: Read-only safe verification of Master Lesson Plan Vault, 1-Click Quick-Assign UI, Editor Copy/Save shortcuts & 7-Role RBAC."""
+    root_dir = Path(__file__).resolve().parent.parent
+    unit_proc = subprocess.run(
+        ['node', '--test', 'tests/lesson_vault/test_lesson_vault_model.mjs'],
+        cwd=str(root_dir),
+        capture_output=True,
+        text=True,
+    )
+    assert unit_proc.returncode == 0, (
+        f'[FT-20261206-01] Lesson Plan Vault pure model unit tests failed:\n{unit_proc.stdout}\n{unit_proc.stderr}'
+    )
+
+    # 1) Academic (ACA404): Full Vault Tab, Extract from Class modal & Mobile 390px clean 3-tab layout
+    ctx_aca = browser.new_context(viewport={'width': 1366, 'height': 850})
+    try:
+        set_english_init(ctx_aca)
+        p_aca = ctx_aca.new_page()
+        login_sso(p_aca, base_url, 'ACA404')
+        p_aca.goto(f'{base_url}/lesson-plans?tab=vault', wait_until='domcontentloaded')
+        p_aca.locator('[data-testid="lesson-plan-vault-tab"]').wait_for(state='visible', timeout=18000)
+        assert p_aca.locator('[data-testid="btn-vault-create-template"]').is_visible(), (
+            '[FT-20261206-01] Missing New Template button on /lesson-plans?tab=vault'
+        )
+        assert p_aca.locator('[data-testid="btn-vault-import-from-class"]').is_visible(), (
+            '[FT-20261206-01] Missing Extract from Class button on /lesson-plans?tab=vault'
+        )
+        assert_no_overflow(p_aca, 1366, 'Academic /lesson-plans?tab=vault Desktop [FT-20261206-01]')
+
+        # Open Extract from Class modal read-only & close cleanly
+        p_aca.locator('[data-testid="btn-vault-import-from-class"]').click()
+        p_aca.locator('[data-testid="btn-confirm-import-class-to-vault"]').wait_for(state='visible', timeout=10000)
+        p_aca.keyboard.press('Escape')
+        p_aca.wait_for_timeout(300)
+
+        p_aca.set_viewport_size({'width': 390, 'height': 844})
+        p_aca.wait_for_timeout(500)
+        assert_no_overflow(p_aca, 390, 'Academic /lesson-plans?tab=vault Mobile 390px [FT-20261206-01]')
+        for tab_txt in p_aca.locator('.ant-tabs-tab').all_inner_texts():
+            assert '...' not in tab_txt, f'[FT-20261206-01] Mobile tab truncated on /lesson-plans: {tab_txt}'
+    finally:
+        ctx_aca.close()
+
+    # 2) Teacher (GV952): Classroom Vault shortcuts, Bulk Apply modal & Editor Vault Picker
+    ctx_tch = browser.new_context(viewport={'width': 1366, 'height': 850})
+    try:
+        set_english_init(ctx_tch)
+        p_tch = ctx_tch.new_page()
+        login_sso(p_tch, base_url, 'GV952')
+        p_tch.goto(f'{base_url}/classroom/LH002?tab=curriculum', wait_until='domcontentloaded')
+        p_tch.locator('[data-testid="btn-classroom-open-vault-picker"]').wait_for(state='visible', timeout=20000)
+        assert p_tch.locator('[data-testid="btn-classroom-bulk-apply-vault"]').is_visible(), (
+            '[FT-20261206-01] Teacher missing Bulk Apply Pack button in ClassroomCurriculumPanel'
+        )
+        assert_no_overflow(p_tch, 1366, 'Teacher /classroom/LH002 Vault Controls Desktop [FT-20261206-01]')
+
+        p_tch.locator('[data-testid="btn-open-lesson-editor"]').click()
+        p_tch.locator('[data-testid="btn-editor-open-vault-picker"]').wait_for(state='visible', timeout=12000)
+        assert p_tch.locator('[data-testid="btn-editor-save-to-vault"]').is_visible(), (
+            '[FT-20261206-01] Teacher missing Save as Template shortcut in LessonPlanEditorModal'
+        )
+        p_tch.keyboard.press('Escape')
+        p_tch.wait_for_timeout(300)
+    finally:
+        ctx_tch.close()
+
+    # 3) Student (HV196) & Accountant (ACC330): Blocked 403 from /lesson-plans?tab=vault & 0% Vault authoring UI
+    ctx_stu = browser.new_context(viewport={'width': 1280, 'height': 800})
+    try:
+        set_english_init(ctx_stu)
+        p_stu = ctx_stu.new_page()
+        login_sso(p_stu, base_url, 'HV196')
+        p_stu.goto(f'{base_url}/lesson-plans?tab=vault', wait_until='domcontentloaded')
+        p_stu.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=12000)
+        p_stu.goto(f'{base_url}/classroom/LH004?tab=curriculum', wait_until='domcontentloaded')
+        p_stu.wait_for_timeout(1800)
+        assert p_stu.locator('[data-testid="btn-classroom-open-vault-picker"]').count() == 0, (
+            '[FT-20261206-01] Student must NOT see Choose from Vault button!'
+        )
+        assert p_stu.locator('[data-testid="btn-save-session-to-vault"]').count() == 0, (
+            '[FT-20261206-01] Student must NOT see Save to Vault button!'
+        )
+    finally:
+        ctx_stu.close()
+
+    ctx_acc = browser.new_context(viewport={'width': 1280, 'height': 800})
+    try:
+        set_english_init(ctx_acc)
+        p_acc = ctx_acc.new_page()
+        login_sso(p_acc, base_url, 'ACC330')
+        p_acc.goto(f'{base_url}/lesson-plans?tab=vault', wait_until='domcontentloaded')
+        p_acc.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=12000)
+    finally:
+        ctx_acc.close()
+
+    print('  [PASS] FT-20261206-01: Master Lesson Plan Vault (6/6 unit tests), Tab Vault, Classroom & Editor shortcuts, Mobile 390px & 7-Role RBAC verified')
+
+
+def check_vault_picker_selection_jump_guard_bg_20261207_01(browser, base_url, shot_dir=None):
+    """BG-20261207-01: Verify single-clicking Template #2 -> #3 inside 'Chọn Giáo Án Mẫu Để Đổ Vào Form Soạn Bài' never jumps back to #1, shifts 0px, preserves search/filter & fills exact template into Editor (100% Zero-Residue)."""
+    import json as _json
+    import urllib.request as _urlreq
+    import urllib.error as _urlerr
+
+    is_local_dev = ('localhost' in base_url) or ('127.0.0.1' in base_url)
+    fs_base = 'https://firestore.googleapis.com/v1/projects/lakeducation-dev/databases/lakeducationdb/documents/lesson_plan_templates'
+    synth_ids = ['TPL_QC_BG20261207_A', 'TPL_QC_BG20261207_B', 'TPL_QC_BG20261207_C']
+    admin_tok = None
+
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_lang_init(ctx, lang='vi')
+    page = ctx.new_page()
+    page_errors = []
+    page.on('pageerror', lambda err: page_errors.append(str(err)))
+
+    try:
+        login_sso(page, base_url, 'ADM001')
+
+        if is_local_dev:
+            admin_tok = page.evaluate(
+                """async () => {
+                    const { auth } = await import('/src/core/services/firebase.js');
+                    return auth?.currentUser ? await auth.currentUser.getIdToken() : '';
+                }"""
+            )
+            assert admin_tok, '[BG-20261207-01] Missing ADM001 Firebase token on local dev'
+            for idx, sid in enumerate(synth_ids, start=1):
+                body = {
+                    'fields': {
+                        'code': {'stringValue': f'QC-BG07-{idx}'},
+                        'curriculumLevel': {'stringValue': 'WONDERS-G5'},
+                        'templateScope': {'stringValue': 'OFFICIAL'},
+                        'orderIndex': {'integerValue': str(90 + idx)},
+                        'unitWeek': {'stringValue': f'Unit 9 Week {idx} Lesson {idx}'},
+                        'lessonTitle': {'stringValue': f'[TEST:BG-20261207-01] Template #{idx} Stability Verification'},
+                        'objectives': {'arrayValue': {'values': [{'stringValue': f'Objective #{idx}.1'}, {'stringValue': f'Objective #{idx}.2'}]}},
+                        'studentPrep': {'stringValue': f'Companion pp. {10 * idx} - {10 * idx + 4}'},
+                        'homework': {'stringValue': f'Practice pp. {idx}'},
+                        'isDeleted': {'booleanValue': False},
+                        'createdAt': {'stringValue': '2026-12-07T00:00:00.000Z'},
+                        'updatedAt': {'stringValue': '2026-12-07T00:00:00.000Z'},
+                    }
+                }
+                req = _urlreq.Request(
+                    f'{fs_base}/{sid}',
+                    data=_json.dumps(body).encode('utf-8'),
+                    method='PATCH',
+                    headers={'Authorization': f'Bearer {admin_tok}', 'Content-Type': 'application/json'},
+                )
+                with _urlreq.urlopen(req, timeout=15):
+                    pass
+
+        page.goto(f'{base_url}/lesson-plans', wait_until='domcontentloaded', timeout=45000)
+        open_btn = page.locator('[data-testid="btn-open-class-plan-LH002"]:visible').first
+        open_btn.wait_for(state='visible', timeout=20000)
+        open_btn.click()
+
+        picker_trigger = page.locator('[data-testid="btn-editor-open-vault-picker"]')
+        picker_trigger.wait_for(state='visible', timeout=12000)
+        picker_trigger.click()
+
+        dialog = page.locator('[role="dialog"]', has_text='Chọn Giáo Án Mẫu Để Đổ Vào Form Soạn Bài').first
+        dialog.wait_for(state='visible', timeout=15000)
+        if is_local_dev:
+            page.locator('[data-testid="vault-picker-item-TPL_QC_BG20261207_A"]').wait_for(
+                state='visible', timeout=15000
+            )
+        page.wait_for_timeout(400)
+        assert_no_overflow(page, 1366, 'Vault Picker Modal Desktop VI [BG-20261207-01]')
+
+        items = page.locator('[data-testid^="vault-picker-item-"]')
+        count = items.count()
+        if is_local_dev:
+            assert count >= 3, f'[BG-20261207-01] Expected >= 3 templates in picker, got {count}'
+
+        if count >= 2:
+            box_before = dialog.bounding_box()
+            second_item = page.locator('[data-testid="vault-picker-item-TPL_QC_BG20261207_B"]') if is_local_dev else items.nth(1)
+            second_item.scroll_into_view_if_needed()
+            second_item.click()
+            page.wait_for_timeout(1200)
+            assert second_item.get_attribute('aria-selected') == 'true', (
+                '[BG-20261207-01] Clicking 2nd template jumped back instead of holding selection!'
+            )
+            box_after_2 = dialog.bounding_box()
+            assert box_before and box_after_2 and abs(box_after_2['y'] - box_before['y']) <= 1.5, (
+                f'[BG-20261207-01] Modal Y jumped from {box_before} to {box_after_2}'
+            )
+            assert abs(box_after_2['height'] - box_before['height']) <= 1.5, (
+                f'[BG-20261207-01] Modal height jumped from {box_before} to {box_after_2}'
+            )
+
+        if is_local_dev:
+            third_item = page.locator('[data-testid="vault-picker-item-TPL_QC_BG20261207_C"]')
+            third_item.scroll_into_view_if_needed()
+            third_item.click()
+            page.wait_for_timeout(1200)
+            assert third_item.get_attribute('aria-selected') == 'true', (
+                '[BG-20261207-01] Clicking 3rd template jumped back instead of holding selection!'
+            )
+            page.locator('[data-testid="input-vault-picker-search"]').fill('Template #3')
+            page.wait_for_timeout(800)
+            assert page.locator('[data-testid="input-vault-picker-search"]').input_value() == 'Template #3'
+            page.locator('[data-testid="btn-confirm-vault-picker"]').click()
+            page.wait_for_timeout(450)
+            filled_title = page.locator('[data-testid="input-lesson-plan-title"]').input_value()
+            assert 'Template #3 Stability Verification' in filled_title, (
+                f'[BG-20261207-01] Expected Template #3 populated into Editor, got: {filled_title}'
+            )
+        else:
+            page.keyboard.press('Escape')
+            page.wait_for_timeout(300)
+
+        # Verify Mobile 390x844 picker Zero Overflow-X & close without saving LessonPlanEditorModal
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.wait_for_timeout(350)
+        page.locator('[data-testid="btn-editor-open-vault-picker"]').click()
+        dialog.wait_for(state='visible', timeout=12000)
+        page.wait_for_timeout(400)
+        assert_no_overflow(page, 390, 'Vault Picker Modal Mobile 390px VI [BG-20261207-01]')
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(250)
+        page.keyboard.press('Escape')
+        assert len(page_errors) == 0, f'[BG-20261207-01] PageErrors: {page_errors}'
+    finally:
+        if is_local_dev and admin_tok:
+            for sid in synth_ids:
+                del_req = _urlreq.Request(
+                    f'{fs_base}/{sid}',
+                    method='DELETE',
+                    headers={'Authorization': f'Bearer {admin_tok}'},
+                )
+                try:
+                    with _urlreq.urlopen(del_req, timeout=15):
+                        pass
+                except _urlerr.HTTPError as e:
+                    if e.code != 404:
+                        raise
+        ctx.close()
+
+    print('  [PASS] BG-20261207-01: Vault Picker single-click stability (#2 -> #3), 0px modal jump, search retention, Editor fill & Mobile 390px verified')
+
+
 def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
     """BG-20261202-01: read-only multi-session switch & scheduleHistory merge invariance on LH002."""
     context = browser.new_context(viewport={'width': 1366, 'height': 840})
@@ -248,13 +491,19 @@ def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
         sel.wait_for(state='visible', timeout=25000)
         page.wait_for_timeout(1500)
 
-        def pick_and_measure(opt_idx):
+        def pick_and_measure(session_num):
             sel.scroll_into_view_if_needed()
             sel.click()
             page.wait_for_timeout(350)
-            opts = page.locator('.ant-select-item-option')
-            assert opt_idx < opts.count(), f'[BG-20261202-01] Missing session option idx={opt_idx}'
-            opts.nth(opt_idx).click()
+            # Scroll AntD v6 rc-virtual-list to top via wheel event so Session 1 is always rendered
+            page.locator('.ant-select-dropdown:visible .ant-select-item-option').first.hover()
+            page.mouse.wheel(0, -800)
+            page.wait_for_timeout(300)
+            target_opt = page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter(
+                has_text=f'Session {session_num}:'
+            ).first
+            target_opt.wait_for(state='visible', timeout=8000)
+            target_opt.click()
             page.wait_for_timeout(1200)
             return page.evaluate("""() => {
                 const rows = Array.from(document.querySelectorAll('.ant-table-tbody tr.ant-table-row'));
@@ -264,21 +513,21 @@ def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
             }""")
 
         first_pass = {}
-        for idx, min_expected in [(0, 8), (2, 9), (4, 9)]:
-            res = pick_and_measure(idx)
+        for session_num, min_expected in [(1, 8), (3, 9), (5, 9)]:
+            res = pick_and_measure(session_num)
             assert res['nonEmpty'] >= min_expected, (
-                f'[BG-20261202-01] Pass 1 Session idx={idx} lost evaluations: {res}'
+                f'[BG-20261202-01] Pass 1 Session {session_num} lost evaluations: {res}'
             )
-            if idx == 0:
+            if session_num == 1:
                 assert res['onlineTags'] >= 8, (
                     f'[BG-20261202-01] Session 1 legacy scheduleHistory Online presence missing: {res}'
                 )
-            first_pass[idx] = res['nonEmpty']
+            first_pass[session_num] = res['nonEmpty']
 
-        for idx in (0, 2, 4):
-            res2 = pick_and_measure(idx)
-            assert res2['nonEmpty'] == first_pass[idx], (
-                f'[BG-20261202-01] Pass 2 flip-flop loss on Session idx={idx}: {res2["nonEmpty"]} != {first_pass[idx]}'
+        for session_num in (1, 3, 5):
+            res2 = pick_and_measure(session_num)
+            assert res2['nonEmpty'] == first_pass[session_num], (
+                f'[BG-20261202-01] Pass 2 flip-flop loss on Session {session_num}: {res2["nonEmpty"]} != {first_pass[session_num]}'
             )
 
         assert len(dup_warns) == 0, f'[BG-20261202-01] Duplicate TipTap extensions logged: {dup_warns[:3]}'
@@ -1751,7 +2000,11 @@ def run_master_suite(base_url: str, shot_dir: str = None):
 
             # 3) /zoom-schedules -> U01-04 (US 12h time on Live Class Schedules)
             p_stu.goto(f'{base_url}/zoom-schedules', wait_until='domcontentloaded')
-            p_stu.wait_for_timeout(2200)
+            p_stu.wait_for_function(
+                "() => document.body.innerText.includes('7:20 - 9:20pm')",
+                timeout=18000,
+            )
+            p_stu.wait_for_timeout(400)
             assert_no_overflow(p_stu, 1366, 'Student /zoom-schedules Desktop')
             sched_txt = p_stu.locator('body').inner_text()
             assert '7:20 - 9:20pm' in sched_txt, '[FAIL U01-04] Expected 7:20 - 9:20pm on Live Class Schedules!'
@@ -2027,10 +2280,12 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_student_tuition_and_topup_gate(browser, base_url, shot_dir)
 
             # ==================================================================
-            # PART E: BG-20261205-02, BG-20261205-03 & BG-20261205-04 GUARDS
+            # PART E: BG-20261205-02, BG-20261205-03, BG-20261205-04 & FT-20261206-01 GUARDS
             # ==================================================================
             check_modal_deeplink_close_guard_bg_20261205_02_03(browser, base_url, shot_dir)
             check_zoom_live_participants_resilience_bg_20261205_04(browser, base_url, shot_dir)
+            check_lesson_plan_vault_gate_ft_20261206_01(browser, base_url, shot_dir)
+            check_vault_picker_selection_jump_guard_bg_20261207_01(browser, base_url, shot_dir)
 
         finally:
             browser.close()

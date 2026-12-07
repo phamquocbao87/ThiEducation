@@ -236,7 +236,7 @@ app.post('/link-class', async (req, res) => {
       await ZoomOAuthClient.request(`/meetings/${cleanId}`, {
         method: 'PATCH',
         body: JSON.stringify({ settings: { auto_recording: 'cloud' } }),
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     const detail = await ZoomOAuthClient.request<any>(`/meetings/${cleanId}`);
@@ -400,8 +400,8 @@ app.post('/backfill-sync', async (req, res) => {
     const uuids: string[] = Array.isArray(req.body?.zoomMeetingUuids)
       ? req.body.zoomMeetingUuids
       : req.body?.zoomMeetingUuid
-      ? [String(req.body.zoomMeetingUuid)]
-      : [];
+        ? [String(req.body.zoomMeetingUuid)]
+        : [];
 
     if (uuids.length === 0) {
       res.status(400).json({ success: false, error: 'No zoomMeetingUuids provided' });

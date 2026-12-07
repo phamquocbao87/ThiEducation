@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Form, Input, Modal, Radio, Select, Space, Tag, Typography, Row, Col } from 'antd';
-import { BookOutlined, CalendarOutlined, CopyOutlined, FolderOpenOutlined, RocketOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { BookOutlined, CalendarOutlined, CopyOutlined, FolderOpenOutlined, RocketOutlined, SaveOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useAuth } from '../../../core/context/AuthContext';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
@@ -11,6 +11,11 @@ import { MaterialService } from '../../materials/services/MaterialService';
 import { SimpleObjectivesEditor, parseObjectivesList } from './SimpleObjectivesEditor';
 import { LessonMaterialAutocomplete } from './LessonMaterialAutocomplete';
 import { LessonHubActivitySelector } from './LessonHubActivitySelector';
+import {
+  canAccessLessonVault,
+  LessonPlanVaultPickerModal,
+  SaveSessionToVaultModal,
+} from '../../../shared/lesson-vault';
 
 const { TextArea } = Input;
 const { Text } = Typography;
@@ -39,8 +44,12 @@ export const LessonPlanEditorModal = ({
   const [loadingMaterials, setLoadingMaterials] = useState(false);
   const [classCurriculumLevel, setClassCurriculumLevel] = useState('ALL');
   const [reloadSeq, setReloadSeq] = useState(0);
+  const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
+  const [saveVaultDraft, setSaveVaultDraft] = useState(null);
+  const selectedSourceTplRef = useRef(null);
   const initializedKey = useRef(null);
   const planVersion = useRef(null);
+  const canUseVault = canAccessLessonVault(currentUser?.role);
 
   // Nạp danh sách học liệu đã được chia sẻ cho lớp hiện tại để gợi ý Autocomplete
   useEffect(() => {
@@ -116,6 +125,7 @@ export const LessonPlanEditorModal = ({
   useEffect(() => {
     if (!open) {
       initializedKey.current = null;
+      selectedSourceTplRef.current = null;
       return;
     }
     if (open) {
@@ -168,6 +178,7 @@ export const LessonPlanEditorModal = ({
   }, [open, initialPlan, sessionIndex, form, scheduleSessions, cls?.lessonPlans, reloadSeq]);
 
   const handleSelectScheduleSession = (val) => {
+    selectedSourceTplRef.current = null;
     setSelectedSessionVal(val);
     const matched = scheduleSessions.find((s) => s.sessionIndex === val);
     const targetPlan = cls?.lessonPlans?.[val] || cls?.lessonPlans?.[String(val)] || null;
@@ -260,6 +271,49 @@ export const LessonPlanEditorModal = ({
     }
   };
 
+  const handleApplyVaultTemplate = (tpl) => {
+    if (!tpl) return;
+    selectedSourceTplRef.current = {
+      sourceTemplateId: tpl.id || '',
+      sourceTemplateCode: tpl.code || '',
+      sourceTemplateTitle: String(tpl.lessonTitle || '').slice(0, 120),
+      sourceTemplateVersion: Number(tpl.version) || 1,
+    };
+    const matched = scheduleSessions.find((s) => s.sessionIndex === selectedSessionVal);
+    form.setFieldsValue({
+      date: matched?.date || form.getFieldValue('date') || '',
+      unitWeek: tpl.unitWeek || form.getFieldValue('unitWeek') || '',
+      lessonTitle: tpl.lessonTitle || '',
+      objectives: Array.isArray(tpl.objectives)
+        ? tpl.objectives.join('\n')
+        : tpl.objectives || '',
+      studentPrep: tpl.studentPrep || '',
+      homework: tpl.homework || '',
+      readingLessonGoals: tpl.readingLessonGoals || '',
+      writingLessonGoals: tpl.writingLessonGoals || '',
+      slideLink: tpl.slideLink || '',
+      teacherNotes: tpl.teacherNotes || '',
+      attachedMaterials: Array.isArray(tpl.attachedMaterials) ? tpl.attachedMaterials : [],
+      ...(canImportHub
+        ? {
+            attachedHubActivities: Array.isArray(tpl.attachedHubActivities)
+              ? tpl.attachedHubActivities
+              : [],
+          }
+        : {}),
+    });
+    setVaultPickerOpen(false);
+  };
+
+  const handleOpenSaveCurrentFormToVault = () => {
+    const vals = form.getFieldsValue(true);
+    setSaveVaultDraft({
+      ...vals,
+      objectives: parseObjectivesList(vals.objectives),
+      sessionIndex: Number(vals.sessionIndex) || selectedSessionVal || sessionIndex,
+    });
+  };
+
   const handleFinish = (values) => {
     const rawObjectives = values.objectives;
     const objectives = parseObjectivesList(rawObjectives);
@@ -280,6 +334,7 @@ export const LessonPlanEditorModal = ({
 
     const payload = {
       ...values,
+      ...(selectedSourceTplRef.current || {}),
       sessionIndex: actualSessionIndex,
       objectives,
       attachedMaterials: cleanedMaterials,
@@ -368,6 +423,17 @@ export const LessonPlanEditorModal = ({
           ⚡ <strong>{isEnglish ? 'Lesson Authoring Shortcuts:' : 'Tiện ích tăng tốc độ soạn bài:'}</strong>
         </Text>
         <Space orientation="horizontal" size="small" wrap>
+          {canUseVault && (
+            <Button
+              size="small"
+              type="primary"
+              icon={<BookOutlined />}
+              onClick={() => setVaultPickerOpen(true)}
+              data-testid="btn-editor-open-vault-picker"
+            >
+              {isEnglish ? 'Choose from Vault' : 'Chọn Từ Kho Mẫu'}
+            </Button>
+          )}
           <Button
             size="small"
             icon={<ThunderboltOutlined />}
@@ -384,6 +450,16 @@ export const LessonPlanEditorModal = ({
               data-testid="btn-copy-previous"
             >
               {isEnglish ? 'Copy Previous Session' : 'Sao Chép Buổi Trước'}
+            </Button>
+          )}
+          {canUseVault && (
+            <Button
+              size="small"
+              icon={<SaveOutlined />}
+              onClick={handleOpenSaveCurrentFormToVault}
+              data-testid="btn-editor-save-to-vault"
+            >
+              {isEnglish ? 'Save as Template' : 'Lưu Thành Mẫu'}
             </Button>
           )}
         </Space>
@@ -713,6 +789,31 @@ export const LessonPlanEditorModal = ({
           />
         </Form.Item>
       </Form>
+
+      {canUseVault && (
+        <>
+          <LessonPlanVaultPickerModal
+            open={vaultPickerOpen}
+            mode="fill_editor"
+            cls={cls}
+            sessionIndex={selectedSessionVal}
+            currentUser={currentUser}
+            isEnglish={isEnglish}
+            onCancel={() => setVaultPickerOpen(false)}
+            onSelectForEditor={handleApplyVaultTemplate}
+          />
+
+          <SaveSessionToVaultModal
+            open={Boolean(saveVaultDraft)}
+            cls={cls}
+            planData={saveVaultDraft}
+            currentUser={currentUser}
+            isEnglish={isEnglish}
+            onCancel={() => setSaveVaultDraft(null)}
+            onSaved={() => setSaveVaultDraft(null)}
+          />
+        </>
+      )}
     </Modal>
   );
 };

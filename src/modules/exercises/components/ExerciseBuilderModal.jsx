@@ -79,25 +79,25 @@ export const ExerciseBuilderModal = ({
       form.setFieldsValue(
         editing
           ? {
-              ...initialItem,
-              description: initialItem.manualContent || initialItem.description || '',
-              externalUrl: initialItem.externalUrl || '',
-              batchPrefix: '',
-            }
+            ...initialItem,
+            description: initialItem.manualContent || initialItem.description || '',
+            externalUrl: initialItem.externalUrl || '',
+            batchPrefix: '',
+          }
           : {
-              id,
-              title: '',
-              batchPrefix: '',
-              status:
-                initialItem?.status ||
-                (detectedMode === EXERCISE_MODES.INTERACTIVE
-                  ? EXERCISE_STATUS.DRAFT
-                  : EXERCISE_STATUS.PUBLISHED),
-              attemptsAllowed: 1,
-              dueAt: '',
-              description: '',
-              externalUrl: '',
-            }
+            id,
+            title: '',
+            batchPrefix: '',
+            status:
+              initialItem?.status ||
+              (detectedMode === EXERCISE_MODES.INTERACTIVE
+                ? EXERCISE_STATUS.DRAFT
+                : EXERCISE_STATUS.PUBLISHED),
+            attemptsAllowed: 1,
+            dueAt: '',
+            description: '',
+            externalUrl: '',
+          }
       );
       setQuestions(
         Array.isArray(initialItem?.questions) && initialItem.questions.length > 0

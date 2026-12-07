@@ -836,8 +836,8 @@ export const TeacherPayrollTable = ({
                   ? 'Collapse'
                   : 'Thu gọn'
                 : isEnglish
-                ? `Expand (${clsCount} classes)`
-                : `Sổ xuống (${clsCount} lớp)`}
+                  ? `Expand (${clsCount} classes)`
+                  : `Sổ xuống (${clsCount} lớp)`}
             </Button>
           </div>
         );
@@ -923,8 +923,8 @@ export const TeacherPayrollTable = ({
                         ? `Collapse (${clsCount} classes)`
                         : `Thu gọn (${clsCount} lớp)`
                       : isEnglish
-                      ? `Expand ${clsCount} Classes`
-                      : `Sổ xuống chi tiết ${clsCount} lớp`}
+                        ? `Expand ${clsCount} Classes`
+                        : `Sổ xuống chi tiết ${clsCount} lớp`}
                   </Button>
 
                   {expanded && (

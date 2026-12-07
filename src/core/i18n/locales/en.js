@@ -938,6 +938,21 @@ export const en = {
       MATCHING: 'Matching Game',
     },
   },
+  lessonVault: {
+    tabTitle: 'Lesson Plan Vault',
+    tabTitleMobile: 'Vault',
+    officialBadge: 'Official Template',
+    personalBadge: 'My Template',
+    quickPickTitle: 'Quick-Assign from Master Lesson Plan Vault (1-Click Show)',
+    quickPickApplyBtn: 'Apply & Show Now',
+    browseVaultBtn: 'Choose from Vault',
+    saveToVaultBtn: 'Save to Vault',
+    bulkApplyBtn: 'Bulk Apply Pack',
+    importFromClassBtn: 'Extract from Existing Class',
+    promoteOfficialBtn: 'Promote to Official',
+    sourceTemplateTag: 'Template',
+    resyncLatestBtn: 'Sync Latest Version',
+  },
 };
 
 export default en;

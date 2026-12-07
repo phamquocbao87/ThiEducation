@@ -336,6 +336,67 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------------
+    // 6B. MASTER LESSON PLAN VAULT (`lesson_plan_templates`)
+    //     - OFFICIAL curated by admin / director / academic / lesson_planner
+    //     - PERSONAL (`MY_TEMPLATE`) owned by individual teacher (`ownerTeacherId == myUserId()`)
+    //     - Strictly 403 for student & accountant; zero PII / tuition / salary fields
+    // ------------------------------------------------------------------------
+    match /lesson_plan_templates/{templateId} {
+      allow get: if isActive() && (
+        myRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
+        (isTeacher() && (
+          resource == null ||
+          resource.data.get('templateScope', 'OFFICIAL') == 'OFFICIAL' ||
+          resource.data.get('ownerTeacherId', '') == myUserId()
+        ))
+      );
+
+      allow list: if isActive() && (
+        myRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
+        (isTeacher() && (
+          resource.data.get('templateScope', 'OFFICIAL') == 'OFFICIAL' ||
+          resource.data.get('ownerTeacherId', '') == myUserId()
+        ))
+      );
+
+      allow create: if isActive() &&
+        !request.resource.data.keys().hasAny([
+          'hourlyRate', 'baseSalary', 'feePerMonth', 'parentPhone', 'phoneNumber', 'password'
+        ]) &&
+        (
+          ((isManager() || isLessonPlanner()) &&
+            request.resource.data.get('templateScope', 'OFFICIAL') in ['OFFICIAL', 'PERSONAL']) ||
+          (isTeacher() &&
+            request.resource.data.get('templateScope', '') == 'PERSONAL' &&
+            request.resource.data.get('ownerTeacherId', '') == myUserId())
+        );
+
+      allow update: if isActive() &&
+        !request.resource.data.keys().hasAny([
+          'hourlyRate', 'baseSalary', 'feePerMonth', 'parentPhone', 'phoneNumber', 'password'
+        ]) &&
+        (
+          isManager() ||
+          isLessonPlanner() ||
+          (isTeacher() &&
+            resource.data.get('templateScope', '') == 'PERSONAL' &&
+            resource.data.get('ownerTeacherId', '') == myUserId() &&
+            request.resource.data.get('templateScope', '') == 'PERSONAL' &&
+            request.resource.data.get('ownerTeacherId', '') == myUserId()) ||
+          (isTeacher() &&
+            resource.data.get('templateScope', 'OFFICIAL') == 'OFFICIAL' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usageCount', 'updatedAt']) &&
+            request.resource.data.get('usageCount', 0) == resource.data.get('usageCount', 0) + 1)
+        );
+
+      allow delete: if isManager() ||
+        isLessonPlanner() ||
+        (isTeacher() &&
+          resource.data.get('templateScope', '') == 'PERSONAL' &&
+          resource.data.get('ownerTeacherId', '') == myUserId());
+    }
+
+    // ------------------------------------------------------------------------
     // 7. LESSON Q&A (`lesson_questions`)
     // ------------------------------------------------------------------------
     match /lesson_questions/{questionId} {

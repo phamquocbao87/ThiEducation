@@ -337,6 +337,123 @@ def main():
         False,
     )
 
+    # SEC-11..SEC-14 Master Lesson Plan Vault (`lesson_plan_templates` — FT-20261206-01)
+    expect(
+        'lp create OFFICIAL lesson_plan_template allowed',
+        call(
+            patch_url('lesson_plan_templates/TPL_G5_U1W1_L5'),
+            'PATCH',
+            doc(
+                id='TPL_G5_U1W1_L5',
+                code='G5-U1W1-L5',
+                curriculumLevel='WONDERS-G5',
+                templateScope='OFFICIAL',
+                ownerTeacherId='',
+                lessonTitle='Essential Question: How can experiencing nature change the way you think about it?',
+                usageCount=0,
+                version=1,
+            ),
+            lp,
+        ),
+        True,
+    )
+    expect('aca read OFFICIAL template allowed', call(f'{DB_ROOT}/lesson_plan_templates/TPL_G5_U1W1_L5', token=aca), True)
+    expect('tch read OFFICIAL template allowed', call(f'{DB_ROOT}/lesson_plan_templates/TPL_G5_U1W1_L5', token=tch), True)
+    expect('stu read OFFICIAL template denied (403)', call(f'{DB_ROOT}/lesson_plan_templates/TPL_G5_U1W1_L5', token=stu), False)
+    expect('acc read OFFICIAL template denied (403)', call(f'{DB_ROOT}/lesson_plan_templates/TPL_G5_U1W1_L5', token=acc), False)
+
+    # SEC-12 Teacher PERSONAL template isolation & OFFICIAL write block
+    # Teacher must be able to pre-check a non-existent template ID inside runTransaction (`resource == null`) -> 404 (not 403!)
+    st_nonexist, _ = call(f'{DB_ROOT}/lesson_plan_templates/TPL_NONEXISTENT_TX_CHECK', token=tch)
+    assert st_nonexist == 404, f'FAIL tch get non-existent template before tx.set: expected 404, got {st_nonexist}'
+    print(f'PASS tch get non-existent template before tx.set ({st_nonexist})', flush=True)
+    expect(
+        'tch forge OFFICIAL template denied (403)',
+        call(
+            patch_url('lesson_plan_templates/TPL_TCH_FORGED_OFF'),
+            'PATCH',
+            doc(
+                id='TPL_TCH_FORGED_OFF',
+                code='G5-FORGE',
+                curriculumLevel='WONDERS-G5',
+                templateScope='OFFICIAL',
+                ownerTeacherId='GV_MAIN',
+                lessonTitle='Forged Official',
+            ),
+            tch,
+        ),
+        False,
+    )
+    expect(
+        'tch create own PERSONAL template allowed',
+        call(
+            patch_url('lesson_plan_templates/TPL_PERSONAL_GV_MAIN'),
+            'PATCH',
+            doc(
+                id='TPL_PERSONAL_GV_MAIN',
+                code='G5-MY-1',
+                curriculumLevel='WONDERS-G5',
+                templateScope='PERSONAL',
+                ownerTeacherId='GV_MAIN',
+                lessonTitle='Teacher Maj Personal Template',
+                version=1,
+            ),
+            tch,
+        ),
+        True,
+    )
+    expect('tch_other read GV_MAIN PERSONAL template denied (403)', call(f'{DB_ROOT}/lesson_plan_templates/TPL_PERSONAL_GV_MAIN', token=tch_other), False)
+    expect(
+        'tch_other tamper GV_MAIN PERSONAL template denied (403)',
+        call(
+            patch_url('lesson_plan_templates/TPL_PERSONAL_GV_MAIN', ['lessonTitle']),
+            'PATCH',
+            doc(lessonTitle='Tampered by other teacher'),
+            tch_other,
+        ),
+        False,
+    )
+    expect(
+        'tch increment OFFICIAL usageCount +1 allowed',
+        call(
+            patch_url('lesson_plan_templates/TPL_G5_U1W1_L5', ['usageCount', 'updatedAt']),
+            'PATCH',
+            doc(usageCount=1, updatedAt='2026-12-06T12:00:00Z'),
+            tch,
+        ),
+        True,
+    )
+    expect(
+        'tch overwrite OFFICIAL lessonTitle denied (403)',
+        call(
+            patch_url('lesson_plan_templates/TPL_G5_U1W1_L5', ['lessonTitle', 'updatedAt']),
+            'PATCH',
+            doc(lessonTitle='Tampered Official Title', updatedAt='2026-12-06T12:01:00Z'),
+            tch,
+        ),
+        False,
+    )
+    expect(
+        'aca promote PERSONAL template to OFFICIAL allowed',
+        call(
+            patch_url('lesson_plan_templates/TPL_PERSONAL_GV_MAIN', ['templateScope', 'version', 'updatedAt']),
+            'PATCH',
+            doc(templateScope='OFFICIAL', version=2, updatedAt='2026-12-06T12:02:00Z'),
+            aca,
+        ),
+        True,
+    )
+    expect(
+        'stu write lesson_plan_templates denied (403)',
+        call(
+            patch_url('lesson_plan_templates/TPL_STU_HACK'),
+            'PATCH',
+            doc(id='TPL_STU_HACK', templateScope='PERSONAL', ownerTeacherId='HV_MAIN', lessonTitle='Hack'),
+            stu,
+        ),
+        False,
+    )
+
     print('ALL 7-ROLE FIRESTORE RULES & IMPACT ASSERTIONS PASSED!')
 
 

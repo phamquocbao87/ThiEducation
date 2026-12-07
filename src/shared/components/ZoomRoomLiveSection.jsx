@@ -28,6 +28,7 @@ export const ZoomRoomLiveSection = ({
 }) => {
   const { isEnglish } = useLanguage();
   const liveMap = useZoomClassesLiveMap();
+  const [syncingLive, setSyncingLive] = useState(false);
 
   const resolvedId = String(classId || cls?.id || '').trim();
   const liveEntry = resolvedId ? liveMap.get(resolvedId) : null;
@@ -41,7 +42,6 @@ export const ZoomRoomLiveSection = ({
 
   const normalizedRole = String(role || 'academic').toLowerCase();
   const isStudent = normalizedRole === 'student';
-  const [syncingLive, setSyncingLive] = useState(false);
 
   const handleSyncLiveNow = async (e) => {
     e?.stopPropagation?.();

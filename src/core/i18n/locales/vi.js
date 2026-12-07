@@ -938,6 +938,21 @@ export const vi = {
       MATCHING: 'Ghép Cặp Tương Ứng',
     },
   },
+  lessonVault: {
+    tabTitle: 'Kho Giáo Án Mẫu',
+    tabTitleMobile: 'Kho Mẫu',
+    officialBadge: 'Mẫu Chuẩn Trung Tâm',
+    personalBadge: 'Mẫu Cá Nhân GV',
+    quickPickTitle: 'Chọn Nhanh Giáo Án Có Sẵn Từ Kho Mẫu (1 Chạm Hiện Chi Tiết)',
+    quickPickApplyBtn: 'Áp Dụng Ngay',
+    browseVaultBtn: 'Chọn Từ Kho Mẫu',
+    saveToVaultBtn: 'Lưu Vào Kho Mẫu',
+    bulkApplyBtn: 'Áp Lộ Trình Mẫu',
+    importFromClassBtn: 'Trích Xuất Từ Lớp Hiện Có',
+    promoteOfficialBtn: 'Duyệt Thành Mẫu Chuẩn',
+    sourceTemplateTag: 'Mẫu gốc',
+    resyncLatestBtn: 'Cập nhật mẫu mới',
+  },
 };
 
 export default vi;

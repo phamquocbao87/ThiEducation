@@ -16,6 +16,7 @@ import {
 import {
   DownOutlined,
   EditOutlined,
+  RocketOutlined,
   SearchOutlined,
   UpOutlined,
 } from '@ant-design/icons';
@@ -43,6 +44,8 @@ export function LessonPlanClassListTab({
   setDateFilter,
   canAuthorPlans,
   onOpenEditor,
+  onOpenBulkApply,
+  onClassPlansMutated,
 }) {
   const [expandedOverrides, setExpandedOverrides] = useState({});
 
@@ -248,19 +251,35 @@ export function LessonPlanClassListTab({
                   </Button>
 
                   {canAuthorPlans && (
-                    <Button
-                      type="primary"
-                      style={
-                        isMobile
-                          ? { flex: 1, minHeight: 40, borderRadius: 8, fontWeight: 600 }
-                          : { minHeight: 36, borderRadius: 8, fontWeight: 600 }
-                      }
-                      icon={<EditOutlined />}
-                      onClick={() => onOpenEditor(item)}
-                      data-testid={`btn-open-class-plan-${item.id}`}
-                    >
-                      {isEnglish ? 'Edit Plans' : 'Mở giáo án'}
-                    </Button>
+                    <>
+                      {onOpenBulkApply && (
+                        <Button
+                          icon={<RocketOutlined />}
+                          onClick={() => onOpenBulkApply(item)}
+                          style={
+                            isMobile
+                              ? { flex: 1, minHeight: 40, borderRadius: 8 }
+                              : { minHeight: 36, borderRadius: 8 }
+                          }
+                          data-testid={`btn-class-bulk-vault-${item.id}`}
+                        >
+                          {isEnglish ? 'Bulk Pack' : 'Áp Lộ Trình'}
+                        </Button>
+                      )}
+                      <Button
+                        type="primary"
+                        style={
+                          isMobile
+                            ? { flex: 1, minHeight: 40, borderRadius: 8, fontWeight: 600 }
+                            : { minHeight: 36, borderRadius: 8, fontWeight: 600 }
+                        }
+                        icon={<EditOutlined />}
+                        onClick={() => onOpenEditor(item)}
+                        data-testid={`btn-open-class-plan-${item.id}`}
+                      >
+                        {isEnglish ? 'Edit Plans' : 'Mở giáo án'}
+                      </Button>
+                    </>
                   )}
                 </Space>
               </div>
@@ -279,6 +298,7 @@ export function LessonPlanClassListTab({
                     userRole={String(currentUser?.role || 'lesson_planner').toLowerCase()}
                     currentUser={currentUser}
                     lessonPlanOnly={true}
+                    onSessionPlansMutated={onClassPlansMutated}
                     onOpenEditor={(planOrIdx) => {
                       const idx =
                         typeof planOrIdx === 'object'

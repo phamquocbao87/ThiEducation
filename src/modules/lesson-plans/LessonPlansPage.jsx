@@ -1,10 +1,17 @@
 import React from 'react';
 import { Badge, Card, Grid, Space, Tabs, Typography } from 'antd';
-import { BookOutlined, LockOutlined } from '@ant-design/icons';
+import { BookOutlined, DatabaseOutlined, LockOutlined } from '@ant-design/icons';
 import { useAuth } from '../../core/context/AuthContext';
 import { useLanguage } from '../../core/context/LanguageContext';
+import {
+  BulkApplyLessonVaultModal,
+  LessonPlanVaultPickerModal,
+} from '../../shared/lesson-vault';
 import { useLessonPlansController } from './hooks/useLessonPlansController';
 import { LessonPlanClassListTab } from './components/LessonPlanClassListTab';
+import { LessonPlanVaultTab } from './components/LessonPlanVaultTab';
+import { LessonPlanTemplateFormModal } from './components/LessonPlanTemplateFormModal';
+import { ImportClassPlansToVaultModal } from './components/ImportClassPlansToVaultModal';
 import { LessonPlanEditorModal } from '../classroom/components/LessonPlanEditorModal';
 import { PrivateMaterialVaultTab } from './components/PrivateMaterialVaultTab';
 import { PrivateMaterialFormModal } from './components/PrivateMaterialFormModal';
@@ -25,7 +32,7 @@ export default function LessonPlansPage() {
     {
       key: 'plans',
       label: (
-        <Space size={6}>
+        <Space size={5}>
           <BookOutlined />
           <span>
             {isMobile
@@ -36,7 +43,7 @@ export default function LessonPlansPage() {
               ? 'Class Lesson Plans'
               : 'Giáo Án Các Lớp'}
           </span>
-          <Badge count={ctrl.classes.length} style={{ backgroundColor: '#1677ff' }} />
+          {!isMobile && <Badge count={ctrl.classes.length} style={{ backgroundColor: '#1677ff' }} />}
         </Space>
       ),
       children: (
@@ -59,24 +66,72 @@ export default function LessonPlansPage() {
           setDateFilter={ctrl.setDateFilter}
           canAuthorPlans={ctrl.canAuthorPlans}
           onOpenEditor={ctrl.openEditor}
+          onOpenBulkApply={(cls) => ctrl.setBulkApplyTargetClass(cls)}
+          onClassPlansMutated={ctrl.handleClassPlansMutated}
+        />
+      ),
+    },
+    {
+      key: 'vault',
+      label: (
+        <Space size={5}>
+          <DatabaseOutlined />
+          <span>
+            {isMobile
+              ? isEnglish
+                ? 'Vault'
+                : 'Kho Mẫu'
+              : isEnglish
+              ? 'Lesson Plan Vault'
+              : 'Kho Giáo Án Mẫu'}
+          </span>
+          {!isMobile && (
+            <Badge count={ctrl.templates.length} style={{ backgroundColor: '#16a34a' }} />
+          )}
+        </Space>
+      ),
+      children: (
+        <LessonPlanVaultTab
+          isEnglish={isEnglish}
+          isMobile={isMobile}
+          currentUser={currentUser}
+          templates={ctrl.filteredVaultTemplates}
+          allTemplatesCount={ctrl.templates.length}
+          loading={ctrl.loadingVault}
+          canManageOfficial={ctrl.canManageOfficial}
+          queryText={ctrl.vaultQueryText}
+          setQueryText={ctrl.setVaultQueryText}
+          levelFilter={ctrl.vaultLevelFilter}
+          setLevelFilter={ctrl.setVaultLevelFilter}
+          scopeFilter={ctrl.vaultScopeFilter}
+          setScopeFilter={ctrl.setVaultScopeFilter}
+          onOpenCreate={ctrl.openCreateTemplateModal}
+          onOpenImportFromClass={() => ctrl.setImportFromClassOpen(true)}
+          onOpenEdit={ctrl.openEditTemplateModal}
+          onClone={ctrl.handleCloneVaultTemplate}
+          onPromoteOfficial={ctrl.handlePromoteVaultTemplate}
+          onDelete={ctrl.handleDeleteVaultTemplate}
+          onAssignToClass={(tpl) => ctrl.setAssigningTemplate(tpl)}
         />
       ),
     },
     {
       key: 'materials',
       label: (
-        <Space size={6}>
+        <Space size={5}>
           <LockOutlined />
           <span>
             {isMobile
               ? isEnglish
-                ? 'Vault'
+                ? 'Files'
                 : 'Tài Liệu'
               : isEnglish
               ? 'Private Reference Materials'
               : 'Kho Tài Liệu Riêng Tư'}
           </span>
-          <Badge count={ctrl.materials.length} style={{ backgroundColor: '#7c3aed' }} />
+          {!isMobile && (
+            <Badge count={ctrl.materials.length} style={{ backgroundColor: '#7c3aed' }} />
+          )}
         </Space>
       ),
       children: (
@@ -112,8 +167,8 @@ export default function LessonPlansPage() {
               style={{ margin: 0, whiteSpace: 'normal', lineHeight: 1.35 }}
             >
               {isEnglish
-                ? 'Lesson Plans & Private Reference Vault'
-                : 'Quản Lý Giáo Án & Tài Liệu Tham Khảo Riêng Tư'}
+                ? 'Lesson Plans, Master Vault & Private Reference'
+                : 'Quản Lý Giáo Án, Kho Mẫu Chuẩn & Tài Liệu Riêng Tư'}
             </Title>
           </Space>
         }
@@ -142,11 +197,55 @@ export default function LessonPlansPage() {
             : null
         }
         loading={ctrl.savingPlan}
-        onSave={ctrl.handleSavePlan}
+        onSave={async (idx, payload) => {
+          await ctrl.handleSavePlan(idx, payload);
+          ctrl.loadVaultTemplates();
+        }}
         onCancel={ctrl.closeEditor}
         privateMaterials={ctrl.materials}
         conflictBanner={ctrl.conflictBanner}
         onReloadConflict={ctrl.handleReloadConflictSession}
+      />
+
+      <LessonPlanTemplateFormModal
+        open={ctrl.templateModalOpen}
+        initialTemplate={ctrl.editingTemplate}
+        privateMaterials={ctrl.materials}
+        currentUser={currentUser}
+        isEnglish={isEnglish}
+        saving={ctrl.savingVault}
+        onTyping={ctrl.markVaultTyping}
+        onCancel={() => ctrl.setTemplateModalOpen(false)}
+        onSubmit={ctrl.handleSaveVaultTemplate}
+      />
+
+      <ImportClassPlansToVaultModal
+        open={ctrl.importFromClassOpen}
+        classes={ctrl.classes}
+        currentUser={currentUser}
+        isEnglish={isEnglish}
+        onCancel={() => ctrl.setImportFromClassOpen(false)}
+        onImported={ctrl.handleImportedFromClass}
+      />
+
+      <LessonPlanVaultPickerModal
+        open={Boolean(ctrl.assigningTemplate)}
+        mode="assign_class"
+        availableClasses={ctrl.classes}
+        preselectedTemplate={ctrl.assigningTemplate}
+        currentUser={currentUser}
+        isEnglish={isEnglish}
+        onCancel={() => ctrl.setAssigningTemplate(null)}
+        onAppliedToSession={ctrl.handleAssignedToClassSession}
+      />
+
+      <BulkApplyLessonVaultModal
+        open={Boolean(ctrl.bulkApplyTargetClass)}
+        cls={ctrl.bulkApplyTargetClass}
+        currentUser={currentUser}
+        isEnglish={isEnglish}
+        onCancel={() => ctrl.setBulkApplyTargetClass(null)}
+        onBulkApplied={ctrl.handleBulkAppliedToClass}
       />
 
       <PrivateMaterialFormModal

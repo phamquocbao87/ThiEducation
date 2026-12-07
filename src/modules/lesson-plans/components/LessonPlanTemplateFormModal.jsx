@@ -1,0 +1,543 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Button,
+  Col,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Radio,
+  Row,
+  Select,
+  Space,
+  Tag,
+  Typography,
+} from 'antd';
+import {
+  DeleteOutlined,
+  FolderOpenOutlined,
+  PlusOutlined,
+  SaveOutlined,
+} from '@ant-design/icons';
+import { MaterialService } from '../../materials/services/MaterialService';
+import { useIsMobile } from '../../../shared/hooks/useIsMobile';
+import {
+  buildShortTemplateCode,
+  canManageOfficialTemplates,
+  normalizeVaultLevelCode,
+  TEMPLATE_SCOPES,
+  VAULT_LEVEL_OPTIONS,
+} from '../../../shared/lesson-vault';
+
+const { TextArea } = Input;
+const { Text } = Typography;
+const EMPTY_MATERIALS = Object.freeze([]);
+
+/**
+ * Form tạo mới / chỉnh sửa một Giáo Án Mẫu trong Kho (`Lesson Plan Vault`)
+ * - Độc lập 100% khỏi module `classroom` (`Rule 02` Zero Cross-Module Internal Import)
+ * - Hỗ trợ đính kèm tài liệu học tập (PDF/Audio/Slide/Private Vault) kèm vị trí trang (`pp. 24 - 26...`)
+ */
+export function LessonPlanTemplateFormModal({
+  open,
+  initialTemplate = null,
+  privateMaterials = EMPTY_MATERIALS,
+  currentUser = null,
+  isEnglish = true,
+  saving = false,
+  onTyping,
+  onCancel,
+  onSubmit,
+}) {
+  const isMobile = useIsMobile();
+  const [form] = Form.useForm();
+  const [publicMaterials, setPublicMaterials] = useState([]);
+  const [materialRows, setMaterialRows] = useState([]);
+
+  const canOfficial = canManageOfficialTemplates(currentUser?.role);
+
+  useEffect(() => {
+    if (!open) return;
+    let mounted = true;
+    MaterialService.getAllMaterials()
+      .then((list) => {
+        if (!mounted) return;
+        setPublicMaterials(
+          (list || []).filter((m) => m && !m.isDeleted && !m.isSessionRecording)
+        );
+      })
+      .catch(() => {
+        if (mounted) setPublicMaterials([]);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [open]);
+
+  const combinedMaterialPool = useMemo(() => {
+    const map = new Map();
+    publicMaterials.forEach((m) => {
+      if (m?.id) {
+        map.set(String(m.id), {
+          id: String(m.id),
+          title: m.title || m.fileName || m.id,
+          type: m.type || 'PDF',
+          url: m.url || '',
+          matchScope: m.courseId && m.courseId !== 'ALL' ? 'COURSE' : 'PUBLIC',
+        });
+      }
+    });
+    (privateMaterials || []).forEach((pm) => {
+      if (pm?.id && !map.has(String(pm.id))) {
+        map.set(String(pm.id), {
+          id: String(pm.id),
+          title: pm.title || pm.fileName || pm.id,
+          type: pm.category || 'PRIVATE',
+          url: '',
+          matchScope: 'PRIVATE_VAULT',
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [publicMaterials, privateMaterials]);
+
+  const latestInitialTemplateRef = useRef(initialTemplate);
+  latestInitialTemplateRef.current = initialTemplate;
+  const initialTemplateKey = initialTemplate?.id ? `edit:${initialTemplate.id}` : 'create';
+
+  useEffect(() => {
+    if (!open) return;
+    const tpl = latestInitialTemplateRef.current;
+    if (tpl) {
+      form.setFieldsValue({
+        curriculumLevel: tpl.curriculumLevel || 'WONDERS-G5',
+        code: tpl.code || '',
+        unitNumber: tpl.unitNumber || 1,
+        weekNumber: tpl.weekNumber || 1,
+        lessonNumber: tpl.lessonNumber || 1,
+        orderIndex: tpl.orderIndex || 1,
+        unitWeek: tpl.unitWeek || '',
+        lessonTitle: tpl.lessonTitle || '',
+        objectives: Array.isArray(tpl.objectives)
+          ? tpl.objectives.join('\n')
+          : tpl.objectives || '',
+        readingLessonGoals: tpl.readingLessonGoals || '',
+        writingLessonGoals: tpl.writingLessonGoals || '',
+        studentPrep: tpl.studentPrep || '',
+        homework: tpl.homework || '',
+        slideLink: tpl.slideLink || '',
+        teacherNotes: tpl.teacherNotes || '',
+        templateScope: canOfficial
+          ? tpl.templateScope || TEMPLATE_SCOPES.OFFICIAL
+          : TEMPLATE_SCOPES.PERSONAL,
+      });
+      setMaterialRows(
+        Array.isArray(tpl.attachedMaterials) &&
+          tpl.attachedMaterials.length > 0
+          ? tpl.attachedMaterials.map((m) => ({ ...m }))
+          : [{ id: '', title: '', type: 'PDF', url: '', matchScope: 'COURSE', pageLocation: '' }]
+      );
+    } else {
+      form.resetFields();
+      form.setFieldsValue({
+        curriculumLevel: 'WONDERS-G5',
+        code: 'G5-U1W1-L1',
+        unitNumber: 1,
+        weekNumber: 1,
+        lessonNumber: 1,
+        orderIndex: 1,
+        unitWeek: 'Unit 1 Week 1 Lesson 1',
+        lessonTitle: '',
+        objectives: '',
+        readingLessonGoals: '',
+        writingLessonGoals: '',
+        studentPrep: '',
+        homework: '',
+        slideLink: '',
+        teacherNotes: '',
+        templateScope: canOfficial ? TEMPLATE_SCOPES.OFFICIAL : TEMPLATE_SCOPES.PERSONAL,
+      });
+      setMaterialRows([
+        { id: '', title: '', type: 'PDF', url: '', matchScope: 'COURSE', pageLocation: '' },
+      ]);
+    }
+  }, [open, initialTemplateKey, canOfficial, form]);
+
+  const handleMaterialSelect = (idx, matId) => {
+    onTyping?.();
+    setMaterialRows((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const found = combinedMaterialPool.find((m) => String(m.id) === String(matId));
+        if (!found) {
+          return { ...row, id: '', title: '', type: 'PDF', url: '', matchScope: 'COURSE' };
+        }
+        return {
+          ...row,
+          id: found.id,
+          title: found.title,
+          type: found.type,
+          url: found.url,
+          matchScope: found.matchScope,
+        };
+      })
+    );
+  };
+
+  const handleMaterialPageChange = (idx, pageLocation) => {
+    onTyping?.();
+    setMaterialRows((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, pageLocation } : row))
+    );
+  };
+
+  const handleFinish = (values) => {
+    const cleanedMaterials = materialRows.filter((r) => r.id && r.title);
+    onSubmit?.({
+      ...values,
+      attachedMaterials: cleanedMaterials,
+    });
+  };
+
+  return (
+    <Modal
+      open={open}
+      onCancel={onCancel}
+      width={isMobile ? 'calc(100vw - 16px)' : 'min(760px, calc(100vw - 32px))'}
+      styles={{ body: { overflowX: 'hidden' } }}
+      title={
+        initialTemplate
+          ? isEnglish
+            ? `Edit Vault Template — ${initialTemplate.code}`
+            : `Chỉnh Sửa Giáo Án Mẫu — ${initialTemplate.code}`
+          : isEnglish
+          ? 'Create Master Lesson Plan Template'
+          : 'Tạo Mới Giáo Án Mẫu Trong Kho'
+      }
+      footer={[
+        <Button key="cancel" onClick={onCancel} style={isMobile ? { minHeight: 40 } : undefined}>
+          {isEnglish ? 'Cancel' : 'Hủy'}
+        </Button>,
+        <Button
+          key="save"
+          type="primary"
+          icon={<SaveOutlined />}
+          loading={saving}
+          data-testid="btn-save-vault-template-form"
+          onClick={() => form.submit()}
+          style={isMobile ? { minHeight: 40, fontWeight: 700 } : { fontWeight: 700 }}
+        >
+          {isEnglish ? 'Save Template' : 'Lưu Giáo Án Mẫu'}
+        </Button>,
+      ]}
+      destroyOnHidden
+    >
+      <Form
+        form={form}
+        layout="vertical"
+        onFinish={handleFinish}
+        onValuesChange={(changed, all) => {
+          onTyping?.();
+          if (
+            !initialTemplate &&
+            (changed.curriculumLevel !== undefined ||
+              changed.unitNumber !== undefined ||
+              changed.weekNumber !== undefined ||
+              changed.lessonNumber !== undefined)
+          ) {
+            form.setFieldValue(
+              'code',
+              buildShortTemplateCode({
+                curriculumLevel: normalizeVaultLevelCode(all.curriculumLevel),
+                unitNumber: all.unitNumber,
+                weekNumber: all.weekNumber,
+                lessonNumber: all.lessonNumber,
+              })
+            );
+          }
+        }}
+      >
+        <Row gutter={12}>
+          <Col xs={24} sm={14}>
+            <Form.Item
+              name="curriculumLevel"
+              label={isEnglish ? 'Curriculum Level' : 'Cấp Độ Chương Trình'}
+              rules={[{ required: true }]}
+            >
+              <Select
+                style={{ width: '100%', height: 40 }}
+                data-testid="select-vault-form-level"
+                options={VAULT_LEVEL_OPTIONS.filter((o) => o.value !== 'ALL').map((o) => ({
+                  value: o.value,
+                  label: isEnglish ? o.labelEn : o.labelVi,
+                }))}
+              />
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={10}>
+            <Form.Item
+              name="code"
+              label={isEnglish ? 'Template Code' : 'Mã Giáo Án Mẫu'}
+              rules={[{ required: true }]}
+            >
+              <Input
+                placeholder="G5-U1W1-L5"
+                style={{ height: 40, borderRadius: 8 }}
+                data-testid="input-vault-form-code"
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={[10, 0]}>
+          <Col xs={12} sm={6}>
+            <Form.Item name="unitNumber" label="Unit">
+              <InputNumber min={1} max={30} style={{ width: '100%', height: 40 }} />
+            </Form.Item>
+          </Col>
+          <Col xs={12} sm={6}>
+            <Form.Item name="weekNumber" label="Week">
+              <InputNumber min={1} max={20} style={{ width: '100%', height: 40 }} />
+            </Form.Item>
+          </Col>
+          <Col xs={12} sm={6}>
+            <Form.Item name="lessonNumber" label="Lesson">
+              <InputNumber min={1} max={50} style={{ width: '100%', height: 40 }} />
+            </Form.Item>
+          </Col>
+          <Col xs={12} sm={6}>
+            <Form.Item name="orderIndex" label={isEnglish ? 'Order #' : 'Thứ tự #'}>
+              <InputNumber min={1} max={200} style={{ width: '100%', height: 40 }} />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={12}>
+          <Col xs={24} sm={10}>
+            <Form.Item
+              name="unitWeek"
+              label={isEnglish ? 'Unit & Week Progress' : 'Tiến Độ Unit & Week'}
+            >
+              <Input
+                placeholder="Unit 1 Week 1 Lesson 5"
+                style={{ height: 40, borderRadius: 8 }}
+                data-testid="input-vault-form-unit-week"
+              />
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={14}>
+            <Form.Item
+              name="lessonTitle"
+              label={
+                isEnglish
+                  ? 'Text Set & Essential Question'
+                  : 'Chủ Đề Text Set & Câu Hỏi Trọng Tâm'
+              }
+              rules={[
+                {
+                  required: true,
+                  message: isEnglish
+                    ? 'Please enter lesson topic'
+                    : 'Vui lòng nhập chủ đề bài học',
+                },
+              ]}
+            >
+              <TextArea
+                autoSize={{ minRows: 2, maxRows: 4 }}
+                placeholder="Essential Question: How can experiencing nature change the way you think about it?"
+                style={{ borderRadius: 8 }}
+                data-testid="input-vault-form-title"
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Form.Item
+          name="objectives"
+          label={
+            isEnglish
+              ? 'Lesson Objectives & Phonics (1 line per bullet)'
+              : 'Mục Tiêu Bài Học & Ngữ Âm (Mỗi dòng 1 ý)'
+          }
+        >
+          <TextArea
+            autoSize={{ minRows: 4, maxRows: 8 }}
+            placeholder={'READING\nAnchor Text, T28–T45\nWRITING\nExtended Writing 1, T234–T235'}
+            style={{ borderRadius: 8 }}
+            data-testid="input-vault-form-objectives"
+          />
+        </Form.Item>
+
+        <Row gutter={12}>
+          <Col xs={24} sm={12}>
+            <Form.Item
+              name="studentPrep"
+              label={isEnglish ? 'Student Pre-Class Reading' : 'Học Sinh Đọc Chuẩn Bị'}
+            >
+              <TextArea
+                autoSize={{ minRows: 2, maxRows: 4 }}
+                placeholder="Reading Writing Companion pp. 24 - 26, 86, 88 - 89"
+                style={{ borderRadius: 8 }}
+                data-testid="input-vault-form-student-prep"
+              />
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={12}>
+            <Form.Item
+              name="homework"
+              label={isEnglish ? 'Homework & Practice Tasks' : 'Bài Tập Về Nhà'}
+            >
+              <TextArea
+                autoSize={{ minRows: 2, maxRows: 4 }}
+                placeholder="Practice book pp. 5 - 6, 10"
+                style={{ borderRadius: 8 }}
+                data-testid="input-vault-form-homework"
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={12}>
+          <Col xs={24} sm={12}>
+            <Form.Item
+              name="readingLessonGoals"
+              label={isEnglish ? '📖 Reading Lesson Goals' : '📖 Mục Tiêu Đọc Hiểu'}
+            >
+              <TextArea autoSize={{ minRows: 2, maxRows: 4 }} style={{ borderRadius: 8 }} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={12}>
+            <Form.Item
+              name="writingLessonGoals"
+              label={isEnglish ? '✍️ Writing Lesson Goals' : '✍️ Mục Tiêu Kỹ Năng Viết'}
+            >
+              <TextArea autoSize={{ minRows: 2, maxRows: 4 }} style={{ borderRadius: 8 }} />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        {/* Đính kèm tài liệu PDF/Audio + Ghim số trang */}
+        <div
+          style={{
+            padding: 12,
+            borderRadius: 10,
+            backgroundColor: '#faf5ff',
+            border: '1px solid #e9d5ff',
+            marginBottom: 16,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <Space size={6}>
+              <FolderOpenOutlined style={{ color: '#7e22ce' }} />
+              <Text strong>
+                {isEnglish
+                  ? 'Attached Session Materials & Page Pins'
+                  : 'Tài Liệu Đính Kèm & Ghim Số Trang'}
+              </Text>
+              <Tag color="purple" style={{ margin: 0 }}>
+                {combinedMaterialPool.length} {isEnglish ? 'available' : 'khả dụng'}
+              </Tag>
+            </Space>
+            <Button
+              size="small"
+              icon={<PlusOutlined />}
+              data-testid="btn-vault-form-add-material-row"
+              onClick={() =>
+                setMaterialRows((prev) => [
+                  ...prev,
+                  { id: '', title: '', type: 'PDF', url: '', matchScope: 'COURSE', pageLocation: '' },
+                ])
+              }
+            >
+              {isEnglish ? 'Add File' : 'Thêm tệp'}
+            </Button>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {materialRows.map((row, idx) => (
+              <Row key={idx} gutter={[8, 8]} align="middle">
+                <Col xs={24} sm={13}>
+                  <Select
+                    showSearch
+                    allowClear
+                    value={row.id || undefined}
+                    onChange={(val) => handleMaterialSelect(idx, val)}
+                    placeholder={isEnglish ? 'Choose PDF / Audio...' : 'Chọn sách PDF / Audio...'}
+                    style={{ width: '100%' }}
+                    optionFilterProp="label"
+                    data-testid={`select-vault-form-material-${idx}`}
+                    options={combinedMaterialPool.map((m) => ({
+                      value: m.id,
+                      label: `[${m.matchScope === 'PRIVATE_VAULT' ? 'INTERNAL' : m.type}] ${m.title}`,
+                    }))}
+                  />
+                </Col>
+                <Col xs={20} sm={9}>
+                  <Input
+                    value={row.pageLocation}
+                    onChange={(e) => handleMaterialPageChange(idx, e.target.value)}
+                    placeholder={isEnglish ? 'e.g. pp. 24 - 26, 86' : 'VD: pp. 24 - 26, 86'}
+                    data-testid={`input-vault-form-material-page-${idx}`}
+                  />
+                </Col>
+                <Col xs={4} sm={2} style={{ textAlign: 'right' }}>
+                  <Button
+                    type="text"
+                    danger
+                    icon={<DeleteOutlined />}
+                    onClick={() =>
+                      setMaterialRows((prev) =>
+                        prev.length <= 1
+                          ? [{ id: '', title: '', type: 'PDF', url: '', matchScope: 'COURSE', pageLocation: '' }]
+                          : prev.filter((_, i) => i !== idx)
+                      )
+                    }
+                  />
+                </Col>
+              </Row>
+            ))}
+          </div>
+        </div>
+
+        <Row gutter={12}>
+          <Col xs={24} sm={12}>
+            <Form.Item
+              name="slideLink"
+              label={isEnglish ? 'Presentation Slides Link' : 'Link Slide Trình Chiếu'}
+            >
+              <Input placeholder="https://docs.google.com/presentation/d/..." style={{ borderRadius: 8 }} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={12}>
+            {canOfficial && (
+              <Form.Item
+                name="templateScope"
+                label={isEnglish ? 'Template Scope' : 'Phạm Vi Lưu Kho'}
+              >
+                <Radio.Group>
+                  <Radio value={TEMPLATE_SCOPES.OFFICIAL}>
+                    {isEnglish ? '🏛️ Official' : '🏛️ Mẫu Chuẩn'}
+                  </Radio>
+                  <Radio value={TEMPLATE_SCOPES.PERSONAL}>
+                    {isEnglish ? '👤 Personal' : '👤 Mẫu Cá Nhân'}
+                  </Radio>
+                </Radio.Group>
+              </Form.Item>
+            )}
+          </Col>
+        </Row>
+
+        <Form.Item
+          name="teacherNotes"
+          label={
+            isEnglish
+              ? 'Internal Teacher Notes (Hidden from students)'
+              : 'Ghi Chú Sư Phạm Nội Bộ GV (Học viên không thấy)'
+          }
+        >
+          <TextArea rows={2} style={{ borderRadius: 8 }} />
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}

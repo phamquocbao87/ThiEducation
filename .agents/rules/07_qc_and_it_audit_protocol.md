@@ -303,3 +303,16 @@ Khi tiếp nhận tài liệu báo cáo bugs hoặc yêu cầu nâng cấp hệ 
 >    - Trước khi chạy lệnh Deploy (`deploy:dev`, `deploy:backup`, `deploy:prod`), hệ thống bắt buộc chạy lại toàn bộ test suite hồi quy.
 >    - **Nếu một tính năng mới làm gãy bất kỳ test cũ nào $\rightarrow$ LẬP TỨC CHẶN ĐỨNG BUILD VÀ DỪNG DEPLOY!**
 
+---
+
+## 🎯 11. Kỷ Luật Chống PASS Giả Tạo Khi Test Picker / Danh Sách Chọn (`Multi-Item Selection & Post-Async Retention Guard — BG-20261207-01`)
+
+> **Chỉ thị chấn chỉnh bắt buộc từ QC Trưởng (`07/12/2026` — Rút kinh nghiệm sự cố lọt lưới `BG-20261207-01`):**
+> 1. **Cấm kiểm thử Picker / Modal chọn mẫu chỉ với 1 phần tử hoặc chỉ click vào `index 0`:**
+>    - Nếu component có lỗi re-init `useEffect` (do tham số mặc định inline `= []` / `= {}` hoặc prop object không ổn định), state lựa chọn luôn bị giật nhảy ngược về **phần tử đầu tiên (`index 0`)** sau ~80–150ms. Việc chỉ tạo 1 bản ghi và click `index 0` sẽ tạo ra **False-Positive PASS**!
+> 2. **Quy chuẩn kiểm thử cưỡng chế 4 bước cho mọi Picker / List / Filter:**
+>    - Bắt buộc có tối thiểu **`>= 3` phần tử** trong danh sách hiển thị (`Mẫu #1`, `Mẫu #2`, `Mẫu #3`).
+>    - Click chuột **1 lần duy nhất** vào **`Mẫu #2`**, giữ chờ **`>= 1200ms`** (vượt qua mọi chu kỳ bất đồng bộ Firestore & nhịp đồng hồ phòng học) $\rightarrow$ Assert `aria-selected === "true"` vẫn nằm ở `Mẫu #2` (`0%` nhảy ngược về `Mẫu #1`) và tọa độ/chiều cao hộp thoại dịch chuyển `<= 1.5px`.
+>    - Click tiếp sang **`Mẫu #3`**, giữ chờ **`>= 1200ms`** $\rightarrow$ Assert giữ cố định `Mẫu #3`, thử gõ tìm kiếm / đổi bộ lọc không bị reset, sau đó bấm Xác nhận và kiểm tra đúng dữ liệu của **`Mẫu #3`** được áp dụng.
+>    - **Quy tắc Code Review bắt buộc trước khi bàn giao QC:** Tuyệt đối cấm khai báo `prop = []` hoặc `prop = {}` trên chữ ký React Component khi prop đó tham gia vào `useEffect` / `useMemo`; bắt buộc dùng hằng số đóng băng cấp module `const EMPTY_ARRAY = Object.freeze([]);` và khóa khởi tạo theo khóa nguyên thủy (`open`, `cls?.id`, `actor?.id`).
+

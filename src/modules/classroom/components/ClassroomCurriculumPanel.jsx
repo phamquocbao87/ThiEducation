@@ -32,6 +32,7 @@ import {
   RightOutlined,
   RocketOutlined,
   SafetyCertificateOutlined,
+  SaveOutlined,
   UploadOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
@@ -64,6 +65,12 @@ import {
   formatHumanDuration,
   getPrepStatusMeta,
 } from '../../lesson-reader';
+import {
+  BulkApplyLessonVaultModal,
+  LessonPlanVaultPickerModal,
+  QuickSessionTemplateBar,
+  SaveSessionToVaultModal,
+} from '../../../shared/lesson-vault';
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -82,6 +89,7 @@ export const ClassroomCurriculumPanel = ({
   onOpenCourseUpload,
   onDeleteCourseMaterial,
   lessonPlanOnly = false,
+  onSessionPlansMutated = null,
 }) => {
   const { t, isEnglish } = useLanguage();
   const isMobile = useIsMobile();
@@ -89,6 +97,11 @@ export const ClassroomCurriculumPanel = ({
   const [privatePreviewMaterial, setPrivatePreviewMaterial] = useState(null);
   const [sessionNotesMap, setSessionNotesMap] = useState({});
   const [hubEmbedState, setHubEmbedState] = useState({ url: '', title: '', badge: '' });
+  const [localAppliedPlansMap, setLocalAppliedPlansMap] = useState({});
+  const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
+  const [saveToVaultPlan, setSaveToVaultPlan] = useState(null);
+  const [bulkVaultOpen, setBulkVaultOpen] = useState(false);
+  const [vaultRefreshTick, setVaultRefreshTick] = useState(0);
 
   const canProjectHubInClass = canManageLessonHubActivities(userRole);
 
@@ -146,7 +159,7 @@ export const ClassroomCurriculumPanel = ({
     } catch (err) {
       message.error(
         err?.message ||
-          (isEnglish ? 'Unable to open LAK Hub activity' : 'Không thể mở bài tập tương tác LAK Hub')
+        (isEnglish ? 'Unable to open LAK Hub activity' : 'Không thể mở bài tập tương tác LAK Hub')
       );
     }
   };
@@ -180,23 +193,41 @@ export const ClassroomCurriculumPanel = ({
       .then((map) => {
         if (mounted) setSessionNotesMap(map || {});
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       mounted = false;
     };
   }, [cls?.id, currentUser?.id, currentUser?.code, currentUser?.role, userRole]);
 
+  useEffect(() => {
+    setLocalAppliedPlansMap({});
+  }, [cls?.id]);
+
+  const effectiveLessonPlans = useMemo(
+    () => ({ ...(lessonPlans || {}), ...localAppliedPlansMap }),
+    [lessonPlans, localAppliedPlansMap]
+  );
+
+  const vaultClassContext = useMemo(
+    () => (cls ? { ...cls, lessonPlans: effectiveLessonPlans } : null),
+    [cls, effectiveLessonPlans]
+  );
+  const vaultActor = useMemo(
+    () => currentUser || { role: userRole },
+    [currentUser, userRole]
+  );
+
   // Học viên chỉ thấy các buổi READY (ẩn bản nháp DRAFT của giáo viên)
   const visibleLessonPlans = useMemo(() => {
-    if (!isStudent) return lessonPlans || {};
+    if (!isStudent) return effectiveLessonPlans;
     const filtered = {};
-    Object.entries(lessonPlans || {}).forEach(([k, p]) => {
+    Object.entries(effectiveLessonPlans).forEach(([k, p]) => {
       if (p && p.status !== LESSON_PLAN_STATUS.DRAFT) {
         filtered[k] = p;
       }
     });
     return filtered;
-  }, [lessonPlans, isStudent]);
+  }, [effectiveLessonPlans, isStudent]);
 
   // 2. Danh sách toàn bộ các số buổi (kết hợp các buổi đã soạn và toàn bộ TKB)
   const allSessionIndices = useMemo(() => {
@@ -248,7 +279,7 @@ export const ClassroomCurriculumPanel = ({
       .then((logs) => {
         if (mounted && logs) setReadingLogsMap(logs);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       mounted = false;
     };
@@ -443,12 +474,44 @@ export const ClassroomCurriculumPanel = ({
           </div>
 
           {isTeacherOrAcademic && (
-            <Space orientation="horizontal" size="small" wrap>
+            <Space orientation="horizontal" size="small" wrap style={isMobile ? { width: '100%' } : undefined}>
+              <Button
+                icon={<BookOutlined />}
+                data-testid="btn-classroom-open-vault-picker"
+                style={{
+                  borderRadius: 8,
+                  borderColor: '#93c5fd',
+                  color: '#1d4ed8',
+                  fontWeight: 600,
+                  minHeight: isMobile ? 40 : 34,
+                  flex: isMobile ? '1 1 auto' : undefined,
+                }}
+                onClick={() => setVaultPickerOpen(true)}
+              >
+                {isEnglish ? 'Choose from Vault' : 'Chọn Từ Kho Mẫu'}
+              </Button>
+              <Button
+                icon={<RocketOutlined />}
+                data-testid="btn-classroom-bulk-apply-vault"
+                style={{
+                  borderRadius: 8,
+                  minHeight: isMobile ? 40 : 34,
+                  flex: isMobile ? '1 1 auto' : undefined,
+                }}
+                onClick={() => setBulkVaultOpen(true)}
+              >
+                {isEnglish ? 'Bulk Apply Pack' : 'Áp Lộ Trình Mẫu'}
+              </Button>
               <Button
                 type="primary"
                 icon={<EditOutlined />}
                 data-testid="btn-open-lesson-editor"
-                style={{ borderRadius: 8, fontWeight: 600 }}
+                style={{
+                  borderRadius: 8,
+                  fontWeight: 600,
+                  minHeight: isMobile ? 40 : 34,
+                  flex: isMobile ? '1 1 auto' : undefined,
+                }}
                 onClick={() => onOpenEditor?.(realPlan ? realPlan : selectedSession)}
               >
                 {realPlan
@@ -458,7 +521,11 @@ export const ClassroomCurriculumPanel = ({
               <Button
                 icon={<PlusOutlined />}
                 data-testid="btn-add-session-plan"
-                style={{ borderRadius: 8 }}
+                style={{
+                  borderRadius: 8,
+                  minHeight: isMobile ? 40 : 34,
+                  flex: isMobile ? '1 1 auto' : undefined,
+                }}
                 onClick={() => {
                   const maxIndex = Math.max(...allSessionIndices, 0);
                   onOpenEditor?.(maxIndex + 1);
@@ -680,6 +747,15 @@ export const ClassroomCurriculumPanel = ({
               </Space>
 
               <Space orientation="horizontal" size="small" wrap>
+                {!isStudent && realPlan.sourceTemplateCode && (
+                  <Tag
+                    color="blue"
+                    data-testid="session-source-template-tag"
+                    style={{ margin: 0, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}
+                  >
+                    📌 {realPlan.sourceTemplateCode}
+                  </Tag>
+                )}
                 {(realPlan.date || selectedSched?.date) && (
                   <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
                     📅 {isEnglish ? 'Date: ' : 'Ngày: '}{realPlan.date || selectedSched?.date}
@@ -690,6 +766,17 @@ export const ClassroomCurriculumPanel = ({
                     ? (isEnglish ? '🟢 Ready (Visible)' : '🟢 Sẵn Sàng (Học viên thấy)')
                     : (isEnglish ? '✏️ Draft (Teacher only)' : '✏️ Bản Nháp (Đang soạn dở)')}
                 </Tag>
+                {!isStudent && isTeacherOrAcademic && (
+                  <Button
+                    size="small"
+                    icon={<SaveOutlined />}
+                    data-testid="btn-save-session-to-vault"
+                    onClick={() => setSaveToVaultPlan({ ...realPlan, sessionIndex: selectedSession })}
+                    style={{ borderRadius: 6, fontSize: 11, whiteSpace: 'nowrap' }}
+                  >
+                    {isEnglish ? 'Save to Vault' : 'Lưu Kho Mẫu'}
+                  </Button>
+                )}
               </Space>
             </div>
 
@@ -850,8 +937,8 @@ export const ClassroomCurriculumPanel = ({
                   {(() => {
                     const visibleAttachedMaterials = Array.isArray(realPlan.attachedMaterials)
                       ? realPlan.attachedMaterials.filter(
-                          (m) => m && (!isStudent || m.matchScope !== 'PRIVATE_VAULT')
-                        )
+                        (m) => m && (!isStudent || m.matchScope !== 'PRIVATE_VAULT')
+                      )
                       : [];
                     if (visibleAttachedMaterials.length === 0) return null;
                     const handleOpenAttachedMaterial = (mat) => {
@@ -866,118 +953,120 @@ export const ClassroomCurriculumPanel = ({
                       });
                     };
                     return (
-                    <div
-                      data-testid="lesson-plan-attached-materials"
-                      style={{
-                        backgroundColor: '#faf5ff',
-                        border: '1px solid #d8b4fe',
-                        borderRadius: 8,
-                        padding: 12,
-                      }}
-                    >
-                      <Text strong style={{ fontSize: 12, color: '#6b21a8', display: 'block', marginBottom: 6 }}>
-                        📎 {isEnglish
-                          ? `Attached Session Materials (${visibleAttachedMaterials.length}):`
-                          : `Tài Liệu Đính Kèm Buổi Học (${visibleAttachedMaterials.length}):`}
-                      </Text>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        {visibleAttachedMaterials.map((mat, idx) => (
-                          <div
-                            key={`${mat.id || idx}_${idx}`}
-                            data-testid={`classroom-attached-material-${mat.id || idx}`}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              flexWrap: 'wrap',
-                              gap: 8,
-                              padding: '7px 10px',
-                              borderRadius: 8,
-                              backgroundColor: '#ffffff',
-                              border: '1px solid #d8b4fe',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0, flex: 1 }}>
-                              <Tag
-                                color={mat.matchScope === 'PRIVATE_VAULT' ? 'geekblue' : mat.type === 'AUDIO' ? 'orange' : 'purple'}
-                                style={{ margin: 0, fontSize: 10, fontWeight: 700 }}
-                              >
-                                {mat.matchScope === 'PRIVATE_VAULT' ? (isEnglish ? 'INTERNAL' : 'NỘI BỘ') : (mat.type || 'PDF')}
-                              </Tag>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenAttachedMaterial(mat)}
-                                data-testid={`btn-classroom-preview-material-${mat.id || idx}`}
-                                style={{
-                                  background: 'none',
-                                  border: 'none',
-                                  padding: 0,
-                                  cursor: 'pointer',
-                                  color: '#581c87',
-                                  fontSize: 12,
-                                  fontWeight: 700,
-                                  textAlign: 'left',
-                                }}
-                              >
-                                {mat.title}
-                              </button>
-                            </div>
-                            <Space size={6} wrap>
-                              {isStudent && (() => {
-                                const matLog = activeReadingLog?.materialLogs?.[String(mat.id)] || null;
-                                const matSec = Number(matLog?.activeSeconds) || 0;
-                                const matDone = Boolean(matLog?.completed);
-                                return (
-                                  <Tag
-                                    color={matDone ? 'success' : matSec > 0 ? 'warning' : 'default'}
-                                    style={{ margin: 0, fontSize: 10, fontWeight: 700 }}
-                                  >
-                                    {matDone
-                                      ? `✅ ${formatHumanDuration(matSec, isEnglish)}`
-                                      : matSec > 0
-                                      ? `🟡 ${formatHumanDuration(matSec, isEnglish)}`
-                                      : isEnglish
-                                      ? '⚪ Not viewed'
-                                      : '⚪ Chưa xem'}
-                                  </Tag>
-                                );
-                              })()}
-                              {mat.pageLocation && (
+                      <div
+                        data-testid="lesson-plan-attached-materials"
+                        style={{
+                          backgroundColor: '#faf5ff',
+                          border: '1px solid #d8b4fe',
+                          borderRadius: 8,
+                          padding: 12,
+                        }}
+                      >
+                        <Text strong style={{ fontSize: 12, color: '#6b21a8', display: 'block', marginBottom: 6 }}>
+                          📎 {isEnglish
+                            ? `Attached Session Materials (${visibleAttachedMaterials.length}):`
+                            : `Tài Liệu Đính Kèm Buổi Học (${visibleAttachedMaterials.length}):`}
+                        </Text>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {visibleAttachedMaterials.map((mat, idx) => (
+                            <div
+                              key={`${mat.id || idx}_${idx}`}
+                              data-testid={`classroom-attached-material-${mat.id || idx}`}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: 8,
+                                padding: '7px 10px',
+                                borderRadius: 8,
+                                backgroundColor: '#ffffff',
+                                border: '1px solid #d8b4fe',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 160, flex: '1 1 200px' }}>
                                 <Tag
-                                  color="gold"
+                                  color={mat.matchScope === 'PRIVATE_VAULT' ? 'geekblue' : mat.type === 'AUDIO' ? 'orange' : 'purple'}
+                                  style={{ margin: 0, fontSize: 10, fontWeight: 700, flexShrink: 0, whiteSpace: 'nowrap' }}
+                                >
+                                  {mat.matchScope === 'PRIVATE_VAULT' ? (isEnglish ? 'INTERNAL' : 'NỘI BỘ') : (mat.type || 'PDF')}
+                                </Tag>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenAttachedMaterial(mat)}
+                                  data-testid={`btn-classroom-preview-material-${mat.id || idx}`}
                                   style={{
-                                    margin: 0,
-                                    fontSize: 11,
+                                    background: 'none',
+                                    border: 'none',
+                                    padding: 0,
+                                    cursor: 'pointer',
+                                    color: '#581c87',
+                                    fontSize: 12,
                                     fontWeight: 700,
-                                    color: '#92400e',
-                                    borderRadius: 6,
+                                    textAlign: 'left',
+                                    wordBreak: 'break-word',
+                                    lineHeight: 1.35,
                                   }}
                                 >
-                                  📍 {mat.pageLocation}
-                                </Tag>
-                              )}
-                              <Button
-                                size="small"
-                                type="primary"
-                                ghost
-                                icon={<EyeOutlined />}
-                                onClick={() => handleOpenAttachedMaterial(mat)}
-                                data-testid={`btn-classroom-preview-btn-${mat.id || idx}`}
-                                style={{
-                                  borderColor: '#7e22ce',
-                                  color: '#7e22ce',
-                                  borderRadius: 6,
-                                  fontWeight: 600,
-                                  fontSize: 11,
-                                }}
-                              >
-                                {isEnglish ? 'Preview' : 'Xem trước'}
-                              </Button>
-                            </Space>
-                          </div>
-                        ))}
+                                  {mat.title}
+                                </button>
+                              </div>
+                              <Space size={6} wrap>
+                                {isStudent && (() => {
+                                  const matLog = activeReadingLog?.materialLogs?.[String(mat.id)] || null;
+                                  const matSec = Number(matLog?.activeSeconds) || 0;
+                                  const matDone = Boolean(matLog?.completed);
+                                  return (
+                                    <Tag
+                                      color={matDone ? 'success' : matSec > 0 ? 'warning' : 'default'}
+                                      style={{ margin: 0, fontSize: 10, fontWeight: 700 }}
+                                    >
+                                      {matDone
+                                        ? `✅ ${formatHumanDuration(matSec, isEnglish)}`
+                                        : matSec > 0
+                                          ? `🟡 ${formatHumanDuration(matSec, isEnglish)}`
+                                          : isEnglish
+                                            ? '⚪ Not viewed'
+                                            : '⚪ Chưa xem'}
+                                    </Tag>
+                                  );
+                                })()}
+                                {mat.pageLocation && (
+                                  <Tag
+                                    color="gold"
+                                    style={{
+                                      margin: 0,
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      color: '#92400e',
+                                      borderRadius: 6,
+                                    }}
+                                  >
+                                    📍 {mat.pageLocation}
+                                  </Tag>
+                                )}
+                                <Button
+                                  size="small"
+                                  type="primary"
+                                  ghost
+                                  icon={<EyeOutlined />}
+                                  onClick={() => handleOpenAttachedMaterial(mat)}
+                                  data-testid={`btn-classroom-preview-btn-${mat.id || idx}`}
+                                  style={{
+                                    borderColor: '#7e22ce',
+                                    color: '#7e22ce',
+                                    borderRadius: 6,
+                                    fontWeight: 600,
+                                    fontSize: 11,
+                                  }}
+                                >
+                                  {isEnglish ? 'Preview' : 'Xem trước'}
+                                </Button>
+                              </Space>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    </div>
                     );
                   })()}
 
@@ -1140,17 +1229,44 @@ export const ClassroomCurriculumPanel = ({
             </div>
 
             {isTeacherOrAcademic ? (
-              <Button
-                type="primary"
-                icon={<EditOutlined />}
-                data-testid="btn-prepare-this-session-plan"
-                style={{ borderRadius: 8, height: 38, padding: '0 20px', fontWeight: 600 }}
-                onClick={() => onOpenEditor?.(selectedSession)}
-              >
-                {isEnglish
-                  ? `Prepare Lesson Plan for Session ${selectedSession}`
-                  : `Soạn Giáo Án Cho Buổi ${selectedSession}`}
-              </Button>
+              <>
+                <Button
+                  type="primary"
+                  icon={<EditOutlined />}
+                  data-testid="btn-prepare-this-session-plan"
+                  style={{
+                    borderRadius: 8,
+                    minHeight: 42,
+                    height: 'auto',
+                    padding: '8px 20px',
+                    fontWeight: 600,
+                    whiteSpace: 'normal',
+                    lineHeight: 1.35,
+                  }}
+                  onClick={() => onOpenEditor?.(selectedSession)}
+                >
+                  {isEnglish
+                    ? `Prepare Lesson Plan for Session ${selectedSession}`
+                    : `Soạn Giáo Án Cho Buổi ${selectedSession}`}
+                </Button>
+
+                <QuickSessionTemplateBar
+                  cls={vaultClassContext}
+                  sessionIndex={selectedSession}
+                  scheduledDate={selectedSched?.date || ''}
+                  currentUser={vaultActor}
+                  isEnglish={isEnglish}
+                  refreshTrigger={vaultRefreshTick}
+                  onOpenVaultBrowser={() => setVaultPickerOpen(true)}
+                  onApplied={(savedPlan) => {
+                    setLocalAppliedPlansMap((prev) => ({
+                      ...prev,
+                      [selectedSession]: savedPlan,
+                    }));
+                    onSessionPlansMutated?.(cls?.id, { [selectedSession]: savedPlan });
+                  }}
+                />
+              </>
             ) : (
               <div style={{ fontSize: 12, color: '#94a3b8', maxWidth: 460, margin: '0 auto' }}>
                 {isEnglish
@@ -1176,278 +1292,332 @@ export const ClassroomCurriculumPanel = ({
             isMobile={isMobile}
           />
         )}
+
+        {isTeacherOrAcademic && (
+          <>
+            <LessonPlanVaultPickerModal
+              open={vaultPickerOpen}
+              mode="apply_session"
+              cls={vaultClassContext}
+              sessionIndex={selectedSession}
+              currentUser={vaultActor}
+              isEnglish={isEnglish}
+              onCancel={() => setVaultPickerOpen(false)}
+              onAppliedToSession={(savedPlan, _classId, targetIdx) => {
+                const idx = Number(targetIdx) || selectedSession;
+                setLocalAppliedPlansMap((prev) => ({ ...prev, [idx]: savedPlan }));
+                onSessionPlansMutated?.(cls?.id, { [idx]: savedPlan });
+                setVaultPickerOpen(false);
+                if (idx !== selectedSession) {
+                  handleSelectSession(idx);
+                }
+              }}
+            />
+
+            <SaveSessionToVaultModal
+              open={Boolean(saveToVaultPlan)}
+              cls={cls}
+              planData={saveToVaultPlan}
+              currentUser={vaultActor}
+              isEnglish={isEnglish}
+              onCancel={() => setSaveToVaultPlan(null)}
+              onSaved={() => {
+                setSaveToVaultPlan(null);
+                setVaultRefreshTick((n) => n + 1);
+              }}
+            />
+
+            <BulkApplyLessonVaultModal
+              open={bulkVaultOpen}
+              cls={vaultClassContext}
+              currentUser={vaultActor}
+              isEnglish={isEnglish}
+              onCancel={() => setBulkVaultOpen(false)}
+              onBulkApplied={(res) => {
+                if (res?.appliedPlansMap) {
+                  setLocalAppliedPlansMap((prev) => ({
+                    ...prev,
+                    ...res.appliedPlansMap,
+                  }));
+                  onSessionPlansMutated?.(cls?.id, res.appliedPlansMap);
+                }
+                setBulkVaultOpen(false);
+              }}
+            />
+          </>
+        )}
       </Card>
 
       {!lessonPlanOnly && (
         <>
-      {/* 2. Course Program Curriculum Vault (100% Real Course Data) */}
-      <Card
-        id="curriculum-vault"
-        data-testid="course-program-vault"
-        style={{ borderRadius: 16, borderColor: '#d9d9d9', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}
-        bodyStyle={{ padding: 20 }}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16, borderBottom: '1px solid #f0f0f0', paddingBottom: 12 }}>
-          <div>
-            <Space orientation="horizontal" size="small">
-              <Title level={5} style={{ margin: 0, fontWeight: 700 }}>
-                📁 {isEnglish ? 'Course Program Vault' : 'Kho Giáo Trình Gốc Của Khóa Học'}
-              </Title>
-              <Tag color="purple" style={{ borderRadius: 6, fontWeight: 700, whiteSpace: 'nowrap' }} data-testid="course-vault-level-tag">
-                {parentCourseLevel || cls?.courseLevel || cls?.level || 'WONDERS-G5'}
-              </Tag>
-            </Space>
-            <Paragraph type="secondary" style={{ margin: '4px 0 0 0', fontSize: 12 }}>
-              ⚡ <strong>{isEnglish ? 'Course Inheritance:' : 'Tự động kế thừa cho tất cả các lớp:'}</strong>{' '}
-              {isEnglish
-                ? 'Textbooks and materials uploaded to the parent course program are automatically available to all classes and teachers.'
-                : 'Tài liệu giáo trình tải lên Khóa học cấp cha sẽ tự động hiển thị cho mọi giáo viên và học viên của các lớp thuộc khóa học này.'}
-            </Paragraph>
-            <div style={{ marginTop: 6, fontSize: 12, color: '#334155' }}>
-              📚 <strong>{isEnglish ? 'Core Textbook: ' : 'Bộ giáo trình chính: '}</strong>
-              <span style={{ color: '#1d39c4', fontWeight: 600 }}>
-                {cls?.curriculumTextbooks || 'McGraw-Hill Wonders Literature Anthology & Reading/Writing Companion'}
-              </span>
-            </div>
-          </div>
+          {/* 2. Course Program Curriculum Vault (100% Real Course Data) */}
+          <Card
+            id="curriculum-vault"
+            data-testid="course-program-vault"
+            style={{ borderRadius: 16, borderColor: '#d9d9d9', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}
+            bodyStyle={{ padding: 20 }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16, borderBottom: '1px solid #f0f0f0', paddingBottom: 12 }}>
+              <div>
+                <Space orientation="horizontal" size="small">
+                  <Title level={5} style={{ margin: 0, fontWeight: 700 }}>
+                    📁 {isEnglish ? 'Course Program Vault' : 'Kho Giáo Trình Gốc Của Khóa Học'}
+                  </Title>
+                  <Tag color="purple" style={{ borderRadius: 6, fontWeight: 700, whiteSpace: 'nowrap' }} data-testid="course-vault-level-tag">
+                    {parentCourseLevel || cls?.courseLevel || cls?.level || 'WONDERS-G5'}
+                  </Tag>
+                </Space>
+                <Paragraph type="secondary" style={{ margin: '4px 0 0 0', fontSize: 12 }}>
+                  ⚡ <strong>{isEnglish ? 'Course Inheritance:' : 'Tự động kế thừa cho tất cả các lớp:'}</strong>{' '}
+                  {isEnglish
+                    ? 'Textbooks and materials uploaded to the parent course program are automatically available to all classes and teachers.'
+                    : 'Tài liệu giáo trình tải lên Khóa học cấp cha sẽ tự động hiển thị cho mọi giáo viên và học viên của các lớp thuộc khóa học này.'}
+                </Paragraph>
+                <div style={{ marginTop: 6, fontSize: 12, color: '#334155' }}>
+                  📚 <strong>{isEnglish ? 'Core Textbook: ' : 'Bộ giáo trình chính: '}</strong>
+                  <span style={{ color: '#1d39c4', fontWeight: 600 }}>
+                    {cls?.curriculumTextbooks || 'McGraw-Hill Wonders Literature Anthology & Reading/Writing Companion'}
+                  </span>
+                </div>
+              </div>
 
-          {canManageCourseVault && (
-            <Button
-              type="primary"
-              icon={<UploadOutlined />}
-              style={{
-                backgroundColor: '#722ed1',
-                borderColor: '#722ed1',
-                borderRadius: 8,
-                fontWeight: 600,
-                minHeight: 40,
-                width: isMobile ? '100%' : 'auto',
-              }}
-              onClick={onOpenCourseUpload}
-              data-testid="btn-academic-upload-course-vault"
-            >
-              {isMobile
-                ? isEnglish
-                  ? 'Upload Video / Material'
-                  : 'Tải Lên Video / Học Liệu'
-                : isEnglish
-                ? 'Upload Video / Course Material'
-                : 'Tải Lên Video / Giáo Trình Khóa Học'}
-            </Button>
-          )}
-        </div>
-
-        {allMaterials.length === 0 ? (
-          <div style={{ padding: '32px 16px', textAlign: 'center', backgroundColor: '#fafafa', borderRadius: 12, border: '1px dashed #d9d9d9' }} data-testid="empty-course-vault">
-            <FolderOpenOutlined style={{ fontSize: 36, color: '#bfbfbf', marginBottom: 8 }} />
-            <div style={{ fontWeight: 600, fontSize: 13, color: '#475569', marginBottom: 4 }}>
-              {isEnglish ? 'No digital course materials or videos uploaded yet' : 'Chưa có tệp giáo trình số hoặc video bài giảng nào được tải lên cho Khóa học'}
-            </div>
-            <div style={{ fontSize: 12, color: '#94a3b8', maxWidth: 440, margin: '0 auto' }}>
-              {isEnglish
-                ? 'Academic coordinators can upload instructional videos, PDF textbooks, slides, or audio files using the button above.'
-                : 'Giáo vụ có thể nhấn nút "Tải Lên Video / Giáo Trình Khóa Học" bên trên để đồng bộ tài liệu vào toàn bộ các lớp.'}
-            </div>
-          </div>
-        ) : (
-          <Row gutter={[12, 12]}>
-            {allMaterials.map((item) => (
-              <Col xs={24} sm={12} md={8} key={item.id}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  data-testid={`course-vault-card-${item.id}`}
-                  onClick={() =>
-                    setPreviewMaterial({
-                      ...item,
-                      courseName: cls?.courseName || cls?.name || '',
-                      _enableSessionTracking: false,
-                    })
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setPreviewMaterial({
-                        ...item,
-                        courseName: cls?.courseName || cls?.name || '',
-                        _enableSessionTracking: false,
-                      });
-                    }
-                  }}
+              {canManageCourseVault && (
+                <Button
+                  type="primary"
+                  icon={<UploadOutlined />}
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    padding: '10px 12px',
-                    borderRadius: 10,
-                    border: item.type === 'VIDEO' ? '1px solid #c4b5fd' : '1px solid #d3adf7',
-                    backgroundColor: item.type === 'VIDEO' ? '#f5f3ff' : '#f9f0ff',
-                    color: '#262626',
-                    transition: 'all 0.2s ease',
-                    cursor: 'pointer',
-                    minHeight: 52,
+                    backgroundColor: '#722ed1',
+                    borderColor: '#722ed1',
+                    borderRadius: 8,
+                    fontWeight: 600,
+                    minHeight: 40,
+                    width: isMobile ? '100%' : 'auto',
                   }}
-                  className="curriculum-drive-link-card"
+                  onClick={onOpenCourseUpload}
+                  data-testid="btn-academic-upload-course-vault"
                 >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      minWidth: 0,
-                      flex: 1,
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: 18,
-                        color: item.accentColor || '#722ed1',
-                        flexShrink: 0,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                      }}
-                    >
-                      {item.icon}
-                    </span>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <Text
-                        strong
-                        title={item.title}
-                        style={{
-                          fontSize: 12.5,
-                          display: 'block',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {item.title}
-                      </Text>
-                      <Space size={4} style={{ marginTop: 2 }}>
-                        <Tag
-                          color={item.badgeColor || 'purple'}
-                          style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 5px', fontWeight: 700 }}
-                        >
-                          {item.badgeLabel}
-                        </Tag>
-                        {item.fileSize && (
-                          <Text type="secondary" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
-                            {item.fileSize}
-                          </Text>
-                        )}
-                      </Space>
-                    </div>
-                  </div>
+                  {isMobile
+                    ? isEnglish
+                      ? 'Upload Video / Material'
+                      : 'Tải Lên Video / Học Liệu'
+                    : isEnglish
+                      ? 'Upload Video / Course Material'
+                      : 'Tải Lên Video / Giáo Trình Khóa Học'}
+                </Button>
+              )}
+            </div>
 
-                  <Space size={4} style={{ flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                    <Tooltip title={isEnglish ? 'Preview Full-Screen' : 'Xem trực tiếp trong App'}>
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={item.type === 'VIDEO' ? <PlayCircleOutlined /> : <EyeOutlined />}
-                        data-testid={`btn-preview-course-material-${item.id}`}
-                        onClick={() =>
+            {allMaterials.length === 0 ? (
+              <div style={{ padding: '32px 16px', textAlign: 'center', backgroundColor: '#fafafa', borderRadius: 12, border: '1px dashed #d9d9d9' }} data-testid="empty-course-vault">
+                <FolderOpenOutlined style={{ fontSize: 36, color: '#bfbfbf', marginBottom: 8 }} />
+                <div style={{ fontWeight: 600, fontSize: 13, color: '#475569', marginBottom: 4 }}>
+                  {isEnglish ? 'No digital course materials or videos uploaded yet' : 'Chưa có tệp giáo trình số hoặc video bài giảng nào được tải lên cho Khóa học'}
+                </div>
+                <div style={{ fontSize: 12, color: '#94a3b8', maxWidth: 440, margin: '0 auto' }}>
+                  {isEnglish
+                    ? 'Academic coordinators can upload instructional videos, PDF textbooks, slides, or audio files using the button above.'
+                    : 'Giáo vụ có thể nhấn nút "Tải Lên Video / Giáo Trình Khóa Học" bên trên để đồng bộ tài liệu vào toàn bộ các lớp.'}
+                </div>
+              </div>
+            ) : (
+              <Row gutter={[12, 12]}>
+                {allMaterials.map((item) => (
+                  <Col xs={24} sm={12} md={8} key={item.id}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      data-testid={`course-vault-card-${item.id}`}
+                      onClick={() =>
+                        setPreviewMaterial({
+                          ...item,
+                          courseName: cls?.courseName || cls?.name || '',
+                          _enableSessionTracking: false,
+                        })
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
                           setPreviewMaterial({
                             ...item,
                             courseName: cls?.courseName || cls?.name || '',
                             _enableSessionTracking: false,
-                          })
+                          });
                         }
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        border: item.type === 'VIDEO' ? '1px solid #c4b5fd' : '1px solid #d3adf7',
+                        backgroundColor: item.type === 'VIDEO' ? '#f5f3ff' : '#f9f0ff',
+                        color: '#262626',
+                        transition: 'all 0.2s ease',
+                        cursor: 'pointer',
+                        minHeight: 52,
+                      }}
+                      className="curriculum-drive-link-card"
+                    >
+                      <div
                         style={{
-                          color: item.accentColor || '#722ed1',
-                          minWidth: 32,
-                          minHeight: 32,
-                          borderRadius: 6,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          minWidth: 0,
+                          flex: 1,
                         }}
-                      />
-                    </Tooltip>
-
-                    {canManageCourseVault && typeof onDeleteCourseMaterial === 'function' && (
-                      <Popconfirm
-                        title={
-                          isEnglish
-                            ? 'Remove from Course Program Vault?'
-                            : 'Xoá học liệu này khỏi Kho Khóa Học?'
-                        }
-                        description={
-                          isEnglish
-                            ? 'This will remove the item from all classes sharing this course.'
-                            : 'Học liệu sẽ được gỡ đồng bộ khỏi tất cả các lớp thuộc khóa học này.'
-                        }
-                        okText={isEnglish ? 'Delete' : 'Xoá ngay'}
-                        cancelText={isEnglish ? 'Cancel' : 'Hủy'}
-                        okButtonProps={{ danger: true, 'data-testid': `btn-confirm-delete-course-material-${item.id}` }}
-                        onConfirm={() => onDeleteCourseMaterial(item.id)}
                       >
-                        <Tooltip title={isEnglish ? 'Delete' : 'Xoá khỏi khóa học'}>
+                        <span
+                          style={{
+                            fontSize: 18,
+                            color: item.accentColor || '#722ed1',
+                            flexShrink: 0,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                          }}
+                        >
+                          {item.icon}
+                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <Text
+                            strong
+                            title={item.title}
+                            style={{
+                              fontSize: 12.5,
+                              display: 'block',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {item.title}
+                          </Text>
+                          <Space size={4} style={{ marginTop: 2 }}>
+                            <Tag
+                              color={item.badgeColor || 'purple'}
+                              style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 5px', fontWeight: 700 }}
+                            >
+                              {item.badgeLabel}
+                            </Tag>
+                            {item.fileSize && (
+                              <Text type="secondary" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
+                                {item.fileSize}
+                              </Text>
+                            )}
+                          </Space>
+                        </div>
+                      </div>
+
+                      <Space size={4} style={{ flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                        <Tooltip title={isEnglish ? 'Preview Full-Screen' : 'Xem trực tiếp trong App'}>
                           <Button
                             size="small"
                             type="text"
-                            danger
-                            icon={<DeleteOutlined />}
-                            data-testid={`btn-delete-course-material-${item.id}`}
+                            icon={item.type === 'VIDEO' ? <PlayCircleOutlined /> : <EyeOutlined />}
+                            data-testid={`btn-preview-course-material-${item.id}`}
+                            onClick={() =>
+                              setPreviewMaterial({
+                                ...item,
+                                courseName: cls?.courseName || cls?.name || '',
+                                _enableSessionTracking: false,
+                              })
+                            }
                             style={{
+                              color: item.accentColor || '#722ed1',
                               minWidth: 32,
                               minHeight: 32,
                               borderRadius: 6,
                             }}
                           />
                         </Tooltip>
-                      </Popconfirm>
-                    )}
-                  </Space>
-                </div>
-              </Col>
-            ))}
-          </Row>
-        )}
-      </Card>
 
-      {/* 3. Danh Sách Tổng Hợp Recording Riêng Của Lớp Học Này (Cô lập 100% theo cls.id) */}
-      <div style={{ marginTop: 16 }}>
-        <ClassRecordingsDirectoryCard
-          fixedClass={{
-            ...cls,
-            courseLevel: parentCourseLevel || cls?.courseLevel || cls?.level || '',
-          }}
-          allRecordings={classRecordings}
-          currentUser={currentUser}
-          onWatchRecording={(rec) =>
-            setPreviewMaterial({
-              ...rec,
-              courseName: cls?.courseName || cls?.name || '',
-              _enableSessionTracking: false,
-            })
-          }
-          onOpenUploadRecording={(clsObj, isoDate) =>
-            setRecordingUploadTarget({ clsObj, isoDate: isoDate || '' })
-          }
-          onDeleteRecording={onDeleteClassRecording}
-          testIdPrefix="classroom-recordings-dir"
-        />
-      </div>
+                        {canManageCourseVault && typeof onDeleteCourseMaterial === 'function' && (
+                          <Popconfirm
+                            title={
+                              isEnglish
+                                ? 'Remove from Course Program Vault?'
+                                : 'Xoá học liệu này khỏi Kho Khóa Học?'
+                            }
+                            description={
+                              isEnglish
+                                ? 'This will remove the item from all classes sharing this course.'
+                                : 'Học liệu sẽ được gỡ đồng bộ khỏi tất cả các lớp thuộc khóa học này.'
+                            }
+                            okText={isEnglish ? 'Delete' : 'Xoá ngay'}
+                            cancelText={isEnglish ? 'Cancel' : 'Hủy'}
+                            okButtonProps={{ danger: true, 'data-testid': `btn-confirm-delete-course-material-${item.id}` }}
+                            onConfirm={() => onDeleteCourseMaterial(item.id)}
+                          >
+                            <Tooltip title={isEnglish ? 'Delete' : 'Xoá khỏi khóa học'}>
+                              <Button
+                                size="small"
+                                type="text"
+                                danger
+                                icon={<DeleteOutlined />}
+                                data-testid={`btn-delete-course-material-${item.id}`}
+                                style={{
+                                  minWidth: 32,
+                                  minHeight: 32,
+                                  borderRadius: 6,
+                                }}
+                              />
+                            </Tooltip>
+                          </Popconfirm>
+                        )}
+                      </Space>
+                    </div>
+                  </Col>
+                ))}
+              </Row>
+            )}
+          </Card>
 
-      {/* Modal Upload Recording trực tiếp cho Lớp học hiện tại */}
-      <SessionRecordingUploadModal
-        open={Boolean(recordingUploadTarget)}
-        classData={{
-          id: cls?.id,
-          name: cls?.name,
-          courseId: cls?.courseId || 'ALL',
-          courseName: cls?.courseName || '',
-          courseLevel: parentCourseLevel || cls?.courseLevel || cls?.level || '',
-          teacherId: cls?.teacherId || '',
-          teacherName: cls?.teacherName || '',
-        }}
-        initialSessionDate={recordingUploadTarget?.isoDate || ''}
-        currentUser={currentUser || { role: userRole }}
-        onClose={() => setRecordingUploadTarget(null)}
-        onSuccess={(savedRec) => {
-          onClassRecordingUploaded?.(savedRec);
-          setRecordingUploadTarget(null);
-        }}
-      />
+          {/* 3. Danh Sách Tổng Hợp Recording Riêng Của Lớp Học Này (Cô lập 100% theo cls.id) */}
+          <div style={{ marginTop: 16 }}>
+            <ClassRecordingsDirectoryCard
+              fixedClass={{
+                ...cls,
+                courseLevel: parentCourseLevel || cls?.courseLevel || cls?.level || '',
+              }}
+              allRecordings={classRecordings}
+              currentUser={currentUser}
+              onWatchRecording={(rec) =>
+                setPreviewMaterial({
+                  ...rec,
+                  courseName: cls?.courseName || cls?.name || '',
+                  _enableSessionTracking: false,
+                })
+              }
+              onOpenUploadRecording={(clsObj, isoDate) =>
+                setRecordingUploadTarget({ clsObj, isoDate: isoDate || '' })
+              }
+              onDeleteRecording={onDeleteClassRecording}
+              testIdPrefix="classroom-recordings-dir"
+            />
+          </div>
+
+          {/* Modal Upload Recording trực tiếp cho Lớp học hiện tại */}
+          <SessionRecordingUploadModal
+            open={Boolean(recordingUploadTarget)}
+            classData={{
+              id: cls?.id,
+              name: cls?.name,
+              courseId: cls?.courseId || 'ALL',
+              courseName: cls?.courseName || '',
+              courseLevel: parentCourseLevel || cls?.courseLevel || cls?.level || '',
+              teacherId: cls?.teacherId || '',
+              teacherName: cls?.teacherName || '',
+            }}
+            initialSessionDate={recordingUploadTarget?.isoDate || ''}
+            currentUser={currentUser || { role: userRole }}
+            onClose={() => setRecordingUploadTarget(null)}
+            onSuccess={(savedRec) => {
+              onClassRecordingUploaded?.(savedRec);
+              setRecordingUploadTarget(null);
+            }}
+          />
         </>
       )}
 
@@ -1460,13 +1630,13 @@ export const ClassroomCurriculumPanel = ({
         trackingContext={
           isStudent && previewMaterial?._enableSessionTracking && formattedReaderLessonPrep && currentUser
             ? {
-                enabled: true,
-                classItem: cls,
-                lessonPrep: formattedReaderLessonPrep,
-                studentUser: currentUser,
-                initialMaterialLog: activeReadingLog?.materialLogs?.[String(previewMaterial.id)] || null,
-                onLogUpdated: handleReadingLogUpdated,
-              }
+              enabled: true,
+              classItem: cls,
+              lessonPrep: formattedReaderLessonPrep,
+              studentUser: currentUser,
+              initialMaterialLog: activeReadingLog?.materialLogs?.[String(previewMaterial.id)] || null,
+              onLogUpdated: handleReadingLogUpdated,
+            }
             : null
         }
       />

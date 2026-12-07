@@ -396,5 +396,17 @@ export class PermissionService {
   static canViewTuitionAudit(role) {
     return ['admin', 'director', 'academic', 'accountant'].includes(role);
   }
+
+  static canAccessLessonPlanVault(role) {
+    return ['admin', 'director', 'academic', 'lesson_planner', 'teacher'].includes(role);
+  }
+
+  static canManageOfficialLessonTemplates(role) {
+    return ['admin', 'director', 'academic', 'lesson_planner'].includes(role);
+  }
+
+  static canSavePersonalLessonTemplate(role) {
+    return ['admin', 'director', 'academic', 'lesson_planner', 'teacher'].includes(role);
+  }
 }
 

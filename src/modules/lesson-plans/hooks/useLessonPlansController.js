@@ -7,6 +7,7 @@ import { findClassSession, generateClassSessionDates } from '../../../shared/uti
 import { LessonPlanManagementService } from '../services/LessonPlanManagementService';
 import { LessonPlanMaterialService } from '../services/LessonPlanMaterialService';
 import { useMaterialVaultController } from './useMaterialVaultController';
+import { useLessonPlanVaultController } from './useLessonPlanVaultController';
 
 const PLAN_AUTHOR_ROLES = new Set(['admin', 'director', 'academic', 'lesson_planner', 'teacher']);
 const PRIVATE_UPLOAD_ROLES = new Set(['admin', 'director', 'academic', 'lesson_planner']);
@@ -40,11 +41,12 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
   const canAuthorPlans = PLAN_AUTHOR_ROLES.has(userRole);
   const canUploadPrivate = PRIVATE_UPLOAD_ROLES.has(userRole);
 
-  const activeTab = searchParams.get('tab') === 'materials' ? 'materials' : 'plans';
+  const rawTab = searchParams.get('tab');
+  const activeTab = rawTab === 'materials' ? 'materials' : rawTab === 'vault' ? 'vault' : 'plans';
   const handleTabChange = useCallback(
     (nextKey) => {
       const next = new URLSearchParams(searchParams);
-      if (nextKey === 'materials') next.set('tab', 'materials');
+      if (nextKey === 'materials' || nextKey === 'vault') next.set('tab', nextKey);
       else next.delete('tab');
       setSearchParams(next, { replace: true });
     },
@@ -225,7 +227,30 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
       });
   }, [classes, queryText, selectedClassFilter, sessionFilter, statusFilter, dateFilter, isEnglish]);
 
+  const handleClassPlansMutated = useCallback((classId, plansPatch = {}) => {
+    if (!classId || !plansPatch) return;
+    setClasses((list) =>
+      list.map((c) =>
+        c.id === classId
+          ? {
+              ...c,
+              lessonPlans: {
+                ...(c.lessonPlans || {}),
+                ...plansPatch,
+              },
+            }
+          : c
+      )
+    );
+  }, []);
+
   const vault = useMaterialVaultController({ isEnglish, classesRef, setMaterials });
+  const planVault = useLessonPlanVaultController({
+    currentUser,
+    classes,
+    isEnglish,
+    onClassPlansMutated: handleClassPlansMutated,
+  });
 
   return {
     activeTab, handleTabChange, classes, loadingClasses, loadClasses, classSummaryItems,
@@ -234,6 +259,7 @@ export function useLessonPlansController({ currentUser, isEnglish }) {
     sessionFilter, setSessionFilter, statusFilter, setStatusFilter, dateFilter, setDateFilter,
     canAuthorPlans, canUploadPrivate, editingClass, openEditor, closeEditor,
     handleSavePlan, savingPlan, conflictBanner, handleReloadConflictSession,
-    sessionIndex, ...vault,
+    handleClassPlansMutated,
+    sessionIndex, ...vault, ...planVault,
   };
 }

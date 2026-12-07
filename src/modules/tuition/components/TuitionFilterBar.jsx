@@ -47,9 +47,7 @@ export const TuitionFilterBar = ({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: isMobile
-            ? '1fr'
-            : 'minmax(190px, 1.3fr) minmax(150px, 1fr) minmax(155px, 1fr) minmax(145px, 0.95fr) auto',
+          gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(185px, 1fr))',
           gap: 10,
           alignItems: 'center',
         }}
@@ -92,13 +90,13 @@ export const TuitionFilterBar = ({
           style={{ width: '100%', height: 40 }}
         />
 
-        <div style={{ display: 'flex', gap: 8, width: isMobile ? '100%' : 'auto', flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: 8, width: '100%' }}>
           {onRefresh && (
             <Button
               icon={<ReloadOutlined />}
               loading={loading}
               onClick={onRefresh}
-              style={{ height: 40, borderRadius: 8, flex: isMobile ? 1 : '0 0 auto', whiteSpace: 'nowrap' }}
+              style={{ height: 40, borderRadius: 8, flex: 1 }}
             >
               {isEnglish ? 'Refresh' : 'Làm mới'}
             </Button>
@@ -114,7 +112,7 @@ export const TuitionFilterBar = ({
                 borderColor: '#7e22ce',
                 color: '#7e22ce',
                 fontWeight: 600,
-                flex: isMobile ? 1 : '0 0 auto',
+                flex: 1,
                 whiteSpace: 'nowrap',
               }}
             >
