@@ -50,13 +50,27 @@ export class PracticeHubBridgeService {
     preview = false,
     embed = false,
     qcTest = false,
+    returnUrl: customReturnUrl = '',
   } = {}) {
+    if (typeof auth?.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
     const fbUser = auth?.currentUser;
     if (!fbUser) {
       throw new Error('Firebase Auth session required to launch LAK Practice Hub.');
     }
     const idToken = await fbUser.getIdToken();
-    const returnUrl = typeof window !== 'undefined' ? window.location.href : '';
+    let returnUrl = customReturnUrl;
+    if (!returnUrl && typeof window !== 'undefined') {
+      try {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('playAssignmentId');
+        cleanUrl.searchParams.delete('sso_uid');
+        returnUrl = cleanUrl.toString();
+      } catch {
+        returnUrl = window.location.href;
+      }
+    }
 
     const res = await fetch(`${resolvePracticeBridgeApiBase()}/sso/issue-launch`, {
       method: 'POST',

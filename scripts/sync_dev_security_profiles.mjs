@@ -117,7 +117,11 @@ async function main() {
 
   // Step 2: Provision Firebase Auth + security_profiles for all staff (admin, director, academic, teacher, lesson_planner, accountant) + key representative students (and any existing users with email)
   const targetRolesForAll = new Set(['admin', 'director', 'academic', 'teacher', 'lesson_planner', 'accountant']);
-  const priorityStudentIds = new Set(['HV768', 'HV463', 'STU303']);
+  const priorityStudentIds = new Set([
+    'HV196', 'HV463', 'HV768', 'HV801', 'HV891', 'STU303',
+    // WP05 (LH007) full student roster
+    'HV311', 'HV555', 'HV595', 'HV747', 'HV848', 'HV895', 'HV972',
+  ]);
   let provisionedCount = 0;
   let studentSampleCount = 0;
 

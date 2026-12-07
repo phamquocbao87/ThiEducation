@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-07T01:15:51.489Z",
+  "updatedAt": "2026-12-07T16:44:10.318Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -522,6 +522,16 @@
       "route": "/lesson-plans & /classroom/:id?tab=curriculum",
       "title": "Sửa dứt điểm lỗi tự nhảy ngược về bài mẫu đầu tiên khi click chọn bài mẫu trong hộp thoại Chọn Giáo Án Mẫu Để Đổ Vào Form Soạn Bài",
       "assertionSummary": "Thay thế tham số mặc định = [] bằng Object.freeze([]) và khóa useEffect theo khóa nguyên thủy trên toàn bộ hộp thoại Kho Giáo Án Mẫu; click đơn chọn Mẫu #2 -> Mẫu #3 giữ nguyên aria-selected sau >=1200ms (0% nhảy ngược về Mẫu #1, 0px giật khung modal), giữ bộ lọc/tìm kiếm, đổ đúng nội dung vào LessonPlanEditorModal và đạt Zero Overflow-X trên Desktop 1366px & Mobile 390px.",
+      "addedAt": "2026-12-07"
+    },
+    {
+      "id": "BG-20261207-03",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/bg_20261207_hub_linked_exercise_launch_and_skill_lock.spec.md",
+      "role": "student,teacher,academic,admin",
+      "route": "/english-exercises",
+      "title": "Mở bài tập HUB_LINKED từ Mobile 390px & Dashboard (?playAssignmentId=...) vào thẳng LAK Hub, chặn 100% Modal rỗng 1-click Submit và khóa chống nộp chéo sai lakSkillId",
+      "assertionSummary": "Unit guard validateLocalExerciseSubmission PASS; trên cả Mobile 390x844 (nút >= 40px, Zero Overflow-X) và Desktop 1366x840 (?playAssignmentId=...), bấm mở bài tập HUB_LINKED kích hoạt SSO /api/practice-bridge/sso/issue-launch mở đúng skillId trên LakExerciseHub, tuyệt đối không bật ExercisePlayerModal nội bộ có nút Submit rỗng",
       "addedAt": "2026-12-07"
     }
   ]

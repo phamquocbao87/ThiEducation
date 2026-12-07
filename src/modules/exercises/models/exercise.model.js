@@ -42,6 +42,19 @@ export const isManualNoteExercise = (exercise) => {
   return !Array.isArray(exercise.questions) || exercise.questions.length === 0;
 };
 
+export const validateLocalExerciseSubmission = (assignment, exercise) => {
+  if (isHubLinkedExercise(exercise) || Boolean(assignment?.hubRef?.lakSkillId)) {
+    throw new Error('HUB_LINKED exercises must be completed and graded on LAK Exercise Hub.');
+  }
+  if (
+    !isManualNoteExercise(exercise) &&
+    (!Array.isArray(exercise?.questions) || exercise.questions.length === 0)
+  ) {
+    throw new Error('Cannot submit an interactive exercise with zero questions.');
+  }
+  return true;
+};
+
 export const formatVietnamDateTime = (isoOrDateStr, isEnglish = false) => {
   if (!isoOrDateStr) return '—';
   const d = new Date(isoOrDateStr);

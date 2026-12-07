@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -82,6 +82,7 @@ export const ExercisesPage = () => {
   const [playing, setPlaying] = useState(null);
   const [reviewing, setReviewing] = useState(null);
   const [hubPlayerDrawerUrl, setHubPlayerDrawerUrl] = useState('');
+  const handledPlayIdRef = useRef('');
 
   // Author Tabs & Filter States
   const [authorActiveTab, setAuthorActiveTab] = useState('exercises');
@@ -139,6 +140,8 @@ export const ExercisesPage = () => {
     const onHubMessage = (ev) => {
       if (ev?.data?.type === 'LAK_PRACTICE_COMPLETED' && !ev?.data?.data?.isPreview) {
         load();
+      } else if (ev?.data?.type === 'LAK_HUB_CLOSE_DRAWER') {
+        setHubPlayerDrawerUrl('');
       }
     };
     window.addEventListener('message', onHubMessage);
@@ -147,16 +150,29 @@ export const ExercisesPage = () => {
 
   const handleOpenExercise = useCallback(
     async ({ assignment, exercise, preview = false }) => {
-      const hubSkillId = exercise?.hubRef?.lakSkillId || assignment?.hubRef?.lakSkillId;
-      if (isHubLinkedExercise(exercise) || Boolean(hubSkillId)) {
+      const resolvedExercise =
+        exercise ||
+        (assignment?.hubRef?.lakSkillId
+          ? {
+              id: assignment.exerciseId || '',
+              title: assignment.title || '',
+              exerciseMode: 'HUB_LINKED',
+              hubRef: assignment.hubRef,
+            }
+          : null);
+      const hubSkillId =
+        resolvedExercise?.hubRef?.lakSkillId || assignment?.hubRef?.lakSkillId;
+      if (isHubLinkedExercise(resolvedExercise) || Boolean(hubSkillId)) {
         try {
           const useEmbed = typeof window !== 'undefined' && window.innerWidth >= 992;
-          const isQc = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('qcTest') === '1';
+          const isQc =
+            typeof window !== 'undefined' &&
+            new URLSearchParams(window.location.search).get('qcTest') === '1';
           const url = await PracticeHubBridgeService.createSignedLaunchUrl({
             classId: assignment?.classId || currentUser?.enrolledClassIds?.[0] || '',
             skillId: hubSkillId,
             assignmentId: preview ? '' : assignment?.id || '',
-            exerciseId: exercise?.id || assignment?.exerciseId || '',
+            exerciseId: resolvedExercise?.id || assignment?.exerciseId || '',
             preview: Boolean(preview),
             embed: useEmbed,
             qcTest: isQc,
@@ -167,11 +183,14 @@ export const ExercisesPage = () => {
             window.location.assign(url);
           }
         } catch (err) {
-          message.error(err?.message || (isEnglish ? 'Unable to launch LAK Hub exercise' : 'Không thể mở bài tập LAK Hub'));
+          message.error(
+            err?.message ||
+              (isEnglish ? 'Unable to launch LAK Hub exercise' : 'Không thể mở bài tập LAK Hub')
+          );
         }
         return;
       }
-      setPlaying({ assignment, exercise, preview });
+      setPlaying({ assignment, exercise: resolvedExercise, preview });
     },
     [currentUser?.enrolledClassIds, isEnglish]
   );
@@ -237,22 +256,70 @@ export const ExercisesPage = () => {
   // Tự động mở bài tập nếu được điều hướng từ Student Dashboard qua URL query: ?playAssignmentId=...
   useEffect(() => {
     const playAssignmentId = searchParams.get('playAssignmentId');
-    if (playAssignmentId && assignments.length > 0 && items.length > 0) {
-      const targetAssignment = assignments.find(
-        (a) => a.id === playAssignmentId && !a.isDeleted
-      );
-      if (targetAssignment) {
-        const targetExercise = items.find((item) => item.id === targetAssignment.exerciseId);
-        if (targetExercise) {
-          setPlaying({
-            assignment: targetAssignment,
-            exercise: targetExercise,
-          });
-          setSearchParams({}, { replace: true });
-        }
-      }
+    if (!playAssignmentId) {
+      handledPlayIdRef.current = '';
+      return;
     }
-  }, [searchParams, assignments, items, setSearchParams]);
+    if (loading || !currentUser?.role || assignments.length === 0) return;
+    if (handledPlayIdRef.current === playAssignmentId) return;
+
+    const targetAssignment = assignments.find(
+      (a) => a.id === playAssignmentId && !a.isDeleted
+    );
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('playAssignmentId');
+
+    if (!targetAssignment) {
+      handledPlayIdRef.current = playAssignmentId;
+      setSearchParams(nextParams, { replace: true });
+      return;
+    }
+
+    const userAttemptCount = attempts.filter(
+      (att) => att.assignmentId === targetAssignment.id && att.studentId === currentUser?.id
+    ).length;
+    const isOverdue =
+      targetAssignment.dueAt && new Date(targetAssignment.dueAt) < new Date();
+    const isLocked =
+      currentUser.role === 'student' &&
+      (isOverdue || userAttemptCount >= (targetAssignment.attemptsAllowed || 1));
+
+    handledPlayIdRef.current = playAssignmentId;
+    setSearchParams(nextParams, { replace: true });
+
+    if (isLocked) {
+      message.warning(
+        isOverdue
+          ? isEnglish
+            ? 'This exercise is past its due date.'
+            : 'Bài tập này đã quá hạn nộp.'
+          : isEnglish
+            ? 'You have already completed all allowed attempts for this exercise.'
+            : 'Bạn đã hoàn thành đủ số lượt làm bài cho phép.'
+      );
+      return;
+    }
+
+    const targetExercise =
+      items.find((item) => item.id === targetAssignment.exerciseId) || null;
+    if (targetExercise || targetAssignment.hubRef?.lakSkillId) {
+      handleOpenExercise({
+        assignment: targetAssignment,
+        exercise: targetExercise,
+      });
+    }
+  }, [
+    searchParams,
+    loading,
+    currentUser?.id,
+    currentUser?.role,
+    assignments,
+    items,
+    attempts,
+    isEnglish,
+    handleOpenExercise,
+    setSearchParams,
+  ]);
 
   // Lưu hoặc cập nhật 1 hoặc hàng loạt đề bài tập (+ tuỳ chọn giao ngay cho Lớp)
   const save = async (data) => {
@@ -1111,7 +1178,7 @@ export const ExercisesPage = () => {
                                       whiteSpace: 'nowrap',
                                     }}
                                     onClick={() =>
-                                      setPlaying({
+                                      handleOpenExercise({
                                         assignment: { id: `preview_${item.id}` },
                                         exercise: item,
                                         preview: true,
@@ -1484,14 +1551,16 @@ export const ExercisesPage = () => {
                             type="primary"
                             disabled={locked}
                             block
+                            data-testid={`btn-start-assignment-mobile-${assignment.id}`}
                             style={{
                               height: 40,
+                              minHeight: 40,
                               borderRadius: 8,
                               fontWeight: 600,
                               ...(!locked ? { backgroundColor: '#7c3aed', borderColor: '#7c3aed' } : {}),
                             }}
                             onClick={() =>
-                              setPlaying({
+                              handleOpenExercise({
                                 assignment,
                                 exercise: items.find((item) => item.id === assignment.exerciseId),
                               })
@@ -1617,6 +1686,13 @@ export const ExercisesPage = () => {
         exercise={playing?.exercise}
         submitting={saving}
         onSubmit={submit}
+        onLaunchHub={() => {
+          const current = playing;
+          setPlaying(null);
+          if (current) {
+            handleOpenExercise(current);
+          }
+        }}
         onCancel={() => setPlaying(null)}
       />
 

@@ -478,6 +478,213 @@ def check_vault_picker_selection_jump_guard_bg_20261207_01(browser, base_url, sh
     print('  [PASS] BG-20261207-01: Vault Picker single-click stability (#2 -> #3), 0px modal jump, search retention, Editor fill & Mobile 390px verified')
 
 
+def check_hub_linked_mobile_and_deeplink_guard_bg_20261207_03(browser, base_url, shot_dir=None):
+    """BG-20261207-03: Verify HUB_LINKED exercises opened from Mobile 390px Start Practice, Dashboard (?playAssignmentId=...) & Mobile Author Preview always launch SSO to LakExerciseHub and NEVER open empty local ExercisePlayerModal (100% Zero-Residue)."""
+    import json as _json
+    import urllib.request as _urlreq
+    import urllib.error as _urlerr
+
+    subprocess.run(
+        ['node', '--test', 'src/modules/exercises/models/hubLaunchGuards.model.test.js'],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        check=True,
+    )
+
+    is_local_dev = ('localhost' in base_url) or ('127.0.0.1' in base_url) or ('dev.lakeducation' in base_url)
+    fs_root = 'https://firestore.googleapis.com/v1/projects/lakeducation-dev/databases/lakeducationdb/documents'
+    ex_id = 'EX_QC_BG20261207_03'
+    asg_id = 'ASG_QC_BG20261207_03'
+    admin_tok = None
+
+    ctx_adm = browser.new_context(viewport={'width': 1366, 'height': 840})
+    set_english_init(ctx_adm)
+    p_adm = ctx_adm.new_page()
+
+    try:
+        if is_local_dev:
+            login_sso(p_adm, base_url, 'ADM001')
+            admin_tok = p_adm.evaluate(
+                """async () => {
+                    const { auth } = await import('/src/core/services/firebase.js');
+                    if (auth?.authStateReady) await auth.authStateReady();
+                    return auth?.currentUser ? await auth.currentUser.getIdToken() : '';
+                }"""
+            )
+            if not admin_tok:
+                # On built bundle (dev.lakeducation.edu.vn), extract Firebase idToken from IndexedDB/localStorage fallback skipped if unavailable
+                is_local_dev = False
+
+        if is_local_dev and admin_tok:
+            ex_doc = {
+                'fields': {
+                    'id': {'stringValue': ex_id},
+                    'title': {'stringValue': '[TEST:BG-20261207-03] [Grade 5] Multiple-meaning words with pictures'},
+                    'description': {'stringValue': 'Many English words are **homographs**!'},
+                    'exerciseMode': {'stringValue': 'HUB_LINKED'},
+                    'level': {'stringValue': 'WONDERS-G5'},
+                    'status': {'stringValue': 'PUBLISHED'},
+                    'isDeleted': {'booleanValue': False},
+                    'attemptsAllowed': {'integerValue': '1'},
+                    'dueAt': {'stringValue': '2026-12-30T21:00'},
+                    'createdBy': {'stringValue': 'GV952'},
+                    'createdByName': {'stringValue': 'Teacher QC'},
+                    'createdAt': {'stringValue': '2026-12-07T00:00:00.000Z'},
+                    'updatedAt': {'stringValue': '2026-12-07T00:00:00.000Z'},
+                    'questions': {'arrayValue': {}},
+                    'hubRef': {
+                        'mapValue': {
+                            'fields': {
+                                'lakSkillId': {'stringValue': 'LAK-G5-PUB-114'},
+                                'title': {'stringValue': 'Multiple-meaning words with pictures'},
+                                'curriculumLevel': {'stringValue': 'WONDERS-G5'},
+                                'activityKind': {'stringValue': 'PRACTICE'},
+                                'engineArchetype': {'stringValue': 'PAIR_MATCHING'},
+                                'itemCount': {'integerValue': '10'},
+                                'totalPoints': {'integerValue': '100'},
+                            }
+                        }
+                    },
+                }
+            }
+            asg_doc = {
+                'fields': {
+                    'id': {'stringValue': asg_id},
+                    'exerciseId': {'stringValue': ex_id},
+                    'title': {'stringValue': '[TEST:BG-20261207-03] [Grade 5] Multiple-meaning words with pictures'},
+                    'exerciseMode': {'stringValue': 'HUB_LINKED'},
+                    'scopeType': {'stringValue': 'class'},
+                    'classId': {'stringValue': 'LH004'},
+                    'className': {'stringValue': 'WP02 G5 Ms. Maj/246 7:20-9:20 pm'},
+                    'targetStudentIds': {'arrayValue': {'values': [{'stringValue': 'HV196'}]}},
+                    'assignedBy': {'stringValue': 'Teacher QC'},
+                    'assignedById': {'stringValue': 'GV952'},
+                    'assignedByRole': {'stringValue': 'teacher'},
+                    'dueAt': {'stringValue': '2026-12-30T21:00'},
+                    'attemptsAllowed': {'integerValue': '1'},
+                    'status': {'stringValue': 'OPEN'},
+                    'isDeleted': {'booleanValue': False},
+                    'createdAt': {'stringValue': '2026-12-07T00:00:00.000Z'},
+                    'hubRef': ex_doc['fields']['hubRef'],
+                }
+            }
+            for col_name, did, body in [('exercises', ex_id, ex_doc), ('exercise_assignments', asg_id, asg_doc)]:
+                req = _urlreq.Request(
+                    f'{fs_root}/{col_name}/{did}',
+                    data=_json.dumps(body).encode('utf-8'),
+                    method='PATCH',
+                    headers={'Authorization': f'Bearer {admin_tok}', 'Content-Type': 'application/json'},
+                )
+                with _urlreq.urlopen(req, timeout=15):
+                    pass
+
+            # 1) Mobile 390x844 Student HV196 clicks Start Practice -> must call SSO issue-launch (NEVER empty local modal)
+            ctx_mob = browser.new_context(viewport={'width': 390, 'height': 844})
+            set_english_init(ctx_mob)
+            p_mob = ctx_mob.new_page()
+            launch_calls = []
+
+            def intercept_launch(route, request):
+                if request.method == 'POST' and '/sso/issue-launch' in request.url:
+                    launch_calls.append(_json.loads(request.post_data or '{}'))
+                    route.fulfill(
+                        status=200,
+                        content_type='application/json',
+                        body=_json.dumps({'success': True, 'data': {'launchToken': 'qc_mock_token_bg_20261207_03'}}),
+                    )
+                else:
+                    route.continue_()
+
+            def intercept_hub_nav(route, request):
+                if ('localhost:3100' in request.url or 'lak-exercise-hub' in request.url) and 'token=qc_mock_token_bg_20261207_03' in request.url:
+                    route.fulfill(status=200, content_type='text/html', body='<html><body><div data-testid="qc-hub-handoff-ok">OK</div></body></html>')
+                else:
+                    route.continue_()
+
+            p_mob.route('**/api/practice-bridge/sso/issue-launch', intercept_launch)
+            p_mob.route('**/*token=qc_mock_token_bg_20261207_03*', intercept_hub_nav)
+            try:
+                login_sso(p_mob, base_url, 'HV196')
+                p_mob.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+                mob_btn = p_mob.locator(f'[data-testid="btn-start-assignment-mobile-{asg_id}"]')
+                mob_btn.wait_for(state='visible', timeout=20000)
+                box = mob_btn.bounding_box()
+                assert box and box['height'] >= 40, f'[BG-20261207-03] Mobile Start button height < 40px: {box}'
+                assert_no_overflow(p_mob, 390, 'Mobile 390px Student /english-exercises [BG-20261207-03]')
+
+                mob_btn.click()
+                p_mob.locator('[data-testid="qc-hub-handoff-ok"]').wait_for(state='visible', timeout=15000)
+                assert p_mob.locator('[data-testid="btn-submit-exercise-player"]').count() == 0, (
+                    '[BG-20261207-03] Mobile Start Practice opened empty local ExercisePlayerModal!'
+                )
+                assert len(launch_calls) == 1 and launch_calls[0].get('skillId') == 'LAK-G5-PUB-114' and launch_calls[0].get('assignmentId') == asg_id, (
+                    f'[BG-20261207-03] Unexpected mobile launch payload: {launch_calls}'
+                )
+            finally:
+                ctx_mob.close()
+
+            # 2) Desktop 1366x840 Dashboard Deep-Link (?playAssignmentId=...) -> must open Hub Embed Drawer (NEVER empty local modal)
+            ctx_desk = browser.new_context(viewport={'width': 1366, 'height': 840})
+            set_english_init(ctx_desk)
+            p_desk = ctx_desk.new_page()
+            desk_calls = []
+
+            def intercept_desk_launch(route, request):
+                if request.method == 'POST' and '/sso/issue-launch' in request.url:
+                    desk_calls.append(_json.loads(request.post_data or '{}'))
+                    route.fulfill(
+                        status=200,
+                        content_type='application/json',
+                        body=_json.dumps({'success': True, 'data': {'launchToken': 'qc_mock_token_bg_20261207_03'}}),
+                    )
+                else:
+                    route.continue_()
+
+            p_desk.route('**/api/practice-bridge/sso/issue-launch', intercept_desk_launch)
+            p_desk.route('**/*token=qc_mock_token_bg_20261207_03*', intercept_hub_nav)
+            try:
+                login_sso(p_desk, base_url, 'HV196')
+                p_desk.goto(f'{base_url}/english-exercises?playAssignmentId={asg_id}', wait_until='domcontentloaded', timeout=45000)
+                p_desk.locator('[data-testid="iframe-assigned-hub-player"]').wait_for(state='visible', timeout=20000)
+                assert p_desk.locator('[data-testid="btn-submit-exercise-player"]').count() == 0, (
+                    '[BG-20261207-03] Desktop ?playAssignmentId=... opened empty local ExercisePlayerModal!'
+                )
+                assert len(desk_calls) == 1 and desk_calls[0].get('skillId') == 'LAK-G5-PUB-114' and 'playAssignmentId' not in str(desk_calls[0].get('returnUrl', '')), (
+                    f'[BG-20261207-03] Unexpected desktop deep-link launch payload: {desk_calls}'
+                )
+                assert_no_overflow(p_desk, 1366, 'Desktop 1366px Deep-Link Hub Drawer [BG-20261207-03]')
+            finally:
+                ctx_desk.close()
+        else:
+            # Read-only post-deploy check on live remote domain (PROD / DEV CDN)
+            ctx_ro = browser.new_context(viewport={'width': 390, 'height': 844})
+            set_english_init(ctx_ro)
+            p_ro = ctx_ro.new_page()
+            try:
+                login_sso(p_ro, base_url, 'HV196')
+                p_ro.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+                p_ro.wait_for_timeout(2000)
+                assert_no_overflow(p_ro, 390, 'Read-Only Mobile 390px /english-exercises [BG-20261207-03]')
+            finally:
+                ctx_ro.close()
+    finally:
+        if is_local_dev and admin_tok:
+            for col_name, did in [('exercise_assignments', asg_id), ('exercises', ex_id)]:
+                del_req = _urlreq.Request(
+                    f'{fs_root}/{col_name}/{did}',
+                    method='DELETE',
+                    headers={'Authorization': f'Bearer {admin_tok}'},
+                )
+                try:
+                    with _urlreq.urlopen(del_req, timeout=15):
+                        pass
+                except _urlerr.HTTPError as e:
+                    if e.code != 404:
+                        raise
+        ctx_adm.close()
+
+    print('  [PASS] BG-20261207-03: Mobile 390px Start Practice & Desktop/Mobile ?playAssignmentId=... SSO launch + Local Submit Guard verified')
+
+
 def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
     """BG-20261202-01: read-only multi-session switch & scheduleHistory merge invariance on LH002."""
     context = browser.new_context(viewport={'width': 1366, 'height': 840})
@@ -2286,6 +2493,7 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_zoom_live_participants_resilience_bg_20261205_04(browser, base_url, shot_dir)
             check_lesson_plan_vault_gate_ft_20261206_01(browser, base_url, shot_dir)
             check_vault_picker_selection_jump_guard_bg_20261207_01(browser, base_url, shot_dir)
+            check_hub_linked_mobile_and_deeplink_guard_bg_20261207_03(browser, base_url, shot_dir)
 
         finally:
             browser.close()

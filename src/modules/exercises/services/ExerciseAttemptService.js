@@ -1,7 +1,11 @@
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
-import { AUTO_GRADED_TYPES, QUESTION_TYPES } from '../models/exercise.model';
+import {
+  AUTO_GRADED_TYPES,
+  QUESTION_TYPES,
+  validateLocalExerciseSubmission,
+} from '../models/exercise.model';
 
 const normalized = (value) => String(value || '').trim().toLocaleLowerCase();
 
@@ -40,7 +44,11 @@ export class ExerciseAttemptService extends BaseModuleService {
       return { ...result, autoScore: result.autoScore + (correct ? Number(question.points || 0) : 0), autoTotal: result.autoTotal + Number(question.points || 0) };
     }, { autoScore: 0, autoTotal: 0 });
   }
+  static validateLocalSubmittable(assignment, exercise) {
+    return validateLocalExerciseSubmission(assignment, exercise);
+  }
   static async submit(assignment, exercise, answers, student) {
+    this.validateLocalSubmittable(assignment, exercise);
     const id = `att_${assignment.id}_${student.id}_${Date.now()}`;
     const grade = this.grade(exercise, answers);
     const questionList = exercise?.questions || [];

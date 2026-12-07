@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Input, Modal, Radio, Row, Select, Space, Tag, Typography } from 'antd';
-import { CheckCircleOutlined, ExportOutlined } from '@ant-design/icons';
-import { isManualNoteExercise, QUESTION_TYPES } from '../models/exercise.model';
+import { CheckCircleOutlined, ExportOutlined, RocketOutlined } from '@ant-design/icons';
+import { isHubLinkedExercise, isManualNoteExercise, QUESTION_TYPES } from '../models/exercise.model';
 import { VoiceRecorder } from './VoiceRecorder';
 import { useAuth } from '../../../core/context/AuthContext';
 import { useLanguage } from '../../../core/context/LanguageContext';
@@ -239,6 +239,7 @@ export const ExercisePlayerModal = ({
   open,
   submitting,
   onSubmit,
+  onLaunchHub,
   onCancel,
 }) => {
   const { currentUser } = useAuth();
@@ -274,7 +275,11 @@ export const ExercisePlayerModal = ({
   };
 
   const isPreview = Boolean(assignment?.id?.startsWith('preview_'));
-  const isManual = isManualNoteExercise(exercise);
+  const isHubLinked =
+    isHubLinkedExercise(exercise) || Boolean(assignment?.hubRef?.lakSkillId);
+  const isManual = !isHubLinked && isManualNoteExercise(exercise);
+  const hasQuestions = Array.isArray(exercise.questions) && exercise.questions.length > 0;
+  const isEmptyInteractive = !isManual && !isHubLinked && !hasQuestions;
   const manualInstructionText = String(exercise.manualContent || exercise.description || '').trim();
   const externalUrl = String(exercise.externalUrl || '').trim();
   const mentionsIxl = Boolean(
@@ -292,21 +297,38 @@ export const ExercisePlayerModal = ({
       footer={
         <Space>
           <Button onClick={onCancel}>
-            {t('exercises.saveLater', isEnglish ? 'Save & Exit' : 'Làm Sau')}
-          </Button>
-          <Button
-            type="primary"
-            icon={isManual ? <CheckCircleOutlined /> : undefined}
-            loading={submitting}
-            onClick={submit}
-            data-testid="btn-submit-exercise-player"
-          >
-            {isManual
+            {isHubLinked
               ? isEnglish
-                ? 'Mark Completed & Submit'
-                : 'Xác Nhận Đã Làm & Nộp Bài'
-              : t('exercises.submit', isEnglish ? 'Submit' : 'Nộp Bài')}
+                ? 'Close'
+                : 'Đóng'
+              : t('exercises.saveLater', isEnglish ? 'Save & Exit' : 'Làm Sau')}
           </Button>
+          {isHubLinked ? (
+            <Button
+              type="primary"
+              icon={<RocketOutlined />}
+              onClick={onLaunchHub}
+              data-testid="btn-fallback-launch-hub"
+              style={{ backgroundColor: '#0284c7', borderColor: '#0284c7', fontWeight: 600 }}
+            >
+              {isEnglish ? 'Open on LAK Practice Hub' : 'Mở Bài Tập Trên LAK Hub'}
+            </Button>
+          ) : (
+            <Button
+              type="primary"
+              icon={isManual ? <CheckCircleOutlined /> : undefined}
+              loading={submitting}
+              disabled={isEmptyInteractive && !isPreview}
+              onClick={submit}
+              data-testid="btn-submit-exercise-player"
+            >
+              {isManual
+                ? isEnglish
+                  ? 'Mark Completed & Submit'
+                  : 'Xác Nhận Đã Làm & Nộp Bài'
+                : t('exercises.submit', isEnglish ? 'Submit' : 'Nộp Bài')}
+            </Button>
+          )}
         </Space>
       }
     >
@@ -319,7 +341,23 @@ export const ExercisePlayerModal = ({
         />
       )}
 
-      {isManual ? (
+      {isHubLinked ? (
+        <Alert
+          type="info"
+          showIcon
+          message={
+            isEnglish
+              ? 'Interactive LAK Practice Hub Exercise'
+              : 'Bài Tập Tương Tác Trên Thư Viện LAK Hub'
+          }
+          description={
+            isEnglish
+              ? 'This skill has interactive questions and instant grading on LAK Practice Hub. Click "Open on LAK Practice Hub" below to begin.'
+              : 'Bài tập này gồm hệ thống câu hỏi tương tác và chấm điểm tự động trên LAK Hub. Vui lòng bấm "Mở Bài Tập Trên LAK Hub" bên dưới để bắt đầu làm bài.'
+          }
+          style={{ borderRadius: 10 }}
+        />
+      ) : isManual ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div
             data-testid="manual-exercise-note-card"
@@ -408,6 +446,18 @@ export const ExercisePlayerModal = ({
             <Text type="secondary" style={{ display: 'block', marginBottom: 12, whiteSpace: 'pre-line' }}>
               {exercise.description}
             </Text>
+          )}
+          {isEmptyInteractive && (
+            <Alert
+              type="warning"
+              showIcon
+              message={
+                isEnglish
+                  ? 'This interactive exercise has no questions yet and cannot be submitted.'
+                  : 'Đề bài tương tác này chưa có câu hỏi nào nên chưa thể nộp bài.'
+              }
+              style={{ marginBottom: 12, borderRadius: 8 }}
+            />
           )}
           {currentUser?.role === 'student' && mentionsIxl && (
             <StudentIxlAccountBanner studentUser={currentUser} compact style={{ marginBottom: 12 }} />
