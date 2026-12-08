@@ -15,16 +15,18 @@ let passed = true;
 // 1. Kiểm tra .firebaserc mapping
 const firebaserc = JSON.parse(fs.readFileSync('.firebaserc', 'utf8'));
 console.log('\n1. KIỂM TRA .firebaserc MAPPING:');
-if (firebaserc.projects.prod === 'lakeducation' && 
+if (firebaserc.projects.prod === 'lakeducation-portal' && 
+    firebaserc.projects['prod-core'] === 'lakeducation' &&
     firebaserc.projects.backup === 'lakeducation-backup' && 
     firebaserc.projects.dev === 'lakeducation-dev') {
-  console.log('  ✅ [PASS] Projects alias mapping chính xác 100% (prod -> lakeducation, backup -> lakeducation-backup, dev -> lakeducation-dev)');
+  console.log('  ✅ [PASS] Projects alias mapping chính xác 100% (prod -> lakeducation-portal, prod-core -> lakeducation, backup -> lakeducation-backup, dev -> lakeducation-dev)');
 } else {
   console.error('  ❌ [FAIL] Projects alias mapping trong .firebaserc bị sai lệch!');
   passed = false;
 }
 
-if (firebaserc.targets.lakeducation?.hosting?.erp?.[0] === 'lakeducation-erp-portal' &&
+if (firebaserc.targets['lakeducation-portal']?.hosting?.erp?.[0] === 'lakeducation-erp' &&
+    firebaserc.targets['lakeducation-portal']?.hosting?.landing?.[0] === 'lakeducation-portal' &&
     firebaserc.targets['lakeducation-backup']?.hosting?.erp?.[0] === 'lakeducation-backup-erp' &&
     firebaserc.targets['lakeducation-dev']?.hosting?.erp?.[0] === 'lakeducation-dev-erp') {
   console.log('  ✅ [PASS] Hosting targets mapping chính xác 100% cho cả 3 project.');
@@ -41,7 +43,7 @@ if (scripts['deploy:prod'].includes('--project prod') &&
     scripts['deploy:backup'].includes('--project backup') &&
     scripts['deploy:dev'].includes('--project dev')) {
   console.log('  ✅ [PASS] Lệnh deploy độc lập 100%:');
-  console.log('     - deploy:prod   -> --project prod (lakeducation)');
+  console.log('     - deploy:prod   -> --project prod (lakeducation-portal -> lakeducationdb)');
   console.log('     - deploy:backup -> --project backup (lakeducation-backup)');
   console.log('     - deploy:dev    -> --project dev (lakeducation-dev)');
 } else {
@@ -72,6 +74,8 @@ const testCases = [
   { domain: 'dev.lakeducation.edu.vn', expectedEnv: 'development', expectedProject: 'lakeducation-dev', desc: 'Subdomain Dev chính thức' },
   { domain: 'lakeducation-dev.web.app', expectedEnv: 'development', expectedProject: 'lakeducation-dev', desc: 'Trang Landing Môi trường Dev' },
   { domain: 'erp.lakeducation.edu.vn', expectedEnv: 'production', expectedProject: 'lakeducation', desc: 'Trang ERP Production Thật' },
+  { domain: 'lakeducation-erp.web.app', expectedEnv: 'production', expectedProject: 'lakeducation', desc: 'Hosting ERP Production Mới (Redirect 0ms -> erp)' },
+  { domain: 'lakeducation-portal.web.app', expectedEnv: 'production', expectedProject: 'lakeducation', desc: 'Hosting Landing Production Mới (Redirect 0ms -> landing)' },
   { domain: 'lakeducation.edu.vn', expectedEnv: 'production', expectedProject: 'lakeducation', desc: 'Trang Landing Production Thật' },
   { domain: 'bk.lakeducation.edu.vn', expectedEnv: 'production', expectedProject: 'lakeducation', desc: 'Trang ERP Backup (DB Thật)' },
   { domain: 'lakeducation-backup-erp.web.app', expectedEnv: 'production', expectedProject: 'lakeducation', desc: 'Hosting Backup ERP (DB Thật)' },

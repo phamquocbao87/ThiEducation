@@ -1,11 +1,22 @@
 {
   "projects": {
     "default": "lakeducation",
-    "prod": "lakeducation",
+    "prod": "lakeducation-portal",
+    "prod-core": "lakeducation",
     "backup": "lakeducation-backup",
     "dev": "lakeducation-dev"
   },
   "targets": {
+    "lakeducation-portal": {
+      "hosting": {
+        "landing": [
+          "lakeducation-portal"
+        ],
+        "erp": [
+          "lakeducation-erp"
+        ]
+      }
+    },
     "lakeducation": {
       "hosting": {
         "landing": [

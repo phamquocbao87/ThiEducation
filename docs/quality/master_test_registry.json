@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-08T04:30:59.561Z",
+  "updatedAt": "2026-12-08T09:40:12.140Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -572,6 +572,16 @@
       "route": "/english-exercises",
       "title": "7-Role Sequential SSO Handoff & Newest-First Submissions Ordering across School-Wide Roles",
       "assertionSummary": "Sequential same-context ?sso_uid switches across all 7 roles (GV830/GV952, HV555/HV196, ACA404, DIR505, ADM001, LP001 403, ACC330 403) isolate cross-class data 100% and sort ExerciseAttemptService/Authoring/Assignment newest-first so latest LakExerciseHub submissions appear on Page 1 for school-wide roles.",
+      "addedAt": "2026-12-08"
+    },
+    {
+      "id": "INFRA-20261208-01",
+      "category": "INFRA_SECURITY",
+      "sourceRef": "docs/specs/infra_20261208_erp_firebase_hosting_migration.spec.md",
+      "role": "admin,director,academic,teacher,lesson_planner,accountant,student",
+      "route": "/login",
+      "title": "Tách biệt Production Hosting lakeducation-portal nối DB lakeducationdb thật & khóa redirect 0ms chống Phishing",
+      "assertionSummary": "Mapping .firebaserc (prod -> lakeducation-portal, prod-core -> lakeducation, backup -> lakeducation-backup), inline redirect 0ms trên lakeducation-erp.web.app và 0% redirect chéo từ bk.lakeducation.edu.vn",
       "addedAt": "2026-12-08"
     }
   ]

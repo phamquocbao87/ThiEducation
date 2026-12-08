@@ -10,8 +10,8 @@ export const APP_BUILD_VERSION_LABEL = `Version ${APP_VERSION} • build ${APP_B
 export const SITE_DOMAINS = {
   LANDING_PRODUCTION: 'https://lakeducation.edu.vn',
   ERP_PRODUCTION: 'https://erp.lakeducation.edu.vn',
-  LANDING_PRODUCTION_FIREBASE: 'https://lakeducation.web.app',
-  ERP_PRODUCTION_FIREBASE: 'https://lakeducation-erp-portal.web.app',
+  LANDING_PRODUCTION_FIREBASE: 'https://lakeducation-portal.web.app',
+  ERP_PRODUCTION_FIREBASE: 'https://lakeducation-erp.web.app',
   LANDING_BACKUP: 'https://lakeducation-backup.web.app',
   ERP_BACKUP: 'https://lakeducation-backup-erp.web.app',
   LANDING_DEV: 'https://lakeducation-dev.web.app',
@@ -62,6 +62,8 @@ export const isProductionLandingDomain = () => {
     host === 'lakeducation.edu.vn' ||
     host === 'www.lakeducation.edu.vn' ||
     host === 'lakeducation.com' ||
+    host === 'lakeducation-portal.web.app' ||
+    host === 'lakeducation-portal.firebaseapp.com' ||
     host === 'lakeducation.web.app' ||
     host === 'lakeducation.firebaseapp.com'
   );
@@ -73,6 +75,8 @@ export const isProductionErpDomain = () => {
   return (
     host === 'erp.lakeducation.edu.vn' ||
     host === 'erp.lakeducation.com' ||
+    host === 'lakeducation-erp.web.app' ||
+    host === 'lakeducation-erp.firebaseapp.com' ||
     host === 'lakeducation-erp-portal.web.app' ||
     host === 'lakeducation-erp-portal.firebaseapp.com'
   );
@@ -124,6 +128,8 @@ export const enforceCanonicalDomain = () => {
 
   // Nếu đang ở cổng ERP trên web.app hoặc firebaseapp.com của Production
   if (
+    host === 'lakeducation-erp.web.app' ||
+    host === 'lakeducation-erp.firebaseapp.com' ||
     host === 'lakeducation-erp-portal.web.app' ||
     host === 'lakeducation-erp-portal.firebaseapp.com'
   ) {
@@ -134,6 +140,8 @@ export const enforceCanonicalDomain = () => {
 
   // Nếu đang ở Landing Page trên web.app hoặc firebaseapp.com của Production
   if (
+    host === 'lakeducation-portal.web.app' ||
+    host === 'lakeducation-portal.firebaseapp.com' ||
     host === 'lakeducation.web.app' ||
     host === 'lakeducation.firebaseapp.com'
   ) {

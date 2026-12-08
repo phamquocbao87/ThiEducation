@@ -1,7 +1,7 @@
 {
   "name": "lakeducation",
   "private": true,
-  "version": "1.2.237",
+  "version": "1.2.238",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -58,8 +58,8 @@
   },
   "buildMeta": {
     "date": "20261208",
-    "dailySeq": 3,
-    "buildId": "2026120803v",
-    "updatedAt": "2026-12-08T08:03:30.241Z"
+    "dailySeq": 4,
+    "buildId": "2026120804v",
+    "updatedAt": "2026-12-08T09:57:01.758Z"
   }
 }

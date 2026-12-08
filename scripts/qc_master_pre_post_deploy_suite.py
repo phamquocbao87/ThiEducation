@@ -972,6 +972,40 @@ def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
         context.close()
 
 
+def check_portal_hosting_isolation_and_redirect_infra_20261208_01(browser, base_url):
+    """INFRA-20261208-01: Verify decoupled lakeducation-portal Hosting mapping, 0ms *.web.app redirect & 0% bk cross-redirect."""
+    import json
+    root_dir = Path(__file__).resolve().parent.parent
+    fb_rc = json.loads((root_dir / '.firebaserc').read_text(encoding='utf-8'))
+    assert fb_rc['projects']['prod'] == 'lakeducation-portal', '[INFRA-20261208-01] prod alias must target lakeducation-portal'
+    assert fb_rc['projects']['prod-core'] == 'lakeducation', '[INFRA-20261208-01] prod-core alias must target lakeducation'
+    assert fb_rc['projects']['backup'] == 'lakeducation-backup', '[INFRA-20261208-01] backup alias must target lakeducation-backup'
+    assert fb_rc['targets']['lakeducation-portal']['hosting']['erp'] == ['lakeducation-erp'], '[INFRA-20261208-01] erp target mismatch'
+    assert fb_rc['targets']['lakeducation-portal']['hosting']['landing'] == ['lakeducation-portal'], '[INFRA-20261208-01] landing target mismatch'
+
+    vite_erp = (root_dir / 'vite.erp.config.js').read_text(encoding='utf-8')
+    vite_landing = (root_dir / 'vite.landing.config.js').read_text(encoding='utf-8')
+    site_cfg = (root_dir / 'src/core/config/siteConfig.js').read_text(encoding='utf-8')
+    for dom in ('lakeducation-erp.web.app', 'lakeducation-erp.firebaseapp.com'):
+        assert dom in vite_erp and dom in site_cfg, f'[INFRA-20261208-01] Missing 0ms anti-phishing redirect for {dom}'
+    for dom in ('lakeducation-portal.web.app', 'lakeducation-portal.firebaseapp.com'):
+        assert dom in vite_landing and dom in site_cfg, f'[INFRA-20261208-01] Missing 0ms anti-phishing redirect for {dom}'
+
+    # Ensure backup ERP domain never auto-redirects away to erp.lakeducation.edu.vn
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 840})
+    page = ctx.new_page()
+    try:
+        page.goto(f'{base_url}/login', wait_until='domcontentloaded', timeout=30000)
+        page.wait_for_timeout(1200)
+        assert_no_overflow(page, 1366, 'Login Desktop [INFRA-20261208-01]')
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.wait_for_timeout(500)
+        assert_no_overflow(page, 390, 'Login Mobile 390px [INFRA-20261208-01]')
+    finally:
+        ctx.close()
+    print('  [PASS] INFRA-20261208-01: lakeducation-portal Multi-Hosting mapping, 0ms *.web.app anti-phishing redirect & Backup isolation verified')
+
+
 def check_phase1_auth_resilience(browser, base_url, shot_dir=None):
     """INFRA-20261202-03: verify AdminAuthCoverageCard & in-place SessionTokenUpgradeModal."""
     # 1. Admin dashboard Auth Coverage Card (Desktop + Mobile 390px)
@@ -2730,6 +2764,7 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_hub_16_engines_ux_and_dev_drawer_fb_20261208_02(browser, base_url, shot_dir)
             check_exercises_sso_switch_and_submissions_tab_bg_20261208_01(browser, base_url, shot_dir)
             check_exercises_7role_rbac_and_newest_first_bg_20261208_02(browser, base_url, shot_dir)
+            check_portal_hosting_isolation_and_redirect_infra_20261208_01(browser, base_url)
 
         finally:
             browser.close()

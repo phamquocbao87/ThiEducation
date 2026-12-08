@@ -39,7 +39,12 @@ export default defineConfig({
     <script>
       (function() {
         var h = window.location.hostname;
-        if (h === 'lakeducation.web.app' || h === 'lakeducation.firebaseapp.com') {
+        if (
+          h === 'lakeducation-portal.web.app' ||
+          h === 'lakeducation-portal.firebaseapp.com' ||
+          h === 'lakeducation.web.app' ||
+          h === 'lakeducation.firebaseapp.com'
+        ) {
           window.location.replace('https://lakeducation.edu.vn' + window.location.pathname + window.location.search + window.location.hash);
         }
       })();

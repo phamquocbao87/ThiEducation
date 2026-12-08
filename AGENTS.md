@@ -45,7 +45,7 @@ src/
 
 | Tầng Môi Trường | Firebase Project | Hosting Targets | Tên Miền Chính | Firestore & Auth | Quy Tắc Vận Hành |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| **1. PRODUCTION** | `lakeducation` | `lakeducation-erp-portal`<br>`lakeducation` | `erp.lakeducation.edu.vn`<br>`lakeducation.edu.vn` | `lakeducationdb` (DB Thật) | 100% dữ liệu thật. Chỉ deploy bằng `npm run deploy:prod`. |
+| **1. PRODUCTION** | `lakeducation-portal` *(Hosting)*<br>`lakeducation` *(DB/Auth)* | `lakeducation-erp`<br>`lakeducation-portal` | `erp.lakeducation.edu.vn`<br>`lakeducation.edu.vn` | `lakeducationdb` (DB Thật) | 100% dữ liệu thật. Chỉ deploy bằng `npm run deploy:prod`. |
 | **2. BACKUP PROD** | `lakeducation-backup` | `lakeducation-backup-erp`<br>`lakeducation-backup` | `bk.lakeducation.edu.vn` | `lakeducationdb` (DB Thật) | Dự phòng nóng nối thẳng DB thật; thuộc `authorizedDomains` của `lakeducation`. |
 | **3. DEV SANDBOX** | `lakeducation-dev` | `lakeducation-dev-erp`<br>`lakeducation-dev` | `dev.lakeducation.edu.vn`<br>`http://localhost:3000` | `lakeducation-dev` (Sandbox) | Banner xanh lá đỉnh trang; mật khẩu DEV chuẩn `@Bcd1234`. Cấm chạm DB thật từ Localhost. |
 

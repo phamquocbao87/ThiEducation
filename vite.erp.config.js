@@ -40,7 +40,12 @@ export default defineConfig({
     <script>
       (function() {
         var h = window.location.hostname;
-        if (h === 'lakeducation-erp-portal.web.app' || h === 'lakeducation-erp-portal.firebaseapp.com') {
+        if (
+          h === 'lakeducation-erp.web.app' ||
+          h === 'lakeducation-erp.firebaseapp.com' ||
+          h === 'lakeducation-erp-portal.web.app' ||
+          h === 'lakeducation-erp-portal.firebaseapp.com'
+        ) {
           window.location.replace('https://erp.lakeducation.edu.vn' + window.location.pathname + window.location.search + window.location.hash);
         }
       })();
