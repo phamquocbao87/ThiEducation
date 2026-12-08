@@ -21,7 +21,15 @@ export const PracticeHubEmbedDrawer = ({
       onClose={onClose}
       width={isMobile ? '100%' : '92vw'}
       zIndex={1350}
-      styles={{ body: { padding: 0, overflow: 'hidden', backgroundColor: '#f8fafc' } }}
+      styles={{
+        body: {
+          padding: 0,
+          overflow: 'hidden',
+          backgroundColor: '#f8fafc',
+          display: 'flex',
+          flexDirection: 'column',
+        },
+      }}
       title={
         <div
           style={{
@@ -67,7 +75,8 @@ export const PracticeHubEmbedDrawer = ({
           data-testid="lesson-hub-embed-iframe"
           style={{
             width: '100%',
-            height: 'calc(100vh - 60px)',
+            flex: 1,
+            height: '100%',
             border: 'none',
             display: 'block',
           }}

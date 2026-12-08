@@ -1,5 +1,5 @@
 import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { buildUniqueAssignmentId } from '../models/hubMultiSelect.model';
 
@@ -44,10 +44,18 @@ export class ExerciseAssignmentService extends BaseModuleService {
 
   static async getAll() {
     if (!IS_FIREBASE_ENABLED || !db) return [];
+    if (typeof auth?.authStateReady === 'function') {
+      await auth.authStateReady().catch(() => {});
+    }
     const snap = await getDocs(collection(db, this.COLLECTION_NAME));
     return snap.docs
       .map((item) => ({ id: item.id, ...item.data() }))
-      .filter((item) => !item.isDeleted);
+      .filter((item) => !item.isDeleted)
+      .sort((a, b) =>
+        String(b.createdAt || b.updatedAt || '').localeCompare(
+          String(a.createdAt || a.updatedAt || '')
+        )
+      );
   }
 
   static async assign(exercise, classItem, students, actor, extra = {}) {

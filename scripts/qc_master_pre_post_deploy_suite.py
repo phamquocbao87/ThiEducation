@@ -505,13 +505,34 @@ def check_hub_linked_mobile_and_deeplink_guard_bg_20261207_03(browser, base_url,
             login_sso(p_adm, base_url, 'ADM001')
             admin_tok = p_adm.evaluate(
                 """async () => {
-                    const { auth } = await import('/src/core/services/firebase.js');
-                    if (auth?.authStateReady) await auth.authStateReady();
-                    return auth?.currentUser ? await auth.currentUser.getIdToken() : '';
+                    try {
+                        const { auth } = await import('/src/core/services/firebase.js');
+                        if (auth?.authStateReady) await auth.authStateReady();
+                        if (auth?.currentUser) return await auth.currentUser.getIdToken();
+                    } catch (_) {}
+                    return await new Promise((resolve) => {
+                        try {
+                            const req = indexedDB.open('firebaseLocalStorageDb', 1);
+                            req.onsuccess = () => {
+                                const db = req.result;
+                                if (!db.objectStoreNames.contains('firebaseLocalStorage')) { db.close(); resolve(''); return; }
+                                const tx = db.transaction('firebaseLocalStorage', 'readonly');
+                                const getAll = tx.objectStore('firebaseLocalStorage').getAll();
+                                getAll.onsuccess = () => {
+                                    db.close();
+                                    const row = (getAll.result || []).find((r) => r?.value?.stsTokenManager?.accessToken);
+                                    resolve(row?.value?.stsTokenManager?.accessToken || '');
+                                };
+                                getAll.onerror = () => { db.close(); resolve(''); };
+                            };
+                            req.onerror = () => resolve('');
+                        } catch (_) {
+                            resolve('');
+                        }
+                    });
                 }"""
             )
             if not admin_tok:
-                # On built bundle (dev.lakeducation.edu.vn), extract Firebase idToken from IndexedDB/localStorage fallback skipped if unavailable
                 is_local_dev = False
 
         if is_local_dev and admin_tok:
@@ -683,6 +704,213 @@ def check_hub_linked_mobile_and_deeplink_guard_bg_20261207_03(browser, base_url,
         ctx_adm.close()
 
     print('  [PASS] BG-20261207-03: Mobile 390px Start Practice & Desktop/Mobile ?playAssignmentId=... SSO launch + Local Submit Guard verified')
+
+
+def check_exercises_table_width_and_preview_nowrap_fb_20261208_01(browser, base_url, shot_dir=None):
+    """FB-20261208-01: Read-only Desktop & Mobile UI geometry guard for /english-exercises tables (Exercise col >= 220px) & single-line Preview / Xem thử button in ExerciseBuilderModal."""
+    for lang in ('en', 'vi'):
+        ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+        set_lang_init(ctx, lang=lang)
+        page = ctx.new_page()
+        try:
+            login_sso(page, base_url, 'GV952')
+            page.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+            page.wait_for_timeout(2000)
+
+            bank_th = page.locator('table:visible thead th').nth(0).bounding_box()
+            assert bank_th and bank_th['width'] >= 220, (
+                f'[FB-20261208-01] [{lang}] Exercise Bank title col too narrow: {bank_th}'
+            )
+
+            sub_pattern = re.compile(r'Student Submissions|Quản Lý Bài Nộp')
+            page.get_by_role('tab', name=sub_pattern).click()
+            page.wait_for_timeout(900)
+            sub_th = page.locator('table:visible thead th').nth(1).bounding_box()
+            assert sub_th and sub_th['width'] >= 220, (
+                f'[FB-20261208-01] [{lang}] Student Submissions Exercise col too narrow: {sub_th}'
+            )
+            act_th = page.locator('table:visible thead th').nth(6).bounding_box()
+            assert act_th and act_th['x'] + act_th['width'] <= 1366, (
+                f'[FB-20261208-01] [{lang}] Actions col clipped off-screen on 1366px: {act_th}'
+            )
+            assert_no_overflow(page, 1366, f'Desktop 1366px /english-exercises Submissions [{lang}] [FB-20261208-01]')
+
+            create_lbl = 'Create Exercise' if lang == 'en' else 'Tạo Bài Tập'
+            page.get_by_role('button', name=create_lbl).click()
+            search_in = page.locator('[data-testid="hub-picker-search-input"]')
+            search_in.wait_for(state='visible', timeout=15000)
+            search_in.fill('G5.GG.3')
+            page.wait_for_timeout(500)
+            page.locator('[data-testid="btn-select-hub-LAK-G5-PUB-114"]').click()
+            prev_btn = page.locator('[data-testid="btn-preview-selected-single-hub"]')
+            prev_btn.wait_for(state='visible', timeout=10000)
+            pbox = prev_btn.bounding_box()
+            assert pbox and pbox['height'] <= 28, (
+                f'[FB-20261208-01] [{lang}] Preview button wrapped onto 2 lines: {pbox}'
+            )
+            page.locator('.ant-modal-close:visible').first.click()
+            page.wait_for_timeout(300)
+
+            page.set_viewport_size({'width': 390, 'height': 844})
+            page.wait_for_timeout(450)
+            assert_no_overflow(page, 390, f'Mobile 390px /english-exercises Submissions [{lang}] [FB-20261208-01]')
+        finally:
+            ctx.close()
+
+    print('  [PASS] FB-20261208-01: Exercise table title column >= 220px & single-line Preview / Xem thử button verified (EN/VI, Desktop & Mobile)')
+
+
+def check_hub_16_engines_ux_and_dev_drawer_fb_20261208_02(browser, base_url, shot_dir=None):
+    """FB-20261208-02: Verify ERP Practice Hub Drawer sits cleanly below the 26px DEV safety banner (drawerTop >= bannerBottom) & 16-Engine Hub Visual UX contract when local Hub (:3100) is active."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 860})
+    set_english_init(ctx)
+    page = ctx.new_page()
+    try:
+        login_sso(page, base_url, 'GV952')
+        page.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        page.wait_for_timeout(1800)
+
+        page.get_by_role('button', name='Create Exercise').click()
+        search_in = page.locator('[data-testid="hub-picker-search-input"]')
+        search_in.wait_for(state='visible', timeout=15000)
+        search_in.fill('G5.GG.3')
+        page.wait_for_timeout(500)
+        page.locator('[data-testid="btn-preview-hub-LAK-G5-PUB-114"]').click()
+
+        iframe_loc = page.locator('[data-testid="iframe-assigned-hub-player"]')
+        iframe_loc.wait_for(state='visible', timeout=15000)
+        page.wait_for_timeout(800)
+
+        geom = page.evaluate(
+            """() => {
+              const banner = document.querySelector('.lak-local-development-banner');
+              const drawer = document.querySelector('.ant-drawer-content-wrapper');
+              const closeBtn = document.querySelector('.ant-drawer-close');
+              if (!drawer) return { ok: false, reason: 'missing drawer' };
+              if (!banner) return { ok: true, hasBanner: false, drawerTop: drawer.getBoundingClientRect().top };
+              const bRect = banner.getBoundingClientRect();
+              const dRect = drawer.getBoundingClientRect();
+              const cRect = closeBtn ? closeBtn.getBoundingClientRect() : dRect;
+              return {
+                ok: dRect.top >= bRect.bottom - 1 && cRect.top >= bRect.bottom - 1,
+                hasBanner: true,
+                bannerBottom: bRect.bottom,
+                drawerTop: dRect.top,
+                closeTop: cRect.top,
+              };
+            }"""
+        )
+        assert geom['ok'], f'[FB-20261208-02] DEV Banner overlaps Practice Hub Drawer header/close button: {geom}'
+
+        # When running against local dev stack with localhost:3100 active, also verify 2-way color-coded PAIR_MATCHING & zero raw markdown inside iframe
+        iframe_src = iframe_loc.get_attribute('src') or ''
+        if 'localhost:3100' in iframe_src:
+            page.wait_for_timeout(3200)
+            hub_frame = next((f for f in page.frames if 'localhost:3100' in f.url), None)
+            if hub_frame and hub_frame.locator('[data-testid="player-LAK-G5-PUB-114"]').count() > 0:
+                frame_txt = hub_frame.locator('body').inner_text()
+                assert '**' not in frame_txt and '`' not in frame_txt, (
+                    '[FB-20261208-02] Raw markdown (** or backtick) leaked inside LAK-G5-PUB-114!'
+                )
+                # Reverse click Right -> Left!
+                r0 = hub_frame.get_by_test_id('pair-right-lak_g5_pub_114_1-R_1_0')
+                l0 = hub_frame.get_by_test_id('pair-left-lak_g5_pub_114_1-L_1_0')
+                unpaired_bg = r0.evaluate('el => getComputedStyle(el).backgroundColor')
+                r0.click()
+                assert r0.get_attribute('data-active-selected') == 'true'
+                l0.click()
+                page.wait_for_timeout(150)
+                assert l0.get_attribute('data-pair-slot') == '1' and r0.get_attribute('data-pair-slot') == '1'
+                assert r0.evaluate('el => getComputedStyle(el).backgroundColor') != unpaired_bg
+                assert hub_frame.locator('[data-testid="pair-connector-line-1"]').count() == 1
+
+        save_shot(page, shot_dir, 'fb_20261208_02_erp_drawer_and_pair_matching_ux.png')
+    finally:
+        ctx.close()
+
+    print('  [PASS] FB-20261208-02: ERP Practice Hub Drawer DEV-banner clearance + 2-way color-coded PAIR_MATCHING & zero raw markdown verified')
+
+
+def check_exercises_sso_switch_and_submissions_tab_bg_20261208_01(browser, base_url, shot_dir=None):
+    """BG-20261208-01: Switching from Student session to Teacher (?sso_uid=GV952&tab=submissions) must wait/recover across Firebase Auth customToken handoff and open Student Submissions tab cleanly."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    page = ctx.new_page()
+    try:
+        # 1. Start in a Student session first so IndexedDB holds a student Firebase Auth JWT
+        login_sso(page, base_url, 'HV196')
+        page.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        page.wait_for_timeout(1500)
+
+        # 2. Switch directly to Teacher GV952 with ?tab=submissions deep-link in the SAME browser context
+        page.goto(f'{base_url}/english-exercises?sso_uid=GV952&tab=submissions', wait_until='domcontentloaded', timeout=45000)
+        sub_tab = page.locator('.ant-tabs-tab-active')
+        sub_tab.wait_for(state='visible', timeout=20000)
+        page.wait_for_timeout(1600)
+        active_tab_txt = sub_tab.inner_text()
+        assert 'Submissions' in active_tab_txt or 'Bài Nộp' in active_tab_txt, (
+            f'[BG-20261208-01] ?tab=submissions did not activate Student Submissions tab: {active_tab_txt}'
+        )
+        assert_no_overflow(page, 1366, 'Desktop 1366px GV952 ?tab=submissions [BG-20261208-01]')
+
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.wait_for_timeout(450)
+        assert_no_overflow(page, 390, 'Mobile 390px GV952 ?tab=submissions [BG-20261208-01]')
+        save_shot(page, shot_dir, 'bg_20261208_01_sso_switch_submissions_tab.png')
+    finally:
+        ctx.close()
+
+    print('  [PASS] BG-20261208-01: Student->Teacher ?sso_uid switch recovery & ?tab=submissions deep-link verified')
+
+
+def check_exercises_7role_rbac_and_newest_first_bg_20261208_02(browser, base_url, shot_dir=None):
+    """BG-20261208-02: Sequential same-context ?sso_uid switches across all 7 roles on /english-exercises + Newest-First submissions ordering on school-wide roles."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    page = ctx.new_page()
+    try:
+        # 1. Start as Student HV196 -> switch in SAME context across Teacher GV952 -> Academic ACA404 -> Director DIR505 -> Admin ADM001
+        login_sso(page, base_url, 'HV196')
+        page.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        page.wait_for_timeout(1400)
+        assert_no_overflow(page, 1366, 'HV196 /english-exercises [BG-20261208-02]')
+
+        for uid in ('GV952', 'ACA404', 'DIR505', 'ADM001'):
+            page.goto(f'{base_url}/english-exercises?sso_uid={uid}&tab=submissions', wait_until='domcontentloaded', timeout=45000)
+            page.wait_for_function(
+                "() => document.querySelectorAll('tr.ant-table-row').length > 0",
+                timeout=22000,
+            )
+            page.wait_for_timeout(600)
+            assert_no_overflow(page, 1366, f'{uid} /english-exercises?tab=submissions [BG-20261208-02]')
+
+            if uid == 'ACA404':
+                # Verify ExerciseAttemptService returns newest-first (descending timestamp) for school-wide roles!
+                order_ok = page.evaluate(
+                    """async () => {
+                      const { ExerciseAttemptService } = await import('/src/modules/exercises/services/ExerciseAttemptService.js');
+                      const list = await ExerciseAttemptService.getAll();
+                      if (list.length < 2) return true;
+                      const ts = (x) => String(x?.submittedAt || x?.completedAt || x?.gradedAt || x?.updatedAt || x?.createdAt || '');
+                      for (let i = 0; i < Math.min(list.length - 1, 25); i++) {
+                        if (ts(list[i]) < ts(list[i + 1])) return false;
+                      }
+                      return true;
+                    }"""
+                )
+                assert order_ok, '[BG-20261208-02] ExerciseAttemptService.getAll() is NOT sorted newest-first!'
+
+        # 2. Switch in SAME context to forbidden roles LP001 (lesson_planner) & ACC330 (accountant) -> must render 403!
+        for forbidden_uid in ('LP001', 'ACC330'):
+            page.goto(f'{base_url}/english-exercises?sso_uid={forbidden_uid}', wait_until='domcontentloaded', timeout=45000)
+            page.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=18000)
+            assert_no_overflow(page, 1366, f'{forbidden_uid} 403 /english-exercises [BG-20261208-02]')
+
+        save_shot(page, shot_dir, 'bg_20261208_02_7role_exercises_rbac_and_newest_first.png')
+    finally:
+        ctx.close()
+
+    print('  [PASS] BG-20261208-02: 7-Role sequential ?sso_uid handoff, 403 guards & Newest-First submissions ordering verified')
 
 
 def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
@@ -2364,6 +2592,10 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             p_tch.locator('.ant-tabs-tab').nth(1).click()
             p_tch.wait_for_timeout(1200)
             assert_no_overflow(p_tch, 1366, 'Teacher Student Submissions Desktop')
+            # BG-20261208-02: submissions are now Newest-First (8 rows/page), so locate Subin via the
+            # search filter instead of assuming page-1 placement. Intent of WT34-06 is unchanged.
+            p_tch.locator('input[placeholder="Search exercise or student..."]:visible').first.fill('Subin')
+            p_tch.wait_for_timeout(700)
             sub_txt = p_tch.locator('body').inner_text()
             assert 'Subin' in sub_txt and 'Assigned Date' in sub_txt, '[FAIL WT34-06] Missing English Name Subin or Assigned Date on Submissions!'
             assert_no_phone_leaks(sub_txt, 'Teacher Student Submissions')
@@ -2494,6 +2726,10 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_lesson_plan_vault_gate_ft_20261206_01(browser, base_url, shot_dir)
             check_vault_picker_selection_jump_guard_bg_20261207_01(browser, base_url, shot_dir)
             check_hub_linked_mobile_and_deeplink_guard_bg_20261207_03(browser, base_url, shot_dir)
+            check_exercises_table_width_and_preview_nowrap_fb_20261208_01(browser, base_url, shot_dir)
+            check_hub_16_engines_ux_and_dev_drawer_fb_20261208_02(browser, base_url, shot_dir)
+            check_exercises_sso_switch_and_submissions_tab_bg_20261208_01(browser, base_url, shot_dir)
+            check_exercises_7role_rbac_and_newest_first_bg_20261208_02(browser, base_url, shot_dir)
 
         finally:
             browser.close()

@@ -194,6 +194,7 @@ export const HubCatalogPickerPanel = ({
                 size="small"
                 type="text"
                 icon={<EyeOutlined />}
+                className="lak-nowrap-btn"
                 data-testid={`btn-preview-hub-${item.lakSkillId}`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -215,6 +216,7 @@ export const HubCatalogPickerPanel = ({
             size="small"
             type={isSelected ? 'primary' : 'default'}
             icon={isSelected ? <CheckCircleFilled /> : null}
+            className="lak-nowrap-btn"
             data-testid={`btn-select-hub-${item.lakSkillId}`}
             onClick={(e) => {
               e.stopPropagation();

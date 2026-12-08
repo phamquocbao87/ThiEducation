@@ -324,8 +324,9 @@ export const ExerciseMetadataFields = ({
                     size="small"
                     type="link"
                     danger
+                    className="lak-nowrap-btn"
                     onClick={onClearAllHubItems}
-                    style={{ padding: 0, height: 20, fontSize: 11.5 }}
+                    style={{ padding: 0, height: 20, fontSize: 11.5, flexShrink: 0 }}
                   >
                     {isEnglish ? 'Clear all' : 'Xoá hết'}
                   </Button>
@@ -395,8 +396,8 @@ export const ExerciseMetadataFields = ({
             </div>
           ) : singleHubItem ? (
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
-                <Space size={4} wrap>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                <Space size={4} wrap style={{ flex: 1, minWidth: 0 }}>
                   <Tag color="blue" style={{ margin: 0, fontSize: 11, fontWeight: 600 }}>
                     <CheckCircleFilled /> {formatGradeShortLabel(singleHubItem, isEnglish)}
                   </Tag>
@@ -406,13 +407,15 @@ export const ExerciseMetadataFields = ({
                     </Tag>
                   )}
                 </Space>
-                <Space size={4}>
+                <Space size={4} style={{ flexShrink: 0 }}>
                   {onPreviewHubSkill && (
                     <Button
                       size="small"
                       type="link"
                       icon={<EyeOutlined />}
-                      style={{ padding: 0, height: 22 }}
+                      className="lak-nowrap-btn"
+                      data-testid="btn-preview-selected-single-hub"
+                      style={{ padding: 0, height: 22, whiteSpace: 'nowrap', flexShrink: 0 }}
                       onClick={() => onPreviewHubSkill(singleHubItem.lakSkillId)}
                     >
                       {isEnglish ? 'Preview' : 'Xem thử'}

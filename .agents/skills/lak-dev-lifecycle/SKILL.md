@@ -34,7 +34,9 @@ Tuân thủ nghiêm ngặt [`.agents/rules/01_architecture_rules.md`](file:///Vo
   2. `<Module>Page.jsx` — Khung bố cục mỏng ghép các Sub-features (**cấm** nhồi nhét toàn bộ state, filter, bảng và modal vào 1 file dài hàng nghìn dòng).
   3. `models/<module>.model.js` — Enum trạng thái, hằng số, cấu hình lọc, hàm chuẩn hóa dữ liệu.
   4. `hooks/use<Module>Controller.js` — Quản lý state, bất đồng bộ, chống mất dữ liệu đang gõ (`localEditsRef` $\ge 3.5\text{s}$).
+     - **Chống kẹt `0` dòng khi đổi phiên / Cold-Start (`Auth Handoff Guard`):** Hàm `load()` bắt buộc chờ `firebaseAuthReady`, đưa `firebaseAuthUser?.uid` vào dependency array và dùng `Promise.allSettled` cho đa truy vấn.
   5. `services/<SubFeature>Service.js` — Mỗi tính năng con 1 Class riêng `extends BaseModuleService` (dùng Firestore `runTransaction` cho các thao tác đồng thời như cấp mã `LP001` hoặc lưu giáo án có kiểm tra xung đột `expectedUpdatedAt`).
+     - Mọi hàm đọc bắt buộc `await auth.authStateReady()` trước `getDocs`/`getDoc`; hàm `scope()` bắt buộc đối chiếu trường mã `*Id` (`assignedById`, `createdBy`, `teacherId`) với `user.id || user.code` (cấm chỉ so trường tên hiển thị).
   6. `components/<SubFeature>.jsx` — Mỗi tính năng con (Tab, FilterBar, Table, Modal, Drawer) là 1 Component riêng biệt.
 
 ---
@@ -67,6 +69,13 @@ Kiểm tra cả giao diện (`PermissionService.js`) **LẪN** tầng máy chủ
    - **Selector Ant Design v5 & Skeleton Card:** `<InputNumber data-testid="x" />` gắn `data-testid` trực tiếp lên thẻ `<input>` (dùng `[data-testid="x"]`, không viết `[data-testid="x"] input`). Với `<Card loading={loading}>`, luôn `wait_for` một phần tử con bên trong thân Card trước khi đếm nút.
    - **Mốc giờ buổi học (`resolveLessonPlanSessionStartMs`):** Khi tính giờ bắt đầu của một buổi `sessionIndex` bất kỳ (như chấm đọc bài trước giờ học), bắt buộc dùng `resolveLessonPlanSessionStartMs(cls, plan)` (`plan.date + startTime` $\rightarrow$ lịch `sessionIndex`), cấm truyền `Date.now()` vào `findClassSession` làm dính nhầm sang ca đang diễn ra.
    - Kiểm tra cả chức năng vừa làm **LẪN** các module lân cận trên cả 7 Roles để chứng minh **Zero Impact Regression**.
+   - **Quy Trình Bắt Buộc Khép Kín Đủ `7 Roles` Khi Kiểm Thử Bài Tập & Game (`/english-exercises` & `LakExerciseHub`):** Tuyệt đối không chỉ test `Preview` hoặc test rời rạc 1–2 Role. Bắt buộc đóng vai tuần tự trên cùng 1 luồng bài tập thực tế (Desktop `1366px` & Mobile `390px`):
+     1. **Giảng viên lớp dạy (`teacher` — VD `GV830`):** Chọn/soạn đề $\rightarrow$ `Preview` $\rightarrow$ `Assign` cho Lớp/Học viên mình phụ trách (ẩn 100% Học phí/SĐT/Zalo).
+     2. **Học viên trong lớp (`student` — VD `HV311`):** Mở bài từ cả `/english-exercises` và `/dashboard?playAssignmentId=...` $\rightarrow$ thao tác thật từng câu (cả 2 chiều, cố tình làm sai $\ge 1$ câu để kiểm tra bảng giảng bài `Sorry, incorrect...` & làm bù) $\rightarrow$ nộp bài nhận Cúp điểm $\rightarrow$ quay về ERP xác nhận nhảy `1/1` lượt và khóa nút làm lại tức thì (`0ms`).
+     3. **Giảng viên chấm bài (`Same-Context Switch` sang `?sso_uid=<teacher>&tab=submissions`):** Đổi phiên ngay trong cùng `BrowserContext` (kiểm chứng tự nạp lại sau khi đổi JWT, không kẹt `0` dòng) $\rightarrow$ đối soát `Auto Score` $\rightarrow$ mở `Review Submission` chấm điểm / ghi `Feedback` và lưu.
+     4. **Giáo vụ (`academic` — `ACA404`), Giám đốc (`director` — `DIR505`) & IT Admin (`admin` — `ADM001`):** Kiểm tra quyền quản lý/giám sát toàn trường, thấy đầy đủ kho đề, điểm số và nhận xét của mọi lớp & mọi giảng viên.
+     5. **Cô lập chéo & Chặn `403` các Role còn lại:** Giảng viên lớp khác (`GV952`) và Học viên lớp khác (`HV151`) không thấy dữ liệu lớp này; Chuyên viên giáo án (`LP001`) và Kế toán (`ACC330`) bị chặn `403` tại `/english-exercises` (và `LP001` không làm mất bài tập GV khi lưu giáo án).
+     6. **Dọn rác `100%` (`finally:`):** Xóa sạch đề test, phân công test và lượt làm test trên cả ERP & Hub.
 4. **Zero-Residue Teardown:** Luôn bọc trong `try ... finally` để xóa 100% dữ liệu test trên Firestore và tệp test trên Google Drive.
 
 ---

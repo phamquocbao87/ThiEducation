@@ -387,7 +387,7 @@ export const AuthProvider = ({ children }) => {
         try {
           const authCheck = await Promise.race([
             ensureDevFirebaseAuthForUser(bootstrapTargetId),
-            new Promise((resolve) => setTimeout(() => resolve(null), 3500)),
+            new Promise((resolve) => setTimeout(() => resolve(null), 8500)),
           ]);
           if (authCheck?.revoked) {
             localStorage.removeItem(STORAGE_AUTH_USER_KEY);

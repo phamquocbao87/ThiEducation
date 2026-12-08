@@ -92,8 +92,9 @@ Hệ thống vận hành **100% dữ liệu thực tế** trên Firestore (đã 
    - **Tính nợ Đầu lớp học & Đầu hàng tháng:** Kỳ khai giảng (`month === startDate.ym`) phát sinh nợ ngay ngày `startDate`; các tháng tiếp theo (`month > startDate.ym`) tự động phát sinh nợ vào **ngày `01` Đầu hàng tháng (`YYYY-MM-01`)**.
    - Cộng dồn lũy kế tự động mọi kỳ đã tới hạn chưa đóng vào `priorUnpaidDebt` & `totalOutstandingDebt`; khóa **`0 đ` (`NOT_DUE_YET`)** cho các tháng trước mở lớp hoặc tháng tương lai chưa tới ngày `01`.
    - Hỗ trợ Điều chỉnh cá nhân (`+/-` `VNĐ`/`%`), Cửa hàng & Duyệt Top-Up 2 chiều (`IXL`, `Raz-Kids`, `Sách Wonders` — hợp nhất danh mục theo `id`), mã Napas VietQR động, tải biên lai nhị phân lên Drive `05_TUITION_BILLS_INVOICES`, và thu phí kép (`Tick Đã đóng` $\leftrightarrow$ `Chưa đóng` có lý do + `Đóng 1 phần`).
-5. **Kho Bài Tập & Game Chuẩn IXL (`LakExerciseHub v3.0`):**
-   - Cách ly `.ixl_chrome_profile` (`CDP 9234`, chạy ngầm `--headless=new`), sổ cái 5 trạng thái (`01_UNSCANNED` $\rightarrow$ `05_PUBLISHED_LIVE`), tách riêng `MultiSceneGamePlayer` (5 phân cảnh thật, cấm xếp câu hỏi kiểu Google Form) và `SkillPracticeStepper` (`1 câu/màn hình`, chấm server-side `0%` lộ đáp án), lưu đường dẫn tương đối `logicalPath`.
+5. **Kho Bài Tập & Game Chuẩn IXL (`LakExerciseHub v3.0` — `16/16` Engines):**
+   - Cách ly `.ixl_chrome_profile` (`CDP 9234`, chạy ngầm `--headless=new`), sổ cái 5 trạng thái (`01_UNSCANNED` $\rightarrow$ `05_PUBLISHED_LIVE`), tách riêng `MultiSceneGamePlayer` (5 phân cảnh thật, 8 họ game, cấm xếp câu hỏi kiểu Google Form) và `SkillPracticeStepper` (`1 câu/màn hình`, 8 dạng bài tập, chấm server-side `0%` lộ đáp án), lưu đường dẫn tương đối `logicalPath`.
+   - Chuẩn UX trẻ em trên toàn bộ 16 Engine: dùng `<RichInlineText>` + `stripInlineMarkdown` (`0%` lộ dấu `**` hoặc `` ` `` trên giao diện & TTS), ghép cặp 2 chiều `Trái ↔ Phải` 4 màu + dây nối SVG + hoán đổi 1-đối-1 (`PairMatchingBoard` & `GriddleFlipMatchStage`), `SORT_BUCKETS` chuyển thẻ hẳn vào Giỏ kèm nút `✕`, và `TYPED_RESPONSE` khóa `autoCapitalize/autoCorrect/spellCheck`.
 
 ---
 
@@ -103,14 +104,17 @@ Hệ thống vận hành **100% dữ liệu thực tế** trên Firestore (đã 
 2. **Định dạng giờ Mỹ 12h & Quy đổi múi giờ ngầm:** Dùng `formatScheduleForViewer` / giờ 12h (`7:20 - 9:20pm`) bọc `whiteSpace: 'nowrap'` chống rớt chữ `pm`; lưu lịch sử đổi lịch vào `scheduleHistory`.
 3. **Tìm kiếm tiếng Việt 2 chiều & Wildcard `%like%`:** Bắt buộc qua `searchUtils.js` / `BaseModuleService.searchByKeyword`, cấm dùng `.toLowerCase().includes(...)` thuần.
 4. **An toàn Realtime & Firestore:** Loại sạch `undefined` trước khi ghi Firestore; thông báo chuông dùng `where('targetKeys', 'array-contains-any', ...)` + `limit(20)` (tạm dừng listener khi ẩn tab $> 5$ phút); cô lập trạng thái pending theo từng item (`pendingChanges[id]`) chống giật layout (`Zero-Jitter Grid`).
+5. **An toàn chuyển phiên Auth & Scoping ID (`BG-20261208-01`):** Mọi Hook tải Firestore theo role bắt buộc chờ `firebaseAuthReady`, đưa `firebaseAuthUser?.uid` vào dependency của `load()`, dùng `Promise.allSettled` cho đa truy vấn và `await auth.authStateReady()` trong Service; hàm `scope()` bắt buộc so khớp trường mã `*Id` (`assignedById`, `createdBy`, `teacherId`) với `user.id || user.code`.
 
 ---
 
 ## 🧪 6. KỶ LUẬT PHÒNG QC, BỘ ĐO 8 CHỈ SỐ LAYOUT & DỌN RÁC 100% (`Rule 07`)
 
 1. **Playwright E2E Chạy Ngầm Kép:** Mặc định `100%` `headless=True` (`args=['--headless=new']`), `wait_until='domcontentloaded'` (tuyệt đối cấm `networkidle`), đăng nhập ERP qua `/dashboard?sso_uid=<UID>` và `await auth.authStateReady()` trong Service để bảo toàn trạng thái qua F5.
-2. **Bộ Kiểm Toán Kỹ Thuật 8 Chỉ Số Bắt Buộc (`scripts/qc_layout_auditor.py`):**
-   - `Zero Overflow-X` (`scrollWidth <= innerWidth` trên Desktop `1366px` & Mobile `390px`), `No Broken Words` (`whiteSpace: 'nowrap'` cho tiền tệ/thời lượng), `Grid Breathing Room` (`Col lg={8}` $\ge 300\text{px}$), `100% Width Mobile Filters` (`height: 40, borderRadius: 8`), `Touch Target >= 40px`, `Clean Mobile Tabs` (không bị cắt `...`), `Header Protection <= 390px`, `Full-Width Mobile Drawers`.
+2. **Bộ Kiểm Toán Kỹ Thuật Layout & Thị Giác Tương Tác Bắt Buộc (`scripts/qc_layout_auditor.py` & `qc_audit_all_16_engines_ux.py`):**
+   - `Zero Overflow-X` (`scrollWidth <= innerWidth` trên Desktop `1366px` & Mobile `390px`), `No Broken Words` (`whiteSpace: 'nowrap'` / `.lak-nowrap-btn`), `Grid Breathing Room` (`Col lg={8}` $\ge 300\text{px}$), `100% Width Mobile Filters` (`height: 40, borderRadius: 8`), `Touch Target >= 40px`, `Clean Mobile Tabs` (không bị cắt `...`), `Header Protection <= 390px`, `Full-Width Mobile Drawers` (nằm dưới `.lak-local-development-banner` `26px` trên DEV).
+   - **Chống mù thị giác Robot (`Mid-Interaction Visual & Computed-Style Audit`):** Cấm chỉ đo điểm số/state ngầm; bắt buộc chụp & soi ảnh **trạng thái đang thao tác dở (`Mid-Interaction`)**, assert `getComputedStyle` (`backgroundColor` / `borderColor` đổi rõ khi chọn/ghép), test thao tác ngược chiều (`Phải → Trái`) và assert `0` ký tự Markdown thô (`**`, `` ` ``) trên DOM.
+   - **Full Quy Trình `7 Roles` Khi Test Bài Tập & Game (`7-Role Closed-Loop Exercise E2E`):** Cấm chỉ mở lẻ `Preview`; bắt buộc đóng vai liên hoàn trên cùng luồng dữ liệu: (1) Giảng viên (`teacher`) Tạo đề & `Assign` đúng lớp dạy $\rightarrow$ (2) Học viên (`student`) mở từ cả `/english-exercises` & `/dashboard` (Desktop & Mobile `390px`), làm từng câu (có làm sai $\ge 1$ câu & làm bù), nộp nhận Cúp & khóa `1/1` lượt `0ms` $\rightarrow$ (3) Chuyển phiên trên cùng `BrowserContext` sang Giảng viên (`?tab=submissions`) chấm `Review` & ghi `Feedback` $\rightarrow$ (4) Giáo vụ (`academic`), Giám đốc (`director`) & `admin` đối soát toàn trường $\rightarrow$ (5) Giảng viên/Học viên lớp khác bị cô lập dữ liệu, `lesson_planner` & `accountant` bị chặn `403` $\rightarrow$ (6) Xóa sạch `100%` dữ liệu test trong `finally:`.
 3. **Zero Test-Data Residue & Sổ Cái Lỗi:** Dữ liệu kiểm thử gắn tiền tố `[TEST:<id>:<YYYYMMDD>]` và **bắt buộc xóa sạch 100% trên cả Firestore lẫn Google Drive trong khối `finally:`** trước khi kết thúc script. Mọi bug mức L2+ hoặc có nguy cơ lặp lại phải ghi vào [`docs/quality/BUG_REGISTRY.md`](file:///Volumes/DATA/projects/ThiEducation/docs/quality/BUG_REGISTRY.md) kèm test hồi quy tự động.
 
 ---

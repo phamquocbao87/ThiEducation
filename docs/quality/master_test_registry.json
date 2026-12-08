@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-07T16:44:10.318Z",
+  "updatedAt": "2026-12-08T04:30:59.561Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -533,6 +533,46 @@
       "title": "Mở bài tập HUB_LINKED từ Mobile 390px & Dashboard (?playAssignmentId=...) vào thẳng LAK Hub, chặn 100% Modal rỗng 1-click Submit và khóa chống nộp chéo sai lakSkillId",
       "assertionSummary": "Unit guard validateLocalExerciseSubmission PASS; trên cả Mobile 390x844 (nút >= 40px, Zero Overflow-X) và Desktop 1366x840 (?playAssignmentId=...), bấm mở bài tập HUB_LINKED kích hoạt SSO /api/practice-bridge/sso/issue-launch mở đúng skillId trên LakExerciseHub, tuyệt đối không bật ExercisePlayerModal nội bộ có nút Submit rỗng",
       "addedAt": "2026-12-07"
+    },
+    {
+      "id": "FB-20261208-01",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/uf_20261208_exercises_table_width_and_preview_nowrap.spec.md",
+      "role": "teacher,academic,admin,student",
+      "route": "/english-exercises",
+      "title": "Chuẩn hóa độ rộng cột Bài Tập (>= 220px) trên 3 bảng Desktop và khóa chống gãy chữ nút Preview / Xem thử trong ExerciseBuilderModal",
+      "assertionSummary": "Nút btn-preview-selected-single-hub nằm trọn trên 1 dòng (height <= 28px) cả EN/VI; cột Exercise trong bảng Exercise Bank & Student Submissions rộng >= 220px, Zero Overflow-X trên Desktop 1366px và Mobile 390px",
+      "addedAt": "2026-12-08"
+    },
+    {
+      "id": "FB-20261208-02",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/fb_20261208_hub_16_engines_ux_and_visual_audit.spec.md",
+      "role": "admin,director,academic,teacher,student",
+      "route": "/english-exercises",
+      "title": "16-Engine LAK Hub Visual UX (2-Way 4-Color Pair Matching + SVG Lines + Zero Raw Markdown) & ERP DEV Banner Drawer Offset",
+      "assertionSummary": "Practice Hub Drawer sits cleanly below 26px DEV safety banner (drawerTop >= bannerBottom); PAIR_MATCHING & GRIDDLE_FLIP_MATCH support 2-way Right<->Left & 1-to-1 clean swap with matching 4-color badges & SVG connectors; 0 raw ** or backtick markdown across all 16/16 Hub engines.",
+      "addedAt": "2026-12-08"
+    },
+    {
+      "id": "BG-20261208-01",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/bg_20261208_exercises_sso_auth_race_and_submissions_tab.spec.md",
+      "role": "admin,director,academic,teacher,student",
+      "route": "/english-exercises",
+      "title": "SSO Account-Switch & Cold-Start Auth Recovery on /english-exercises + ?tab=submissions Deep-Link",
+      "assertionSummary": "Switching from student session to ?sso_uid=GV830 (even under >4s /auth/dev-sso cold-start delay) reliably loads teacher exercises & student submissions without freezing at 0; ?tab=submissions opens Student Submissions tab directly.",
+      "addedAt": "2026-12-08"
+    },
+    {
+      "id": "BG-20261208-02",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/infra_20261208_7role_closed_loop_exercise_and_game_e2e.spec.md",
+      "role": "admin,director,academic,teacher,lesson_planner,accountant,student",
+      "route": "/english-exercises",
+      "title": "7-Role Sequential SSO Handoff & Newest-First Submissions Ordering across School-Wide Roles",
+      "assertionSummary": "Sequential same-context ?sso_uid switches across all 7 roles (GV830/GV952, HV555/HV196, ACA404, DIR505, ADM001, LP001 403, ACC330 403) isolate cross-class data 100% and sort ExerciseAttemptService/Authoring/Assignment newest-first so latest LakExerciseHub submissions appear on Page 1 for school-wide roles.",
+      "addedAt": "2026-12-08"
     }
   ]
 }

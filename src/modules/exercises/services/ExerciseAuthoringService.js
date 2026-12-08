@@ -1,5 +1,5 @@
 import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { buildUniqueExerciseId } from '../models/hubMultiSelect.model';
 
@@ -28,8 +28,18 @@ export class ExerciseAuthoringService extends BaseModuleService {
 
   static async getAll() {
     if (!IS_FIREBASE_ENABLED || !db) return [];
+    if (typeof auth?.authStateReady === 'function') {
+      await auth.authStateReady().catch(() => {});
+    }
     const snap = await getDocs(collection(db, this.COLLECTION_NAME));
-    return snap.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => !item.isDeleted);
+    return snap.docs
+      .map((item) => ({ id: item.id, ...item.data() }))
+      .filter((item) => !item.isDeleted)
+      .sort((a, b) =>
+        String(b.updatedAt || b.createdAt || '').localeCompare(
+          String(a.updatedAt || a.createdAt || '')
+        )
+      );
   }
 
   static async save(data, actor) {
@@ -67,7 +77,13 @@ export class ExerciseAuthoringService extends BaseModuleService {
   static scope(records, user) {
     if (['admin', 'director', 'academic'].includes(user?.role)) return records;
     if (user?.role === 'teacher') {
-      return records.filter((item) => item.createdBy === user.id || item.teacherId === user.id);
+      const uid = user.id || user.code;
+      return records.filter(
+        (item) =>
+          item.createdBy === uid ||
+          item.teacherId === uid ||
+          (user.code && (item.createdBy === user.code || item.teacherId === user.code))
+      );
     }
     return records.filter((item) => item.status === 'PUBLISHED');
   }

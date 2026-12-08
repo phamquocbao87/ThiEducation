@@ -1,5 +1,5 @@
 import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import {
   AUTO_GRADED_TYPES,
@@ -9,21 +9,36 @@ import {
 
 const normalized = (value) => String(value || '').trim().toLocaleLowerCase();
 
+const attemptSortTs = (item) =>
+  String(item?.submittedAt || item?.completedAt || item?.gradedAt || item?.updatedAt || item?.createdAt || '');
+
 export class ExerciseAttemptService extends BaseModuleService {
   static COLLECTION_NAME = 'exercise_attempts';
   static async getAll() {
     if (!IS_FIREBASE_ENABLED || !db) return [];
+    if (typeof auth?.authStateReady === 'function') {
+      await auth.authStateReady().catch(() => {});
+    }
     const snap = await getDocs(collection(db, this.COLLECTION_NAME));
-    return snap.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => !item.isDeleted);
+    return snap.docs
+      .map((item) => ({ id: item.id, ...item.data() }))
+      .filter((item) => !item.isDeleted)
+      .sort((a, b) => attemptSortTs(b).localeCompare(attemptSortTs(a)));
   }
   static async getForUser(user) {
     if (!IS_FIREBASE_ENABLED || !db || !user) return [];
+    if (typeof auth?.authStateReady === 'function') {
+      await auth.authStateReady().catch(() => {});
+    }
     if (user.role === 'student') {
       const uid = user.id || user.code;
       if (!uid) return [];
       const q = query(collection(db, this.COLLECTION_NAME), where('studentId', '==', uid));
       const snap = await getDocs(q);
-      return snap.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => !item.isDeleted);
+      return snap.docs
+        .map((item) => ({ id: item.id, ...item.data() }))
+        .filter((item) => !item.isDeleted)
+        .sort((a, b) => attemptSortTs(b).localeCompare(attemptSortTs(a)));
     }
     return this.getAll();
   }
@@ -90,19 +105,35 @@ export class ExerciseAttemptService extends BaseModuleService {
     }
     // Teacher: chỉ thấy bài nộp thuộc các lớp mình dạy hoặc do chính mình giao/tạo đề
     if (user.role === 'teacher') {
+      const uid = user.id || user.code;
       const teacherClassIds = new Set(
         classes
-          .filter((c) => c.teacherId === user.id || c.teacherName === user.name)
+          .filter(
+            (c) =>
+              (uid && c.teacherId === uid) ||
+              (user.code && c.teacherId === user.code) ||
+              (user.name && c.teacherName === user.name) ||
+              (user.englishName && c.teacherName === user.englishName)
+          )
           .map((c) => c.id)
       );
       const teacherAssignmentIds = new Set(
         assignments
-          .filter((a) => a.assignedBy === user.id || teacherClassIds.has(a.classId))
+          .filter(
+            (a) =>
+              (uid && (a.assignedById === uid || a.assignedBy === uid)) ||
+              (user.code && (a.assignedById === user.code || a.assignedBy === user.code)) ||
+              teacherClassIds.has(a.classId)
+          )
           .map((a) => a.id)
       );
       const teacherExerciseIds = new Set(
         exercises
-          .filter((e) => e.createdBy === user.id || e.teacherId === user.id)
+          .filter(
+            (e) =>
+              (uid && (e.createdBy === uid || e.teacherId === uid)) ||
+              (user.code && (e.createdBy === user.code || e.teacherId === user.code))
+          )
           .map((e) => e.id)
       );
 

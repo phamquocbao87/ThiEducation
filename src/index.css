@@ -23,6 +23,13 @@
   text-align: center;
 }
 
+/* Keep Ant Design Drawers cleanly below the 26px Local/DEV safety banner so Drawer titles & close (×) buttons are never covered */
+body:has(.lak-local-development-banner) .ant-drawer-content-wrapper,
+body:has(.lak-local-development-banner) .ant-drawer-mask {
+  top: 26px !important;
+  height: calc(100vh - 26px) !important;
+}
+
 .lak-display-font {
   font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif !important;
   letter-spacing: -0.02em;

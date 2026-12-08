@@ -55,7 +55,7 @@ const canAuthor = (role) => ['admin', 'director', 'academic', 'teacher'].include
 
 export const ExercisesPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { currentUser, allSystemUsers } = useAuth();
+  const { currentUser, allSystemUsers, firebaseAuthUser, firebaseAuthReady } = useAuth();
   const { isEnglish, t } = useLanguage();
 
   const [isMobile, setIsMobile] = useState(
@@ -85,8 +85,17 @@ export const ExercisesPage = () => {
   const handledPlayIdRef = useRef('');
 
   // Author Tabs & Filter States
-  const [authorActiveTab, setAuthorActiveTab] = useState('exercises');
+  const [authorActiveTab, setAuthorActiveTab] = useState(() =>
+    searchParams.get('tab') === 'submissions' ? 'submissions' : 'exercises'
+  );
   const [searchExerciseKeyword, setSearchExerciseKeyword] = useState('');
+
+  useEffect(() => {
+    const urlTab = searchParams.get('tab');
+    if (urlTab === 'submissions' || urlTab === 'exercises') {
+      setAuthorActiveTab(urlTab);
+    }
+  }, [searchParams]);
   const [filterExerciseStatus, setFilterExerciseStatus] = useState('ALL');
 
   const [filterSubmissionClassId, setFilterSubmissionClassId] = useState('ALL');
@@ -97,10 +106,13 @@ export const ExercisesPage = () => {
   const [studentStatusFilter, setStudentStatusFilter] = useState('ALL');
   const [studentSearchKeyword, setStudentSearchKeyword] = useState('');
 
-  // Tải dữ liệu toàn hệ thống (tương thích 100% Firestore Rules 7-Role cho cả Student & Teacher)
+  // Tải dữ liệu toàn hệ thống (tương thích 100% Firestore Rules 7-Role & tự phục hồi ngay khi Firebase Auth customToken chuyển xong)
   const load = useCallback(async () => {
     if (!currentUser?.role) {
       setLoading(false);
+      return;
+    }
+    if (!firebaseAuthReady) {
       return;
     }
     setLoading(true);
@@ -108,28 +120,31 @@ export const ExercisesPage = () => {
       const isStudent = currentUser.role === 'student';
       const teacherOnlyId =
         currentUser.role === 'teacher' ? currentUser.id || currentUser.code : null;
-      const [exerciseList, classList, courseList, assignmentList, attemptList] = await Promise.all([
+      const settled = await Promise.allSettled([
         ExerciseAuthoringService.getAll(),
         isStudent ? Promise.resolve([]) : ClassService.getAllClasses({ teacherId: teacherOnlyId }),
         isStudent ? Promise.resolve([]) : CourseService.getAllCourses(),
         ExerciseAssignmentService.getAll(),
         ExerciseAttemptService.getForUser(currentUser),
       ]);
-      setItems(exerciseList);
-      setClasses(classList);
-      setCourses(courseList);
-      setAssignments(assignmentList);
-      setAttempts(attemptList);
-    } catch (err) {
-      message.error(
-        isEnglish
-          ? 'Unable to load exercises data'
-          : 'Không thể tải dữ liệu bài tập'
-      );
+      const allRejected = settled.every((r) => r.status === 'rejected');
+      if (allRejected && firebaseAuthUser?.uid) {
+        message.error(
+          isEnglish
+            ? 'Unable to load exercises data'
+            : 'Không thể tải dữ liệu bài tập'
+        );
+      } else {
+        if (settled[0].status === 'fulfilled') setItems(settled[0].value);
+        if (settled[1].status === 'fulfilled') setClasses(settled[1].value);
+        if (settled[2].status === 'fulfilled') setCourses(settled[2].value);
+        if (settled[3].status === 'fulfilled') setAssignments(settled[3].value);
+        if (settled[4].status === 'fulfilled') setAttempts(settled[4].value);
+      }
     } finally {
       setLoading(false);
     }
-  }, [currentUser?.id, currentUser?.role, isEnglish]);
+  }, [currentUser?.id, currentUser?.code, currentUser?.role, firebaseAuthUser?.uid, firebaseAuthReady, isEnglish]);
 
   useEffect(() => {
     load();
@@ -154,11 +169,11 @@ export const ExercisesPage = () => {
         exercise ||
         (assignment?.hubRef?.lakSkillId
           ? {
-              id: assignment.exerciseId || '',
-              title: assignment.title || '',
-              exerciseMode: 'HUB_LINKED',
-              hubRef: assignment.hubRef,
-            }
+            id: assignment.exerciseId || '',
+            title: assignment.title || '',
+            exerciseMode: 'HUB_LINKED',
+            hubRef: assignment.hubRef,
+          }
           : null);
       const hubSkillId =
         resolvedExercise?.hubRef?.lakSkillId || assignment?.hubRef?.lakSkillId;
@@ -185,7 +200,7 @@ export const ExercisesPage = () => {
         } catch (err) {
           message.error(
             err?.message ||
-              (isEnglish ? 'Unable to launch LAK Hub exercise' : 'Không thể mở bài tập LAK Hub')
+            (isEnglish ? 'Unable to launch LAK Hub exercise' : 'Không thể mở bài tập LAK Hub')
           );
         }
         return;
@@ -584,6 +599,7 @@ export const ExercisesPage = () => {
       title: t('exercises.colTitle', isEnglish ? 'Exercise' : 'Bài Tập'),
       dataIndex: 'title',
       key: 'title',
+      width: 280,
       render: (value, item) => (
         <div>
           <Text strong style={{ color: '#1e1b4b', fontSize: 14 }}>
@@ -591,7 +607,7 @@ export const ExercisesPage = () => {
           </Text>
           {item.description && (
             <div style={{ color: '#64748b', fontSize: 12, marginTop: 2 }}>
-              {item.description.slice(0, 80)}...
+              {item.description.replace(/\*\*/g, '').replace(/`/g, '').slice(0, 80)}...
             </div>
           )}
         </div>
@@ -726,9 +742,9 @@ export const ExercisesPage = () => {
     {
       title: t('exercises.colStudent', isEnglish ? 'Student (English Name)' : 'Học Viên (Tên Tiếng Anh)'),
       key: 'student',
-      width: 200,
+      width: 185,
       render: (_, sub) => (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 184, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 170, overflow: 'hidden' }}>
           <Avatar src={sub.studentAvatar || undefined} style={{ backgroundColor: '#7c3aed', fontWeight: 700, flexShrink: 0 }}>
             {(sub.primaryStudentName || 'S').charAt(0).toUpperCase()}
           </Avatar>
@@ -770,19 +786,34 @@ export const ExercisesPage = () => {
       title: t('exercises.colTitle', isEnglish ? 'Exercise' : 'Bài Tập'),
       dataIndex: 'exerciseTitle',
       key: 'exerciseTitle',
-      render: (v) => <Text strong style={{ color: '#4338ca' }}>{v}</Text>,
+      width: 235,
+      render: (v) => (
+        <Text
+          strong
+          style={{
+            color: '#4338ca',
+            display: 'block',
+            minWidth: 205,
+            lineHeight: 1.4,
+            wordBreak: 'normal',
+            overflowWrap: 'break-word',
+          }}
+        >
+          {v}
+        </Text>
+      ),
     },
     {
       title: t('exercises.colClass', isEnglish ? 'Class' : 'Lớp Học'),
       dataIndex: 'className',
       key: 'className',
-      width: 170,
+      width: 155,
       render: (v) => <Tag color="blue" style={{ whiteSpace: 'normal', lineHeight: 1.35, padding: '2px 6px', margin: 0 }}>{v}</Tag>,
     },
     {
       title: isEnglish ? 'Assigned Date' : 'Ngày Giao',
       key: 'assignedAt',
-      width: 135,
+      width: 128,
       render: (_, sub) => (
         <span style={{ fontSize: 12, color: '#334155', whiteSpace: 'nowrap' }}>
           {sub.assignedAt ? formatVietnamDateTime(sub.assignedAt, isEnglish) : '—'}
@@ -792,7 +823,7 @@ export const ExercisesPage = () => {
     {
       title: t('exercises.colFinalScore', isEnglish ? 'Score' : 'Điểm Số'),
       key: 'finalScore',
-      width: 115,
+      width: 105,
       align: 'center',
       render: (_, sub) => (
         <div style={{ lineHeight: 1.3 }}>
@@ -810,7 +841,7 @@ export const ExercisesPage = () => {
       title: t('exercises.colStatus', isEnglish ? 'Status' : 'Trạng Thái'),
       dataIndex: 'status',
       key: 'status',
-      width: 125,
+      width: 112,
       render: (status) => (
         <Tag
           color={status === 'NEEDS_REVIEW' ? 'orange' : 'green'}
@@ -826,7 +857,8 @@ export const ExercisesPage = () => {
     {
       title: t('exercises.colActions', isEnglish ? 'Actions' : 'Thao Tác'),
       key: 'actions',
-      width: 95,
+      width: 92,
+      fixed: 'right',
       align: 'right',
       render: (_, item) => (
         <Button
@@ -878,6 +910,7 @@ export const ExercisesPage = () => {
       title: t('exercises.colTitle', isEnglish ? 'Exercise' : 'Bài Tập'),
       dataIndex: 'title',
       key: 'title',
+      width: 260,
       render: (value) => <Text strong style={{ fontSize: 14, color: '#1e1b4b' }}>{value}</Text>,
     },
     {
@@ -1230,7 +1263,7 @@ export const ExercisesPage = () => {
                           rowKey="id"
                           columns={authorColumns}
                           dataSource={filteredAuthorExercises}
-                          scroll={{ x: 820 }}
+                          scroll={{ x: 1040 }}
                           pagination={{ pageSize: 8, showSizeChanger: true }}
                           locale={{
                             emptyText: (
@@ -1253,7 +1286,10 @@ export const ExercisesPage = () => {
                       {pendingReviewCount > 0 ? (
                         <Badge count={pendingReviewCount} style={{ marginLeft: 8, backgroundColor: '#ea580c' }} />
                       ) : (
-                        <Tag color="default" style={{ marginLeft: 8, borderRadius: 10 }}>
+                        <Tag
+                          color={filteredSubmissions.length > 0 ? 'blue' : 'default'}
+                          style={{ marginLeft: 8, borderRadius: 10, fontWeight: 700 }}
+                        >
                           {filteredSubmissions.length}
                         </Tag>
                       )}
@@ -1437,7 +1473,7 @@ export const ExercisesPage = () => {
                           rowKey="id"
                           columns={submissionColumns}
                           dataSource={filteredSubmissions}
-                          scroll={{ x: 920 }}
+                          scroll={{ x: 990 }}
                           pagination={{ pageSize: 8, showSizeChanger: true }}
                           locale={{
                             emptyText: (
@@ -1582,7 +1618,7 @@ export const ExercisesPage = () => {
                   rowKey="id"
                   columns={studentColumns}
                   dataSource={filteredStudentAssignments}
-                  scroll={{ x: 820 }}
+                  scroll={{ x: 960 }}
                   pagination={{ pageSize: 6 }}
                   locale={{
                     emptyText: (
@@ -1610,21 +1646,21 @@ export const ExercisesPage = () => {
         preferredLevels={
           currentUser?.role === 'teacher'
             ? Array.from(
-                new Set(
-                  classes
-                    .map((c) => {
-                      const matchedCourse = courses.find((cr) => cr.id === c.courseId);
-                      return (
-                        matchedCourse?.level ||
-                        c.level ||
-                        c.curriculumLevelCode ||
-                        c.levelCode ||
-                        ''
-                      );
-                    })
-                    .filter(Boolean)
-                )
+              new Set(
+                classes
+                  .map((c) => {
+                    const matchedCourse = courses.find((cr) => cr.id === c.courseId);
+                    return (
+                      matchedCourse?.level ||
+                      c.level ||
+                      c.curriculumLevelCode ||
+                      c.levelCode ||
+                      ''
+                    );
+                  })
+                  .filter(Boolean)
               )
+            )
             : []
         }
         onPreviewHubSkill={(skillId) =>
@@ -1653,7 +1689,7 @@ export const ExercisesPage = () => {
         }
         styles={{
           wrapper: { width: isMobile ? '100%' : '88vw' },
-          body: { padding: 0, overflow: 'hidden' },
+          body: { padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' },
         }}
       >
         {hubPlayerDrawerUrl ? (
@@ -1661,7 +1697,7 @@ export const ExercisesPage = () => {
             title="LAK Assigned Hub Activity"
             data-testid="iframe-assigned-hub-player"
             src={hubPlayerDrawerUrl}
-            style={{ width: '100%', height: 'calc(100vh - 60px)', border: 'none' }}
+            style={{ width: '100%', flex: 1, height: '100%', border: 'none', display: 'block' }}
           />
         ) : null}
       </Drawer>
