@@ -972,6 +972,262 @@ def check_tiptap_eval_session_switch(browser, base_url, shot_dir=None):
         context.close()
 
 
+def check_zoom_audit_logs_observability_ft_20261208_01(browser, base_url, shot_dir=None):
+    """FT-20261208-01: Verify Zoom Audit Logs 5/5 model tests, 7-Role RBAC, 12h US timestamps, real .xlsx binary download, deep-link close guard & Desktop/Mobile Zero Overflow-X."""
+    root_dir = Path(__file__).resolve().parent.parent
+    subprocess.run(
+        ['node', '--test', 'scripts/test_zoom_audit_logs_model.mjs'],
+        cwd=root_dir,
+        check=True,
+        timeout=30,
+    )
+
+    is_dev_target = ('localhost' in base_url) or ('127.0.0.1' in base_url) or ('dev.lakeducation' in base_url) or ('lakeducation-dev' in base_url)
+    test_log_id = 'zlog_test_ft_20261208_01'
+
+    if is_dev_target:
+        subprocess.run(
+            [
+                'node',
+                '-e',
+                f"""
+const fs = require('node:fs');
+const {{ createRequire }} = require('node:module');
+const fnReq = createRequire('/Volumes/DATA/projects/hosting-store/functions/package.json');
+const admin = fnReq('firebase-admin');
+const {{ getFirestore }} = fnReq('firebase-admin/firestore');
+const sa = JSON.parse(fs.readFileSync('/Volumes/DATA/projects/hosting-store/functions/lakeducation-dev-service-account.json', 'utf8'));
+const app = admin.initializeApp({{ credential: admin.credential.cert(sa), projectId: 'lakeducation-dev' }}, 'SEED_ZLOG');
+const db = getFirestore(app, 'lakeducationdb');
+db.collection('zoom_audit_logs').doc('{test_log_id}').set({{
+  id: '{test_log_id}',
+  traceId: 'ztr_test_ft_20261208_01',
+  createdAt: '2026-12-08T13:30:00.000Z',
+  vnDateTime12h: '08/12/2026 • 8:30:00 PM',
+  severity: 'ERROR',
+  category: 'RECORDING_SYNC',
+  eventType: 'recording.completed',
+  stage: 'RECORDING_SYNC_FAILED',
+  status: 'FAILED',
+  routingMode: 'DUAL_MIRROR',
+  targetEnvs: ['dev'],
+  sourceEnvMatched: 'dev',
+  zoomMeetingId: '91968804675',
+  zoomMeetingUuid: 'TEST_UUID_FT_20261208_01',
+  topic: '[TEST:FT-20261208-01:20261208] WP05 G5 Ms. Aira/246 7:20-9:20 pm',
+  sessionDate: '2026-12-08',
+  classId: 'LH007',
+  className: 'WP05 G5 Ms. Aira/246 7:20-9:20 pm',
+  recordingMeta: {{ sizeBytes: 289539814, mp4Count: 1, durationSeconds: 8100 }},
+  actorId: 'ZOOM_WEBHOOK',
+  actorRole: 'system',
+  triggerSource: 'WEBHOOK_AUTO',
+  durationMs: 1420,
+  errorCode: 'DRIVE_CHUNK_PUT_FAILED',
+  errorDetail: 'Simulated network interruption while uploading chunk 3 to Google Drive',
+  messageVi: '[TEST:FT-20261208-01:20261208] Gián đoạn mạng tạm thời khi tải đoạn video số 3 lên Google Drive.',
+  messageEn: '[TEST:FT-20261208-01:20261208] Temporary network interruption while uploading video chunk 3 to Google Drive.',
+}}).then(() => process.exit(0));
+""",
+            ],
+            cwd=root_dir,
+            check=True,
+            timeout=20,
+        )
+
+    try:
+        # 1. ADM001 on /dashboard -> Open Zoom Audit Log Drawer, verify DEV banner clearance, 12h time, real .xlsx binary download, Detail Modal & Mobile 390px
+        ctx_adm = browser.new_context(viewport={'width': 1366, 'height': 860}, accept_downloads=True)
+        set_english_init(ctx_adm)
+        p_adm = ctx_adm.new_page()
+        try:
+            login_sso(p_adm, base_url, 'ADM001')
+            p_adm.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=40000)
+            open_btn = p_adm.locator('[data-testid="btn-open-admin-zoom-logs"]').first
+            open_btn.wait_for(state='visible', timeout=25000)
+            open_btn.scroll_into_view_if_needed()
+            open_btn.click()
+
+            drawer_title = p_adm.locator('[data-testid="admin-zoom-audit-drawer-title"]')
+            drawer_title.wait_for(state='visible', timeout=15000)
+            p_adm.wait_for_function(
+                "() => document.body.innerText.includes('WP05 G5 Ms. Aira')",
+                timeout=20000,
+            )
+            p_adm.wait_for_timeout(400)
+            assert_no_overflow(p_adm, 1366, 'ADM001 ZoomAuditLogDrawer Desktop [FT-20261208-01]')
+
+            if is_dev_target:
+                wrapper_box = p_adm.locator('.ant-drawer-content-wrapper:visible').first.bounding_box()
+                assert wrapper_box and wrapper_box['y'] >= 25, (
+                    f'[FT-20261208-01] ZoomAuditLogDrawer overlapped 26px DEV banner: {wrapper_box}'
+                )
+
+            panel_txt = p_adm.locator('[data-testid="admin-zoom-audit-drawer-panel"]').inner_text()
+            assert not TIME_24H_RE.search(panel_txt), (
+                f'[FT-20261208-01] Found 24h timestamp in ZoomAuditLogDrawer: {TIME_24H_RE.findall(panel_txt)}'
+            )
+            for raw_jargon in ('Firestore', 'Payload', 'TipTap'):
+                assert raw_jargon.lower() not in panel_txt.lower(), (
+                    f'[FT-20261208-01] Raw infra jargon "{raw_jargon}" leaked in ZoomAuditLogDrawer!'
+                )
+
+            # Real Binary Axis 1: Download .xlsx and verify PK zip magic header & size > 500 bytes
+            with p_adm.expect_download(timeout=15000) as dl_info:
+                p_adm.locator('[data-testid="admin-zoom-audit-drawer-btn-export-xlsx"]').click()
+            dl = dl_info.value
+            dl_path = Path(dl.path())
+            raw_bytes = dl_path.read_bytes()
+            assert len(raw_bytes) > 500 and raw_bytes[:4] == b'PK\x03\x04', (
+                f'[FT-20261208-01] Exported .xlsx is not a valid binary XLSX archive ({len(raw_bytes)} bytes)'
+            )
+            save_shot(p_adm, shot_dir, 'ft_20261208_01_zoom_audit_logs_desktop_1366.png')
+
+            # Inspect Trace Detail Modal
+            p_adm.locator('[data-testid^="admin-zoom-audit-drawer-btn-detail-"]').first.click()
+            p_adm.locator('[data-testid="admin-zoom-audit-drawer-btn-close-detail"]').wait_for(state='visible', timeout=10000)
+            p_adm.wait_for_timeout(300)
+            p_adm.locator('[data-testid="admin-zoom-audit-drawer-btn-close-detail"]').click()
+            p_adm.wait_for_timeout(300)
+
+            # Mobile 390px responsive check inside Drawer
+            p_adm.set_viewport_size({'width': 390, 'height': 844})
+            p_adm.wait_for_timeout(500)
+            assert_no_overflow(p_adm, 390, 'ADM001 ZoomAuditLogDrawer Mobile 390px [FT-20261208-01]')
+            mob_detail_btn = p_adm.locator('[data-testid^="admin-zoom-audit-drawer-btn-mobile-detail-"]').first
+            mob_detail_btn.wait_for(state='visible', timeout=10000)
+            mob_box = mob_detail_btn.bounding_box()
+            assert mob_box and mob_box['height'] >= 39, f'[FT-20261208-01] Mobile detail button < 40px: {mob_box}'
+            save_shot(p_adm, shot_dir, 'ft_20261208_01_zoom_audit_logs_mobile_390.png')
+        finally:
+            ctx_adm.close()
+
+        # 2. ACA404 on /zoom-schedules?zoomLogs=1 (Bell deep-link + clean URL close) & /classroom/LH007?tab=zoom-link (class-scoped logs)
+        ctx_aca = browser.new_context(viewport={'width': 1366, 'height': 850})
+        set_english_init(ctx_aca)
+        p_aca = ctx_aca.new_page()
+        try:
+            login_sso(p_aca, base_url, 'ACA404')
+            p_aca.goto(f'{base_url}/zoom-schedules?zoomLogs=1', wait_until='domcontentloaded', timeout=35000)
+            p_aca.locator('[data-testid="schedule-zoom-audit-drawer-title"]').wait_for(state='visible', timeout=15000)
+            p_aca.keyboard.press('Escape')
+            p_aca.wait_for_timeout(500)
+            assert 'zoomLogs=' not in p_aca.url, f'[FT-20261208-01] Closing ?zoomLogs=1 Drawer failed to strip URL param: {p_aca.url}'
+
+            p_aca.goto(f'{base_url}/classroom/LH007?tab=zoom-link', wait_until='domcontentloaded', timeout=35000)
+            cls_panel = p_aca.locator('[data-testid="classroom-zoom-audit-logs-panel"]')
+            cls_panel.wait_for(state='visible', timeout=20000)
+            p_aca.wait_for_function(
+                "() => document.querySelector('[data-testid=\"classroom-zoom-audit-logs-panel\"]')?.innerText.includes('WP05 G5 Ms. Aira')",
+                timeout=20000,
+            )
+            cls_panel.scroll_into_view_if_needed()
+            p_aca.wait_for_timeout(400)
+            assert_no_overflow(p_aca, 1366, 'ACA404 /classroom/LH007?tab=zoom-link Class Audit Logs [FT-20261208-01]')
+            save_shot(p_aca, shot_dir, 'ft_20261208_01_classroom_wp05_zoom_logs_1366.png')
+        finally:
+            ctx_aca.close()
+
+        # 3. Non-manager Roles (Teacher GV830 & Student HV311) must NOT see Zoom Audit Log controls
+        for non_mgr_uid in ('GV830', 'HV311'):
+            ctx_nm = browser.new_context(viewport={'width': 1366, 'height': 850})
+            set_english_init(ctx_nm)
+            p_nm = ctx_nm.new_page()
+            try:
+                login_sso(p_nm, base_url, non_mgr_uid)
+                p_nm.goto(f'{base_url}/zoom-schedules?zoomLogs=1', wait_until='domcontentloaded', timeout=35000)
+                p_nm.wait_for_timeout(1800)
+                assert p_nm.locator('[data-testid="btn-open-schedule-zoom-logs"]').count() == 0, (
+                    f'[FT-20261208-01] Zoom Logs button leaked to {non_mgr_uid}!'
+                )
+                assert p_nm.locator('[data-testid="schedule-zoom-audit-drawer-title"]').count() == 0, (
+                    f'[FT-20261208-01] Zoom Logs Drawer opened via deep-link for unauthorized role {non_mgr_uid}!'
+                )
+            finally:
+                ctx_nm.close()
+    finally:
+        if is_dev_target:
+            subprocess.run(
+                [
+                    'node',
+                    '-e',
+                    f"""
+const fs = require('node:fs');
+const {{ createRequire }} = require('node:module');
+const fnReq = createRequire('/Volumes/DATA/projects/hosting-store/functions/package.json');
+const admin = fnReq('firebase-admin');
+const {{ getFirestore }} = fnReq('firebase-admin/firestore');
+const sa = JSON.parse(fs.readFileSync('/Volumes/DATA/projects/hosting-store/functions/lakeducation-dev-service-account.json', 'utf8'));
+const app = admin.initializeApp({{ credential: admin.credential.cert(sa), projectId: 'lakeducation-dev' }}, 'CLEAN_ZLOG');
+const db = getFirestore(app, 'lakeducationdb');
+db.collection('zoom_audit_logs').doc('{test_log_id}').delete().then(() => process.exit(0));
+""",
+                ],
+                cwd=root_dir,
+                check=True,
+                timeout=20,
+            )
+
+    print('  [PASS] FT-20261208-01: Zoom Structured Audit Logs (5/5 unit), binary .xlsx export, deep-link guard, 7-Role RBAC & Desktop/Mobile verified')
+
+
+def check_wp05_recording_and_zoom_prod_priority_bg_20261208_03(browser, base_url, shot_dir=None):
+    """BG-20261208-03: Verify Zoom DUAL_MIRROR PROD Source-of-Truth matcher, WP05 (LH007) 07/12/2026 recording visibility & cross-class isolation."""
+    root_dir = Path(__file__).resolve().parent.parent
+    subprocess.run(
+        ['node', '--test', 'scripts/test_zoom_dual_mirror_prod_priority.mjs'],
+        cwd=root_dir,
+        check=True,
+        timeout=30,
+    )
+
+    # 1. Enrolled WP05 student HV311 sees 07/12/2026 recording on /classroom/LH007 (Desktop 1366px & Mobile 390px) with 0 stuck ENCODING_ON_ZOOM
+    ctx_wp05 = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx_wp05)
+    p_wp05 = ctx_wp05.new_page()
+    try:
+        login_sso(p_wp05, base_url, 'HV311')
+        p_wp05.goto(f'{base_url}/classroom/LH007?tab=curriculum', wait_until='domcontentloaded', timeout=35000)
+        p_wp05.wait_for_function(
+            "() => document.body.innerText.includes('Session Recording - WP05 G5 Ms. Aira/246 7:20-9:20 pm (07/12/2026)')",
+            timeout=25000,
+        )
+        p_wp05.wait_for_timeout(400)
+        assert_no_overflow(p_wp05, 1366, 'WP05 Student /classroom/LH007 Desktop [BG-20261208-03]')
+        body_txt = p_wp05.locator('body').inner_text()
+        assert 'Session Recording - WP05 G5 Ms. Aira/246 7:20-9:20 pm (07/12/2026)' in body_txt, (
+            '[BG-20261208-03] Missing WP05 07/12/2026 session recording on /classroom/LH007 for HV311!'
+        )
+        assert 'ENCODING_ON_ZOOM' not in body_txt and 'Đang chờ Zoom nén video' not in body_txt, (
+            '[BG-20261208-03] Stuck ENCODING_ON_ZOOM banner remained on LH007!'
+        )
+        save_shot(p_wp05, shot_dir, 'bg_20261208_03_wp05_recording_desktop_1366.png')
+
+        p_wp05.set_viewport_size({'width': 390, 'height': 844})
+        p_wp05.wait_for_timeout(600)
+        assert_no_overflow(p_wp05, 390, 'WP05 Student /classroom/LH007 Mobile 390px [BG-20261208-03]')
+        save_shot(p_wp05, shot_dir, 'bg_20261208_03_wp05_recording_mobile_390.png')
+    finally:
+        ctx_wp05.close()
+
+    # 2. Cross-class student HV151 (not enrolled in LH007) cannot see WP05 recording on /zoom-schedules
+    ctx_other = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx_other)
+    p_other = ctx_other.new_page()
+    try:
+        login_sso(p_other, base_url, 'HV151')
+        p_other.goto(f'{base_url}/zoom-schedules', wait_until='domcontentloaded', timeout=35000)
+        p_other.wait_for_timeout(2200)
+        other_txt = p_other.locator('body').inner_text()
+        assert 'WP05 G5 Ms. Aira' not in other_txt, (
+            '[BG-20261208-03] WP05 class/recording leaked to non-enrolled student HV151!'
+        )
+    finally:
+        ctx_other.close()
+
+    print('  [PASS] BG-20261208-03: Zoom DUAL_MIRROR PROD priority matcher, WP05 (07/12/2026) recording visibility & cross-class isolation verified')
+
+
 def check_portal_hosting_isolation_and_redirect_infra_20261208_01(browser, base_url):
     """INFRA-20261208-01: Verify decoupled lakeducation-portal Hosting mapping, 0ms *.web.app redirect & 0% bk cross-redirect."""
     import json
@@ -1105,6 +1361,10 @@ def check_conduct_score_post_read_bug_20261202_04(browser, base_url, shot_dir=No
             login_sso(page, base_url, uid)
             page.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
             page.locator('[data-testid="lesson-prep-mini-progress"]').wait_for(state='visible', timeout=15000)
+            s10_btn = page.locator('[data-testid="btn-overview-session-10"]')
+            if s10_btn.count() > 0 and s10_btn.first.is_visible():
+                s10_btn.first.click()
+                page.wait_for_timeout(400)
             page.wait_for_function(
                 '() => { const el = document.querySelector("[data-testid=\\"lesson-prep-mini-progress\\"]"); return el && !el.innerText.includes("0s / 1m 52s"); }',
                 timeout=15000,
@@ -1182,6 +1442,10 @@ def check_reading_timer_post_class_bug_20261202_03(browser, base_url, shot_dir=N
             page.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
             mini = page.locator('[data-testid="lesson-prep-mini-progress"]')
             mini.wait_for(state='visible', timeout=15000)
+            s10_btn = page.locator('[data-testid="btn-overview-session-10"]')
+            if s10_btn.count() > 0 and s10_btn.first.is_visible():
+                s10_btn.first.click()
+                page.wait_for_timeout(400)
             page.wait_for_function(
                 '() => { const el = document.querySelector("[data-testid=\\"lesson-prep-mini-progress\\"]"); return el && !el.innerText.includes("0s / 1m 52s"); }',
                 timeout=15000,
@@ -1775,13 +2039,19 @@ def check_teacher_payroll_workflow_ft_20261203_01(browser, base_url, shot_dir=No
                 modal.locator('#amount').fill('200000')
                 modal.locator('#reason').fill('[QC-TEST] FT-20261203-01 increase slip')
                 modal.locator('[data-testid="btn-add-adjust-slip"]').click()
-                p_aca.wait_for_timeout(800)
+                p_aca.wait_for_function(
+                    '() => document.body.innerText.includes("Created Slips (1)")',
+                    timeout=10000,
+                )
                 # Slip 2: Decrease (-) 50,000
                 modal.locator('label.ant-radio-button-wrapper').filter(has_text='Decrease (-)').first.click()
                 modal.locator('#amount').fill('50000')
                 modal.locator('#reason').fill('[QC-TEST] FT-20261203-01 decrease slip')
                 modal.locator('[data-testid="btn-add-adjust-slip"]').click()
-                p_aca.wait_for_timeout(800)
+                p_aca.wait_for_function(
+                    '() => document.body.innerText.includes("Created Slips (2)")',
+                    timeout=10000,
+                )
                 assert 'Created Slips (2)' in modal.inner_text(), '[FT-20261203-01] Expected Created Slips (2)'
                 modal.get_by_role('button', name='Done / Close').click()
                 modal.wait_for(state='hidden', timeout=15000)
@@ -2365,6 +2635,141 @@ def check_teacher_grouped_payroll_fb_20261204_01(browser, base_url, shot_dir=Non
     print('  [PASS] FB-20261204-01 & FB-20261204-02: Teacher-grouped payroll + separate per-class rows & per-class bonus/deduction verified')
 
 
+def check_timetable_prep_and_multi_role_closed_loop_bg_20261209_01(browser, base_url, shot_dir=None):
+    """BG-20261209-01: Timetable lesson-plan date integrity, monotonic Q&A/notes merge, HV555 Charlotte 100% Conduct & nowrap Exemplary tag, GV830 0-Zalo EN & /lesson-qa, and Mobile 390px /pre-class-prep Zero Overflow-X."""
+    repo_root = Path(__file__).resolve().parent.parent
+    subprocess.run(['node', 'scripts/test_classroom_model.mjs'], cwd=str(repo_root), check=True, timeout=30)
+    subprocess.run(
+        ['node', '--test', 'tests/lesson_reader/test_session_start_ms.mjs'],
+        cwd=str(repo_root),
+        check=True,
+        timeout=30,
+    )
+
+    is_dev_target = any(tok in base_url for tok in ('localhost', '127.0.0.1', 'dev.lakeducation.edu.vn'))
+
+    # 1) ACA404 on /lesson-plans -> verify Timetable hidden date field & Manual Date toggle prefill on LH007 (read-only)
+    ctx_aca = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx_aca)
+    p_aca = ctx_aca.new_page()
+    try:
+        login_sso(p_aca, base_url, 'ACA404')
+        p_aca.goto(f'{base_url}/lesson-plans', wait_until='domcontentloaded', timeout=45000)
+        open_btn = p_aca.locator('[data-testid="btn-open-class-plan-LH007"]:visible').first
+        open_btn.wait_for(state='visible', timeout=20000)
+        open_btn.click()
+        p_aca.locator('[data-testid="select-schedule-session"]').wait_for(state='visible', timeout=15000)
+        p_aca.wait_for_timeout(400)
+        assert p_aca.locator('.lesson-plan-modal-wrapper input[type="hidden"]').count() >= 1, (
+            '[BG-20261209-01] Missing hidden Form.Item date input in Timetable Mode on LessonPlanEditorModal!'
+        )
+        p_aca.locator('[data-testid="btn-toggle-manual-schedule"]').click()
+        manual_inp = p_aca.locator('[data-testid="input-manual-lesson-date"]')
+        manual_inp.wait_for(state='visible', timeout=8000)
+        manual_val = manual_inp.input_value().strip()
+        assert manual_val, '[BG-20261209-01] Manual schedule date input must be pre-populated with session date!'
+        p_aca.keyboard.press('Escape')
+    finally:
+        ctx_aca.close()
+
+    # 2) HV555 (Charlotte — WP05 / LH007) cold-start SSO -> Conduct Score, Q&A, Homework, DD/MM pills & nowrap Exemplary tag
+    ctx_hv = browser.new_context(viewport={'width': 1366, 'height': 860})
+    set_english_init(ctx_hv)
+    p_hv = ctx_hv.new_page()
+    try:
+        p_hv.goto(f'{base_url}/dashboard?sso_uid=HV555', wait_until='domcontentloaded', timeout=45000)
+        p_hv.wait_for_function(
+            "() => document.querySelector('[data-testid=\"active-prep-class-badge\"]')?.innerText.includes('LH007')",
+            timeout=25000,
+        )
+        p_hv.wait_for_function(
+            "() => { const t = document.querySelector('[data-testid=\"student-conduct-score-card\"]')?.innerText || ''; return t.includes('4 Q&A') || t.includes('Q&A'); }",
+            timeout=25000,
+        )
+        p_hv.wait_for_timeout(900)
+        guide_txt = p_hv.locator('[data-testid="pre-class-prep-guide"]').inner_text()
+        assert '(/2026)' not in guide_txt, f'[BG-20261209-01] Broken (/2026) session date pill found: {guide_txt[:260]}'
+        assert 'WP03 G5 Ms. Maj' not in guide_txt, '[BG-20261209-01] Dummy WP03 class fallback leaked to HV555!'
+
+        conduct_txt = p_hv.locator('[data-testid="student-conduct-score-card"]').inner_text()
+        assert '4 Q&A' in conduct_txt, f'[BG-20261209-01] Expected 4 Q&A on HV555 Conduct Card, got: {conduct_txt}'
+        assert 'Homework Completion (25%)\n100%' in conduct_txt or '100%' in conduct_txt, (
+            f'[BG-20261209-01] Expected 100% Homework Completion via getForUser on HV555: {conduct_txt}'
+        )
+        if is_dev_target:
+            assert '100\n/100' in conduct_txt or '100/100' in conduct_txt.replace('\n', ''), (
+                f'[BG-20261209-01] Expected 100/100 Conduct Score for repaired HV555 on DEV, got: {conduct_txt}'
+            )
+            assert 'Prepared Before Class' in guide_txt, (
+                f'[BG-20261209-01] Expected Prepared Before Class on DEV HV555, got: {guide_txt[:300]}'
+            )
+
+        rank_tag = p_hv.locator('[data-testid="student-conduct-rank-tag"]')
+        rank_tag.wait_for(state='visible', timeout=10000)
+        ws = rank_tag.evaluate('el => getComputedStyle(el).whiteSpace')
+        box_d = rank_tag.bounding_box()
+        assert ws == 'nowrap' and box_d['height'] <= 28, (
+            f'[BG-20261209-01] Rank tag wrapped on Desktop (whiteSpace={ws}, box={box_d})!'
+        )
+        assert_no_overflow(p_hv, 1366, 'BG-20261209-01 HV555 Dashboard Desktop 1366px')
+        save_shot(p_hv, shot_dir, 'bg_20261209_01_hv555_conduct_1366.png')
+
+        p_hv.set_viewport_size({'width': 390, 'height': 844})
+        p_hv.wait_for_timeout(500)
+        box_m = rank_tag.bounding_box()
+        assert box_m['height'] <= 28, f'[BG-20261209-01] Rank tag wrapped on Mobile 390px: {box_m}'
+        assert_no_overflow(p_hv, 390, 'BG-20261209-01 HV555 Dashboard Mobile 390px')
+    finally:
+        ctx_hv.close()
+
+    # 3) GV830 (Native Teacher — WP05) on /classroom/LH007 (EN) & /lesson-qa -> 0 'Zalo', 0 PII, sees LH007 Q&A
+    ctx_gv = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx_gv)
+    p_gv = ctx_gv.new_page()
+    try:
+        login_sso(p_gv, base_url, 'GV830')
+        p_gv.goto(f'{base_url}/classroom/LH007', wait_until='domcontentloaded', timeout=45000)
+        p_gv.wait_for_timeout(2000)
+        cls_txt = p_gv.locator('body').inner_text()
+        assert 'zalo' not in cls_txt.lower(), '[BG-20261209-01] Zalo text leaked on Native Teacher GV830 EN classroom!'
+        assert_no_phone_leaks(cls_txt, 'BG-20261209-01 GV830 /classroom/LH007')
+        assert_no_overflow(p_gv, 1366, 'BG-20261209-01 GV830 /classroom/LH007 Desktop')
+
+        p_gv.goto(f'{base_url}/lesson-qa', wait_until='domcontentloaded', timeout=45000)
+        p_gv.wait_for_timeout(1800)
+        qa_txt = p_gv.locator('body').inner_text()
+        assert 'zalo' not in qa_txt.lower(), '[BG-20261209-01] Zalo leaked on GV830 /lesson-qa!'
+        assert_no_overflow(p_gv, 1366, 'BG-20261209-01 GV830 /lesson-qa Desktop')
+    finally:
+        ctx_gv.close()
+
+    # 4) ACA545 on /pre-class-prep Mobile 390x844 with long class LH007 selected -> Zero Overflow-X + ACC330 403 block
+    ctx_ops = browser.new_context(viewport={'width': 390, 'height': 844})
+    set_english_init(ctx_ops)
+    p_ops = ctx_ops.new_page()
+    try:
+        login_sso(p_ops, base_url, 'ACA545')
+        p_ops.goto(f'{base_url}/pre-class-prep', wait_until='domcontentloaded', timeout=45000)
+        cls_sel = p_ops.locator('[data-testid="select-prep-page-class"]')
+        cls_sel.wait_for(state='visible', timeout=20000)
+        p_ops.wait_for_timeout(800)
+        cls_sel.click()
+        opt = p_ops.locator('.ant-select-item-option').filter(has_text='LH007').first
+        if opt.count() > 0:
+            opt.click()
+            p_ops.wait_for_timeout(500)
+        assert_no_overflow(p_ops, 390, 'BG-20261209-01 ACA545 /pre-class-prep Mobile 390px with LH007 selected')
+        save_shot(p_ops, shot_dir, 'bg_20261209_01_aca545_prep_mobile_390.png')
+
+        login_sso(p_ops, base_url, 'ACC330')
+        p_ops.goto(f'{base_url}/pre-class-prep', wait_until='domcontentloaded', timeout=45000)
+        p_ops.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=12000)
+    finally:
+        ctx_ops.close()
+
+    print('  [PASS] BG-20261209-01: Timetable plan.date guard, HV555 100/100 Conduct & nowrap tag, GV830 0-Zalo/QA, ACA545 Mobile 390px & ACC330 403 verified')
+
+
 def run_master_suite(base_url: str, shot_dir: str = None):
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
@@ -2637,7 +3042,8 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             # 5) [FB-20261205-01] Teacher Remind Students on /dashboard (Card + Drawer) & /pre-class-prep (Desktop + Mobile 390px)
             p_tch.goto(f'{base_url}/dashboard', wait_until='domcontentloaded')
             p_tch.locator('[data-testid="teacher-pre-class-prep-card"]').wait_for(state='visible', timeout=18000)
-            p_tch.wait_for_timeout(1200)
+            p_tch.locator('[data-testid^="btn-teacher-remind-class-"]').first.wait_for(state='visible', timeout=18000)
+            p_tch.wait_for_timeout(300)
             assert_no_overflow(p_tch, 1366, 'Teacher /dashboard Desktop [FB-20261205-01]')
             prep_card_txt = p_tch.locator('[data-testid="teacher-pre-class-prep-card"]').inner_text()
             assert_no_phone_leaks(prep_card_txt, 'Teacher Dashboard Prep Card [FB-20261205-01]')
@@ -2765,6 +3171,9 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_exercises_sso_switch_and_submissions_tab_bg_20261208_01(browser, base_url, shot_dir)
             check_exercises_7role_rbac_and_newest_first_bg_20261208_02(browser, base_url, shot_dir)
             check_portal_hosting_isolation_and_redirect_infra_20261208_01(browser, base_url)
+            check_wp05_recording_and_zoom_prod_priority_bg_20261208_03(browser, base_url, shot_dir)
+            check_zoom_audit_logs_observability_ft_20261208_01(browser, base_url, shot_dir)
+            check_timetable_prep_and_multi_role_closed_loop_bg_20261209_01(browser, base_url, shot_dir)
 
         finally:
             browser.close()

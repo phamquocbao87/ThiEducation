@@ -1,5 +1,5 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import {
   collection,
   doc,
@@ -80,6 +80,9 @@ export class LessonStudentNoteService extends BaseModuleService {
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (typeof auth?.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => {});
+        }
         const q = query(
           collection(db, this.COLLECTION_NAME),
           where('studentId', '==', String(studentId))
@@ -159,16 +162,16 @@ export class LessonStudentNoteService extends BaseModuleService {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         await setDoc(doc(db, this.COLLECTION_NAME, id), record);
-        // Cập nhật đếm notesCount trên lesson_reading_logs (non-blocking)
+        // Cập nhật đồng bộ notesCount vào cả LocalCache lẫn lesson_reading_logs qua hàng đợi tuần tự
         const sessionNotesCount = updatedAll.filter(
           (n) => !n.isDeleted && n.classId === classId && Number(n.sessionIndex) === sessionIndex
         ).length;
-        const logId = LessonReadingTrackerService.buildLogId(classId, sessionIndex, studentId);
-        setDoc(
-          doc(db, LessonReadingTrackerService.COLLECTION_NAME, logId),
-          { notesCount: sessionNotesCount, updatedAt: nowIso },
-          { merge: true }
-        ).catch(() => {});
+        await LessonReadingTrackerService.syncEngagementCount({
+          classId,
+          sessionIndex,
+          studentId,
+          notesCount: sessionNotesCount,
+        }).catch(() => {});
       } catch (err) {
         console.warn('[LessonStudentNoteService] Lỗi lưu ghi chú lên Firestore:', err.message);
       }

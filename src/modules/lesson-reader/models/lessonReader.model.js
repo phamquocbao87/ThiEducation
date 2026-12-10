@@ -445,3 +445,105 @@ export function isObjectiveSectionHeading(rawText = '') {
   }
   return false;
 }
+
+/**
+ * Merge an toàn 2 map `materialLogs` (local cache vs Firestore) theo nguyên tắc đơn điệu tăng
+ */
+export function mergeMaterialLogMaps(mapA = {}, mapB = {}) {
+  const out = {};
+  const keys = new Set([
+    ...Object.keys(mapA && typeof mapA === 'object' ? mapA : {}),
+    ...Object.keys(mapB && typeof mapB === 'object' ? mapB : {}),
+  ]);
+  keys.forEach((k) => {
+    const a = mapA?.[k] || {};
+    const b = mapB?.[k] || {};
+    out[k] = {
+      materialId: k,
+      title: b.title || a.title || 'Learning Material',
+      type: b.type || a.type || 'PDF',
+      pageLocation: b.pageLocation || a.pageLocation || '',
+      activeSeconds: Math.max(Number(a.activeSeconds) || 0, Number(b.activeSeconds) || 0),
+      openCount: Math.max(Number(a.openCount) || 0, Number(b.openCount) || 0),
+      mediaProgressPercent: Math.max(
+        Number(a.mediaProgressPercent) || 0,
+        Number(b.mediaProgressPercent) || 0
+      ),
+      mediaDurationSeconds: Math.max(
+        Number(a.mediaDurationSeconds) || 0,
+        Number(b.mediaDurationSeconds) || 0
+      ),
+      isDirectMedia: Boolean(a.isDirectMedia || b.isDirectMedia),
+      completed: Boolean(a.completed || b.completed),
+      lastViewedAt: b.lastViewedAt || a.lastViewedAt || null,
+    };
+  });
+  return out;
+}
+
+/**
+ * Merge đơn điệu 2 bản ghi `lesson_reading_logs` (chống race condition ghi đè mất giây, notesCount hoặc questionsCount)
+ */
+export function mergeReadingLogRecords(base, incoming) {
+  if (!base) return incoming || null;
+  if (!incoming) return base;
+  const mergedMaterialLogs = mergeMaterialLogMaps(base.materialLogs, incoming.materialLogs);
+  const materialActiveSeconds = Object.values(mergedMaterialLogs).reduce(
+    (sum, item) => sum + (Number(item?.activeSeconds) || 0),
+    0
+  );
+  const materialsOpenedCount = Object.values(mergedMaterialLogs).filter(
+    (item) => (Number(item?.openCount) || 0) > 0 || (Number(item?.activeSeconds) || 0) > 0
+  ).length;
+  const materialsCompletedCount = Object.values(mergedMaterialLogs).filter((item) =>
+    Boolean(item?.completed)
+  ).length;
+  const preClassActiveSeconds = Math.max(
+    Number(base.preClassActiveSeconds) || 0,
+    Number(incoming.preClassActiveSeconds) || 0
+  );
+  const postClassActiveSeconds = Math.max(
+    Number(base.postClassActiveSeconds) || 0,
+    Number(incoming.postClassActiveSeconds) || 0
+  );
+  return {
+    ...base,
+    ...incoming,
+    preClassActiveSeconds,
+    postClassActiveSeconds,
+    totalActiveSeconds: preClassActiveSeconds + postClassActiveSeconds,
+    maxScrollPercent: Math.max(
+      Number(base.maxScrollPercent) || 0,
+      Number(incoming.maxScrollPercent) || 0
+    ),
+    openCount: Math.max(Number(base.openCount) || 0, Number(incoming.openCount) || 0),
+    materialLogs: mergedMaterialLogs,
+    materialActiveSeconds: Math.max(
+      materialActiveSeconds,
+      Number(base.materialActiveSeconds) || 0,
+      Number(incoming.materialActiveSeconds) || 0
+    ),
+    materialsOpenedCount: Math.max(
+      materialsOpenedCount,
+      Number(base.materialsOpenedCount) || 0,
+      Number(incoming.materialsOpenedCount) || 0
+    ),
+    materialsCompletedCount: Math.max(
+      materialsCompletedCount,
+      Number(base.materialsCompletedCount) || 0,
+      Number(incoming.materialsCompletedCount) || 0
+    ),
+    materialsTotalCount: Math.max(
+      Number(base.materialsTotalCount) || 0,
+      Number(incoming.materialsTotalCount) || 0
+    ),
+    notesCount: Math.max(
+      Number(base.notesCount) || 0,
+      Number(incoming.notesCount) || 0
+    ),
+    questionsCount: Math.max(
+      Number(base.questionsCount) || 0,
+      Number(incoming.questionsCount) || 0
+    ),
+  };
+}

@@ -105,6 +105,12 @@ body {
   word-break: break-word;
 }
 
+.ant-tag.lak-nowrap-btn {
+  white-space: nowrap !important;
+  word-break: normal !important;
+  max-width: none;
+}
+
 .ant-card-head-wrapper {
   flex-wrap: wrap !important;
   gap: 8px;

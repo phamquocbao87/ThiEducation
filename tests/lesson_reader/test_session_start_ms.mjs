@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveLessonPlanSessionStartMs } from '../../src/shared/utils/classSessionUtils.js';
-import { evaluatePrepStatus, PREP_STATUS } from '../../src/modules/lesson-reader/models/lessonReader.model.js';
+import {
+  evaluatePrepStatus,
+  mergeReadingLogRecords,
+  PREP_STATUS,
+} from '../../src/modules/lesson-reader/models/lessonReader.model.js';
 
 const mockClassLH002 = {
   id: 'LH002',
@@ -75,4 +79,29 @@ test('BG-20261205-01: Supports DD/MM/YYYY format, explicitDateOnly override of s
   const generatedMs = resolveLessonPlanSessionStartMs(mockClassLH002, datelessPlan);
   assert.equal(typeof generatedMs, 'number');
   assert.ok(generatedMs > 0);
+});
+
+test('BG-20261209-01: mergeReadingLogRecords preserves monotonic notesCount and questionsCount against stale local timer flushes', () => {
+  const remoteBaseWithQa = {
+    id: 'READ_LH007_S2_HV555',
+    preClassActiveSeconds: 245,
+    postClassActiveSeconds: 0,
+    maxScrollPercent: 100,
+    notesCount: 2,
+    questionsCount: 2,
+    materialLogs: {},
+  };
+  const staleLocalHeartbeat = {
+    id: 'READ_LH007_S2_HV555',
+    preClassActiveSeconds: 250,
+    postClassActiveSeconds: 0,
+    maxScrollPercent: 100,
+    notesCount: 0,
+    questionsCount: 0,
+    materialLogs: {},
+  };
+  const merged = mergeReadingLogRecords(remoteBaseWithQa, staleLocalHeartbeat);
+  assert.equal(merged.preClassActiveSeconds, 250);
+  assert.equal(merged.notesCount, 2, 'notesCount must never be clobbered to 0 by stale local cache');
+  assert.equal(merged.questionsCount, 2, 'questionsCount must never be clobbered to 0 by stale local cache');
 });

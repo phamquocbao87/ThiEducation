@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-08T09:40:12.140Z",
+  "updatedAt": "2026-12-09T15:52:31.572Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -583,6 +583,36 @@
       "title": "Tách biệt Production Hosting lakeducation-portal nối DB lakeducationdb thật & khóa redirect 0ms chống Phishing",
       "assertionSummary": "Mapping .firebaserc (prod -> lakeducation-portal, prod-core -> lakeducation, backup -> lakeducation-backup), inline redirect 0ms trên lakeducation-erp.web.app và 0% redirect chéo từ bk.lakeducation.edu.vn",
       "addedAt": "2026-12-08"
+    },
+    {
+      "id": "BG-20261208-03",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/bg_20261208_03_zoom_dual_mirror_prod_source_of_truth.spec.md",
+      "role": "admin,director,academic,teacher,lesson_planner,student",
+      "route": "/classroom/LH007,/zoom-schedules",
+      "title": "Zoom DUAL_MIRROR PROD Source-of-Truth Class Matcher, Orphan Job Auto-Cleanup & WP05 Session Recording Isolation",
+      "assertionSummary": "prioritizeProdFirstTargets + resolveAuthoritativeClassMatchAcrossTargets match newly opened PROD classes (LH007/WP05) even when missing on DEV; WP05 07/12/2026 recording renders cleanly for enrolled student HV311 on Desktop 1366px & Mobile 390px with 0 stuck ENCODING_ON_ZOOM banner and remains 100% isolated from other-class students (HV151) & lesson_planner (LP001)",
+      "addedAt": "2026-12-08"
+    },
+    {
+      "id": "FT-20261208-01",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/ft_20261208_01_zoom_audit_observability_logs.spec.md",
+      "role": "admin,director,academic,teacher,lesson_planner,accountant,student",
+      "route": "/dashboard,/zoom-schedules,/classroom/LH007",
+      "title": "Zoom Cloud Structured Audit Logging, Instant Manager Bell Alerts, 7-Role RBAC & Bilingual Audit Trail UI (.xlsx Export)",
+      "assertionSummary": "ZoomAuditLogService logs all webhook/sync/error stages with GMT+7 12h timestamps & redacted secrets; ADM001 & ACA404 inspect/filter/export .xlsx logs on /dashboard, /zoom-schedules?zoomLogs=1 & /classroom/LH007?tab=zoom-link (Desktop 1366px & Mobile 390px, DEV banner clearance, 0% 24h/infra leaks); teacher, student, lesson_planner & accountant are 100% hidden/blocked 403",
+      "addedAt": "2026-12-08"
+    },
+    {
+      "id": "BG-20261209-01",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/BG-20261209-01.spec.md",
+      "role": "admin,director,academic,teacher,lesson_planner,accountant,student",
+      "route": "/lesson-plans,/classroom/:id,/dashboard,/pre-class-prep,/lesson-qa,/english-exercises",
+      "title": "Khóa chuẩn ngày giáo án theo Thời khóa biểu, chống ghi đè mất questionsCount/notesCount khi đóng Reader, sửa Q&A 403 cho GV/LP001, đồng bộ bài tập & điểm chuẩn bị bài 100% đa vai trò",
+      "assertionSummary": "test_classroom_model.mjs & test_session_start_ms.mjs PASS 100%; lưu giáo án chế độ TKB giữ đúng ngày buổi học (không gán nhầm ngày bấm Lưu); mergeReadingLogRecords bảo toàn đơn điệu notesCount/questionsCount; StudentPortalPanel tải đúng bài tập (getForUser) + Q&A + Auth Handoff 0ms (HV555 Charlotte đạt 100% PREPARED & 100/100 Exemplary 1 dòng không gãy chữ); LessonQuestionService.answerQuestion chỉ ghi 8 trường whitelist hợp lệ cho GV/LP001; /pre-class-prep Mobile 390px chọn lớp dài đạt Zero Overflow-X",
+      "addedAt": "2026-12-09"
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import {
   collection,
   doc,
@@ -104,6 +104,9 @@ export class LessonQuestionService extends BaseModuleService {
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (typeof auth?.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => {});
+        }
         const snap = await getDocs(collection(db, this.COLLECTION_NAME));
         snap.forEach((d) => {
           items.push({ id: d.id, ...d.data() });
@@ -146,6 +149,9 @@ export class LessonQuestionService extends BaseModuleService {
     const seen = new Map();
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (typeof auth?.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => {});
+        }
         const [ownSnap, sharedSnap] = await Promise.all([
           getDocs(query(collection(db, this.COLLECTION_NAME), where('studentId', '==', uid))),
           getDocs(query(collection(db, this.COLLECTION_NAME), where('visibility', '==', QUESTION_VISIBILITY.CLASS_SHARED))),
@@ -171,6 +177,9 @@ export class LessonQuestionService extends BaseModuleService {
     let items = [];
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (typeof auth?.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => {});
+        }
         const snap = await getDocs(collection(db, this.COLLECTION_NAME));
         snap.forEach((d) => {
           const item = { id: d.id, ...d.data() };
@@ -245,18 +254,13 @@ export class LessonQuestionService extends BaseModuleService {
         await setDoc(doc(db, this.COLLECTION_NAME, id), record);
         questionPersisted = true;
 
-        // Cập nhật đếm questionsCount trên lesson_reading_logs (non-blocking)
-        const logId = LessonReadingTrackerService.buildLogId(classId, sessionIndex, studentId);
-        const existingLog = await LessonReadingTrackerService.getReadingLog({
+        // Cập nhật đồng bộ questionsCount vào cả LocalCache lẫn lesson_reading_logs qua hàng đợi tuần tự
+        await LessonReadingTrackerService.syncEngagementCount({
           classId,
           sessionIndex,
           studentId,
-        });
-        setDoc(
-          doc(db, LessonReadingTrackerService.COLLECTION_NAME, logId),
-          { questionsCount: (Number(existingLog?.questionsCount) || 0) + 1, updatedAt: nowIso },
-          { merge: true }
-        ).catch(() => {});
+          incrementQuestions: 1,
+        }).catch(() => {});
       } catch (err) {
         console.warn('[LessonQuestionService] Lỗi lưu câu hỏi lên Firestore:', err.message);
       }
@@ -349,20 +353,27 @@ export class LessonQuestionService extends BaseModuleService {
       ? QUESTION_VISIBILITY.CLASS_SHARED
       : QUESTION_VISIBILITY.PRIVATE;
 
-    const updated = {
-      ...question,
+    const answerPatch = {
       status: QUESTION_STATUS.ANSWERED,
       visibility,
       answerText: trimmed,
       answeredBy: teacherUser?.id || teacherUser?.code || question.teacherId || 'teacher',
       answeredByName: teacherUser?.name || question.teacherName || 'Teacher',
-      answeredByRole: teacherUser?.role,
+      answeredByRole: teacherUser?.role || 'teacher',
       answeredAt: nowIso,
       updatedAt: nowIso,
     };
 
+    const updated = {
+      ...question,
+      ...answerPatch,
+    };
+
     if (IS_FIREBASE_ENABLED && db) {
-      await setDoc(doc(db, this.COLLECTION_NAME, question.id), updated, { merge: true });
+      if (typeof auth?.authStateReady === 'function') {
+        await auth.authStateReady().catch(() => {});
+      }
+      await setDoc(doc(db, this.COLLECTION_NAME, question.id), answerPatch, { merge: true });
       // Tự động đóng reminder QA_24H nếu đang tồn tại (dùng getDoc -> setDoc merge chỉ khi doc tồn tại để không chạm quyền create)
       try {
         const jobRef = doc(db, 'reminder_jobs', `QA_24H_${question.id}`);
@@ -424,6 +435,9 @@ export class LessonQuestionService extends BaseModuleService {
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (typeof auth?.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => {});
+        }
         await setDoc(
           doc(db, this.COLLECTION_NAME, question.id),
           { visibility, updatedAt: nowIso },
@@ -448,6 +462,9 @@ export class LessonQuestionService extends BaseModuleService {
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (typeof auth?.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => {});
+        }
         await setDoc(
           doc(db, this.COLLECTION_NAME, question.id),
           { resolvedByStudent: Boolean(resolved), updatedAt: nowIso },

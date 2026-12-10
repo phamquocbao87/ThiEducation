@@ -1,6 +1,7 @@
 import {
   POST_SESSION_FEEDBACK_WINDOW_MS,
   findClassSession,
+  generateClassSessionDates,
   getSessionFeedbackWindowState,
   normalizeSessionDateIso,
   resolveSessionEndMs,
@@ -242,11 +243,32 @@ export const buildLessonPlan = (cls, planData = {}, actor, now = Date.now(), pre
     previousPlan
   );
 
+  const isManualDate =
+    planData.isManualDate !== undefined
+      ? Boolean(planData.isManualDate)
+      : Boolean(previousPlan?.isManualDate && planData.date);
+
+  const explicitDate = String(planData.date || '').trim();
+  let resolvedDate = explicitDate;
+  if (!resolvedDate && cls?.startDate) {
+    const totalSessionsNeeded = Math.max(sessionIndex, Number(cls.totalSessions) || 12, 30);
+    const matchedSession = generateClassSessionDates(cls, totalSessionsNeeded, false).find(
+      (s) => Number(s.sessionIndex) === sessionIndex
+    );
+    if (matchedSession?.date) {
+      resolvedDate = matchedSession.date;
+    }
+  }
+  if (!resolvedDate) {
+    resolvedDate = classroomDate(now);
+  }
+
   return {
     id: `LP_${cls.id}_SESSION_${sessionIndex}`,
     classId: cls.id,
     sessionIndex,
-    date: planData.date || classroomDate(now),
+    date: resolvedDate,
+    isManualDate,
     unitWeek: String(planData.unitWeek || '').trim(),
     lessonTitle: String(planData.lessonTitle || '').trim(),
     objectives: Array.isArray(planData.objectives)

@@ -14,6 +14,7 @@ import {
 } from './zoomClassMatcher';
 import { getZoomRouterConfig, LakEnvKey } from '../config/firestoreRouter';
 import { syncSingleZoomMeetingRecordingToTargets } from './zoomRecordingStreamService';
+import { writeZoomAuditLog } from './zoomAuditLogService';
 
 export function mergeMeetingStartedLiveState(params: {
   prevLive: any;
@@ -264,11 +265,26 @@ export async function handleIncomingZoomWebhookEvent(
   }
 
   // 2. Các sự kiện Realtime trong lớp học (#5 & #6)
+  let matchedAnyTarget = false;
+  let primaryMatchedClass: { id: string; name: string } | null = null;
+  let primaryMatchReason = '';
+  let primarySessionDate = toVietnamDateParts(obj.start_time || nowIso).isoDate;
+
   for (const target of targets) {
     const clsSnap = await getDocs(collection(target.db, 'classes'));
     const allClasses = clsSnap.docs.map((d) => ({ ...(d.data() as any), id: d.id }));
     const match = matchZoomEventToLakClass(zoomMeetingId, topic, obj.start_time, allClasses);
     if (!match.matchedClass) continue;
+
+    matchedAnyTarget = true;
+    if (!primaryMatchedClass) {
+      primaryMatchedClass = {
+        id: match.matchedClass.id,
+        name: match.matchedClass.name || match.matchedClass.id,
+      };
+      primaryMatchReason = match.reason || '';
+      primarySessionDate = match.sessionDate;
+    }
 
     const cls = match.matchedClass;
     const prevLive = cls.zoomLiveState || {};
@@ -453,7 +469,74 @@ export async function handleIncomingZoomWebhookEvent(
           createdByRole: 'system',
           createdAt: nowIso,
         });
+
+        await writeZoomAuditLog([target], {
+          severity: 'WARN',
+          category: 'PARTICIPANT_EVENT',
+          eventType,
+          stage: 'STUDENT_LEFT_EARLY',
+          status: 'WARNING',
+          routingMode: routerCfg.routingMode,
+          zoomMeetingId,
+          zoomMeetingUuid: obj.uuid || '',
+          topic,
+          sessionDate: vnLeave.isoDate,
+          classId: cls.id,
+          className: cls.name || cls.id,
+          actorId: matchedStudent?.id || pName,
+          actorRole: 'student',
+          triggerSource: 'WEBHOOK_AUTO',
+          messageVi: `Cảnh báo rời Zoom giữa giờ tại lớp ${cls.name}: Học viên ${studentLabel} ${reasonVi}.`,
+          messageEn: `Early Zoom leave alert in ${cls.name}: Student ${studentLabel} left mid-session (${leaveReason || 'left meeting'}).`,
+        });
       }
+    }
+  }
+
+  // Ghi nhận nhật ký đóng/mở phòng học Zoom (kể cả khi phòng chưa liên kết lớp nào để phát hiện sớm trước khi ca dạy kết thúc!)
+  if (eventType === 'meeting.started' || eventType === 'meeting.ended') {
+    if (matchedAnyTarget && primaryMatchedClass) {
+      await writeZoomAuditLog(targets, {
+        severity: 'INFO',
+        category: 'MEETING_LIFECYCLE',
+        eventType,
+        stage: eventType === 'meeting.started' ? 'MEETING_STARTED' : 'MEETING_ENDED',
+        status: 'SUCCESS',
+        routingMode: routerCfg.routingMode,
+        zoomMeetingId,
+        zoomMeetingUuid: obj.uuid || '',
+        topic,
+        sessionDate: primarySessionDate,
+        classId: primaryMatchedClass.id,
+        className: primaryMatchedClass.name,
+        matchReason: primaryMatchReason,
+        triggerSource: 'WEBHOOK_AUTO',
+        messageVi:
+          eventType === 'meeting.started'
+            ? `Phòng Zoom ${zoomMeetingId} của lớp ${primaryMatchedClass.name} đã bắt đầu ca học trực tuyến.`
+            : `Phòng Zoom ${zoomMeetingId} của lớp ${primaryMatchedClass.name} vừa kết thúc ca học — đã chuyển sang chờ Zoom nén video.`,
+        messageEn:
+          eventType === 'meeting.started'
+            ? `Zoom room ${zoomMeetingId} for ${primaryMatchedClass.name} started live session.`
+            : `Zoom room ${zoomMeetingId} for ${primaryMatchedClass.name} ended — waiting for Zoom Cloud recording encoding.`,
+      });
+    } else if (zoomMeetingId) {
+      await writeZoomAuditLog(targets, {
+        severity: 'WARN',
+        category: 'MEETING_LIFECYCLE',
+        eventType,
+        stage: 'UNLINKED_MEETING_EVENT',
+        status: 'WARNING',
+        routingMode: routerCfg.routingMode,
+        zoomMeetingId,
+        zoomMeetingUuid: obj.uuid || '',
+        topic,
+        sessionDate: primarySessionDate,
+        errorCode: 'UNLINKED_ZOOM_ROOM',
+        triggerSource: 'WEBHOOK_AUTO',
+        messageVi: `Phòng Zoom "${topic || zoomMeetingId}" (${eventType}) chưa được liên kết với lớp học nào trên LAK — nếu ghi hình sẽ cần gán lớp thủ công.`,
+        messageEn: `Zoom room "${topic || zoomMeetingId}" (${eventType}) is not linked to any LAK class — recordings from this room will require manual class assignment.`,
+      });
     }
   }
 

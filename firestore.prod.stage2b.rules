@@ -456,6 +456,11 @@ service cloud.firestore {
       allow write: if isManager();
     }
 
+    match /zoom_audit_logs/{logId} {
+      allow read: if isManager();
+      allow write: if isAdmin();
+    }
+
     match /system_counters/{counterId} {
       allow read: if isManager();
       allow write: if isManager() && counterId == 'lesson_planner';

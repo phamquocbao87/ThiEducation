@@ -137,11 +137,15 @@ export const LessonPlanEditorModal = ({
       const matchedSchedule = scheduleSessions.find((s) => s.sessionIndex === targetSession);
       const planToUse = initialPlan || cls?.lessonPlans?.[targetSession] || null;
       planVersion.current = planToUse?.updatedAt || null;
+      const manualMode = Boolean(planToUse?.isManualDate);
+      setIsManualSchedule(manualMode);
 
       if (planToUse) {
         form.setFieldsValue({
           sessionIndex: targetSession,
-          date: planToUse.date || matchedSchedule?.date || '',
+          date: manualMode
+            ? (planToUse.date || matchedSchedule?.date || '')
+            : (matchedSchedule?.date || planToUse.date || ''),
           unitWeek: planToUse.unitWeek || matchedSchedule?.unitWeek || '',
           lessonTitle: planToUse.lessonTitle || '',
           objectives: Array.isArray(planToUse.objectives) ? planToUse.objectives.join('\n') : (planToUse.objectives || ''),
@@ -156,6 +160,7 @@ export const LessonPlanEditorModal = ({
           status: planToUse.status || LESSON_PLAN_STATUS.READY,
         });
       } else {
+        setIsManualSchedule(false);
         form.resetFields();
         form.setFieldsValue({
           sessionIndex: targetSession,
@@ -183,11 +188,15 @@ export const LessonPlanEditorModal = ({
     const matched = scheduleSessions.find((s) => s.sessionIndex === val);
     const targetPlan = cls?.lessonPlans?.[val] || cls?.lessonPlans?.[String(val)] || null;
     planVersion.current = targetPlan?.updatedAt || null;
+    const manualMode = Boolean(targetPlan?.isManualDate);
+    setIsManualSchedule(manualMode);
 
     if (targetPlan) {
       form.setFieldsValue({
         sessionIndex: val,
-        date: targetPlan.date || matched?.date || '',
+        date: manualMode
+          ? (targetPlan.date || matched?.date || '')
+          : (matched?.date || targetPlan.date || ''),
         unitWeek: targetPlan.unitWeek || matched?.unitWeek || '',
         lessonTitle: targetPlan.lessonTitle || '',
         objectives: Array.isArray(targetPlan.objectives)
@@ -319,6 +328,14 @@ export const LessonPlanEditorModal = ({
     const objectives = parseObjectivesList(rawObjectives);
 
     const actualSessionIndex = Number(values.sessionIndex) || selectedSessionVal || sessionIndex;
+    const matchedSchedule = scheduleSessions.find(
+      (s) => Number(s.sessionIndex) === Number(actualSessionIndex)
+    );
+    const resolvedDate =
+      !isManualSchedule && matchedSchedule?.date
+        ? matchedSchedule.date
+        : String(values.date || form.getFieldValue('date') || matchedSchedule?.date || '').trim();
+
     const cleanedMaterials = Array.isArray(values.attachedMaterials)
       ? values.attachedMaterials
           .filter((m) => m && m.id && m.title)
@@ -336,6 +353,8 @@ export const LessonPlanEditorModal = ({
       ...values,
       ...(selectedSourceTplRef.current || {}),
       sessionIndex: actualSessionIndex,
+      date: resolvedDate,
+      isManualDate: Boolean(isManualSchedule),
       objectives,
       attachedMaterials: cleanedMaterials,
       expectedUpdatedAt: planVersion.current,
@@ -504,7 +523,20 @@ export const LessonPlanEditorModal = ({
                 type="link"
                 size="small"
                 style={{ fontSize: 11, padding: 0, whiteSpace: 'nowrap' }}
-                onClick={() => setIsManualSchedule((prev) => !prev)}
+                onClick={() => {
+                  setIsManualSchedule((prev) => {
+                    const nextManual = !prev;
+                    if (!nextManual) {
+                      const matched = scheduleSessions.find(
+                        (s) => Number(s.sessionIndex) === Number(selectedSessionVal)
+                      );
+                      if (matched?.date) {
+                        form.setFieldsValue({ date: matched.date });
+                      }
+                    }
+                    return nextManual;
+                  });
+                }}
                 data-testid="btn-toggle-manual-schedule"
               >
                 {isManualSchedule
@@ -515,20 +547,29 @@ export const LessonPlanEditorModal = ({
           }
         >
           {!isManualSchedule && scheduleSessions.length > 0 ? (
-            <Select
-              value={selectedSessionVal}
-              onChange={handleSelectScheduleSession}
-              options={scheduleSessions.map((s) => ({
-                value: s.sessionIndex,
-                label: s.label,
-              }))}
-              style={{ width: '100%', height: 40 }}
-              placeholder={isEnglish ? 'Select session from timetable...' : 'Chọn buổi học từ thời khóa biểu...'}
-              data-testid="select-schedule-session"
-            />
+            <>
+              <Select
+                value={selectedSessionVal}
+                onChange={handleSelectScheduleSession}
+                options={scheduleSessions.map((s) => ({
+                  value: s.sessionIndex,
+                  label: s.label,
+                }))}
+                style={{ width: '100%', height: 40 }}
+                placeholder={isEnglish ? 'Select session from timetable...' : 'Chọn buổi học từ thời khóa biểu...'}
+                data-testid="select-schedule-session"
+              />
+              <Form.Item name="date" hidden>
+                <Input type="hidden" />
+              </Form.Item>
+            </>
           ) : (
             <Form.Item name="date" style={{ marginBottom: 0 }}>
-              <Input placeholder="DD/MM/YYYY (Ví dụ: 16/11/2026)" style={{ height: 38, borderRadius: 8 }} />
+              <Input
+                placeholder="DD/MM/YYYY (Ví dụ: 16/11/2026)"
+                style={{ height: 38, borderRadius: 8 }}
+                data-testid="input-manual-lesson-date"
+              />
             </Form.Item>
           )}
         </Form.Item>

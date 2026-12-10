@@ -230,9 +230,10 @@ export const PreClassPrepPage = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(190px, 1fr))',
+            gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(190px, 1fr))',
             gap: 10,
             alignItems: 'center',
+            minWidth: 0,
           }}
         >
           <Input
@@ -257,7 +258,7 @@ export const PreClassPrepPage = () => {
             value={selectedClassId}
             onChange={setSelectedClassId}
             data-testid="select-prep-page-class"
-            style={{ width: '100%', height: 40 }}
+            style={{ width: '100%', minWidth: 0, height: 40 }}
             options={[
               {
                 value: 'ALL',

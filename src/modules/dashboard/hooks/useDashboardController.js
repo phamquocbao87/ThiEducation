@@ -11,31 +11,37 @@ import { TeacherPayrollService } from '../../contracts/services/TeacherPayrollSe
 import { useDashboardClassroom } from './useDashboardClassroom';
 import { PermissionService } from '../../../core/services/PermissionService';
 export const useDashboardController = () => {
-  const { currentUser, allSystemUsers } = useAuth();
+  const { currentUser, allSystemUsers, firebaseAuthReady, firebaseAuthUser } = useAuth();
   const role = currentUser?.role || 'student';
+  const userId = currentUser?.id || currentUser?.code || '';
   const [courses, setCourses] = useState([]);
-  const { classes, setClasses, classroomError } = useDashboardClassroom(currentUser);
+  const { classes, setClasses, classroomError } = useDashboardClassroom(
+    currentUser,
+    firebaseAuthReady,
+    firebaseAuthUser?.uid || ''
+  );
   const [tuitions, setTuitions] = useState([]);
   const [payrolls, setPayrolls] = useState([]);
   const [loading, setLoading] = useState(true);
-  // Tải 100% dữ liệu thực tế từ Cloud Firestore
+  // Tải 100% dữ liệu thực tế từ Cloud Firestore (chờ firebaseAuthReady chống kẹt 0 dòng khi đổi phiên SSO)
   useEffect(() => {
+    if (!firebaseAuthReady) return undefined;
     let isMounted = true;
     const fetchRealDbData = async () => {
       setLoading(true);
       try {
         const canReadTuition = PermissionService.canAccessModule(role, 'tuition');
         const canReadPayrolls = PermissionService.canAccessModule(role, 'contracts');
-        const studentOnlyId = role === 'student' ? (currentUser?.id || currentUser?.code) : null;
-        const teacherOnlyId = role === 'teacher' ? (currentUser?.id || currentUser?.code) : null;
+        const studentOnlyId = role === 'student' ? userId : null;
+        const teacherOnlyId = role === 'teacher' ? userId : null;
 
         const [cList, clsList, tList, pList] = await Promise.all([
-          CourseService.getAllCourses(),
+          CourseService.getAllCourses().catch(() => []),
           PermissionService.canAccessModule(role, 'classroom')
             ? Promise.resolve(null)
-            : ClassService.getAllClasses({ teacherId: teacherOnlyId }),
-          canReadTuition ? TuitionBillingService.getAllTuitionBills({ studentId: studentOnlyId }) : Promise.resolve([]),
-          canReadPayrolls ? TeacherPayrollService.getAllPayrolls({ teacherId: teacherOnlyId }) : Promise.resolve([]),
+            : ClassService.getAllClasses({ teacherId: teacherOnlyId }).catch(() => []),
+          canReadTuition ? TuitionBillingService.getAllTuitionBills({ studentId: studentOnlyId }).catch(() => []) : Promise.resolve([]),
+          canReadPayrolls ? TeacherPayrollService.getAllPayrolls({ teacherId: teacherOnlyId }).catch(() => []) : Promise.resolve([]),
         ]);
         if (isMounted) {
           setCourses(cList || []);
@@ -53,7 +59,7 @@ export const useDashboardController = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [firebaseAuthReady, firebaseAuthUser?.uid, userId, role]);
   const [healthData, setHealthData] = useState(() =>
     SystemHealthService.getSystemHealthOverview()
   );

@@ -32,6 +32,7 @@ import { useLanguage } from '../../core/context/LanguageContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { ZoomBackendGateway } from '../services/ZoomBackendGateway';
 import { useZoomSyncJobs } from '../hooks/useZoomSyncJobs';
+import { ZoomAuditLogPanel } from './ZoomAuditLogPanel';
 
 const { Text } = Typography;
 
@@ -769,6 +770,12 @@ export const ClassroomZoomLinkTab = ({ cls, currentUser }) => {
             </div>
           </Col>
         </Row>
+
+        <ZoomAuditLogPanel
+          fixedClassId={cls?.id || ''}
+          fixedClassName={cls?.name || ''}
+          testIdPrefix="classroom-zoom-audit-logs"
+        />
       </Spin>
     </div>
   );

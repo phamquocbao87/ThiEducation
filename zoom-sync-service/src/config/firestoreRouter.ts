@@ -166,15 +166,23 @@ export async function updateZoomRouterConfig(
   return updated;
 }
 
+export function prioritizeProdFirstTargets<T extends { env: LakEnvKey }>(targets: T[]): T[] {
+  return [...targets].sort((a, b) => {
+    if (a.env === b.env) return 0;
+    return a.env === 'prod' ? -1 : 1;
+  });
+}
+
 export async function resolveWebhookTargets(): Promise<Array<{ env: LakEnvKey; db: Firestore }>> {
   const cfg = await getZoomRouterConfig();
   const targets: Array<{ env: LakEnvKey; db: Firestore }> = [];
-  if (cfg.writeToDev) targets.push({ env: 'dev', db: dbDev });
+  // BG-20261208-03: Ưu tiên PROD đứng đầu (Source of Truth) khi bật writeToProd / DUAL_MIRROR
   if (cfg.writeToProd) targets.push({ env: 'prod', db: dbProd });
+  if (cfg.writeToDev) targets.push({ env: 'dev', db: dbDev });
   if (targets.length === 0) {
     targets.push({ env: 'dev', db: dbDev });
   }
-  return targets;
+  return prioritizeProdFirstTargets(targets);
 }
 
 export function resolveReadOnlyTargetDb(requestedEnv?: string): { env: LakEnvKey; db: Firestore } {
@@ -199,11 +207,16 @@ export async function resolveApiTargetDb(requestedEnv?: string): Promise<{ env: 
 export async function resolveWriteTargetsForAction(
   requestedEnv?: string
 ): Promise<Array<{ env: LakEnvKey; db: Firestore }>> {
+  const cleanEnv: LakEnvKey = requestedEnv === 'prod' ? 'prod' : 'dev';
+  // BG-20261208-03: Mọi thao tác gọi từ DEV/Localhost (x-lak-target-env: dev) chỉ ghi vào dbDev, tuyệt đối không chạm dbProd
+  if (cleanEnv === 'dev') {
+    return [{ env: 'dev', db: dbDev }];
+  }
   const cfg = await getZoomRouterConfig(true);
   if (cfg.routingMode === 'DUAL_MIRROR') {
     return [
-      { env: 'dev', db: dbDev },
       { env: 'prod', db: dbProd },
+      { env: 'dev', db: dbDev },
     ];
   }
   const single = await resolveApiTargetDb(requestedEnv);

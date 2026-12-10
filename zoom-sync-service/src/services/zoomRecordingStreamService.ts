@@ -1,7 +1,9 @@
 import {
   Firestore,
   collection,
+  deleteDoc,
   doc,
+  getDoc,
   getDocs,
   setDoc,
 } from '../config/adminFirestoreCompat';
@@ -10,7 +12,18 @@ import {
   matchZoomEventToLakClass,
   normalizeZoomMeetingId,
 } from './zoomClassMatcher';
-import { dbDev, dbProd, getZoomRouterConfig, LakEnvKey } from '../config/firestoreRouter';
+import {
+  dbDev,
+  dbProd,
+  getZoomRouterConfig,
+  LakEnvKey,
+  prioritizeProdFirstTargets,
+} from '../config/firestoreRouter';
+import {
+  classifyZoomErrorCode,
+  createZoomTraceId,
+  writeZoomAuditLog,
+} from './zoomAuditLogService';
 
 const DRIVE_API_BASE = 'https://hosting-store-api.phuchungvang.com/api';
 const DRIVE_APP_ID = 'lakeducation_com';
@@ -126,7 +139,7 @@ async function streamZoomMp4ToGoogleDrive(params: {
     const pct = Math.min(95, Math.max(12, Math.round((offset / totalBytes) * 90) + 5));
     if (params.onProgress && (pct - lastReportedPct >= 12 || isFinal)) {
       lastReportedPct = pct;
-      await params.onProgress(pct, offset).catch(() => {});
+      await params.onProgress(pct, offset).catch(() => { });
     }
   };
 
@@ -175,7 +188,7 @@ async function streamZoomMp4ToGoogleDrive(params: {
       tag: 'zoom_auto_recording',
       title: params.fileName,
     }),
-  }).catch(() => {});
+  }).catch(() => { });
 
   return {
     driveFileId: driveMeta.id,
@@ -357,6 +370,93 @@ export async function auditZoomCloudRecordingsAgainstDb(
   return items;
 }
 
+function formatIsoToDmy(isoDate: string, fallbackDmy: string): string {
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : fallbackDmy;
+}
+
+/**
+ * BG-20261208-03: Khớp lớp đa môi trường với PROD là Source of Truth.
+ * - Luôn ưu tiên tra cứu bảng `classes` trên `prod` trước (nếu `targets` có `prod`), sau đó mới fallback sang `dev`.
+ * - Không trộn chung mảng lớp của `prod` và `dev` vào cùng 1 lần gọi `matchZoomEventToLakClass` (tránh trùng `byMeetingId.length === 2`).
+ */
+export function resolveAuthoritativeClassMatchAcrossTargets(params: {
+  orderedTargets: Array<{ env: LakEnvKey }>;
+  classesByEnv: Partial<Record<LakEnvKey, any[]>>;
+  meetingId: string | number;
+  topic: string;
+  startTimeUtc?: string;
+  overrideClassId?: string;
+  overrideSessionDate?: string;
+}): {
+  matchedClass: any | null;
+  sourceEnv: LakEnvKey | null;
+  sessionDate: string;
+  dmyDate: string;
+} {
+  const ordered = prioritizeProdFirstTargets(params.orderedTargets);
+  const baseDateInfo = matchZoomEventToLakClass(
+    params.meetingId,
+    params.topic || '',
+    params.startTimeUtc,
+    []
+  );
+
+  if (params.overrideClassId) {
+    for (const t of ordered) {
+      const found = (params.classesByEnv[t.env] || []).find(
+        (c) => c && c.id === params.overrideClassId && !c.isDeleted && c.status !== 'Deleted'
+      );
+      if (found) {
+        const finalSessionDate = params.overrideSessionDate || baseDateInfo.sessionDate;
+        return {
+          matchedClass: found,
+          sourceEnv: t.env,
+          sessionDate: finalSessionDate,
+          dmyDate: formatIsoToDmy(finalSessionDate, baseDateInfo.dmyDate),
+        };
+      }
+    }
+    const fallbackSessionDate = params.overrideSessionDate || baseDateInfo.sessionDate;
+    return {
+      matchedClass: null,
+      sourceEnv: null,
+      sessionDate: fallbackSessionDate,
+      dmyDate: formatIsoToDmy(fallbackSessionDate, baseDateInfo.dmyDate),
+    };
+  }
+
+  for (const t of ordered) {
+    const candidateMatch = matchZoomEventToLakClass(
+      params.meetingId,
+      params.topic || '',
+      params.startTimeUtc,
+      params.classesByEnv[t.env] || []
+    );
+    if (candidateMatch.matchedClass) {
+      const finalSessionDate = params.overrideSessionDate || candidateMatch.sessionDate;
+      return {
+        matchedClass: candidateMatch.matchedClass,
+        sourceEnv: t.env,
+        sessionDate: finalSessionDate,
+        dmyDate: formatIsoToDmy(finalSessionDate, candidateMatch.dmyDate),
+      };
+    }
+  }
+
+  const finalSessionDate = params.overrideSessionDate || baseDateInfo.sessionDate;
+  return {
+    matchedClass: null,
+    sourceEnv: null,
+    sessionDate: finalSessionDate,
+    dmyDate: formatIsoToDmy(fallbackOrIso(finalSessionDate, baseDateInfo.sessionDate), baseDateInfo.dmyDate),
+  };
+}
+
+function fallbackOrIso(primary: string, backup: string): string {
+  return primary || backup;
+}
+
 /**
  * Thực thi đồng bộ 1 phiên bản ghi Zoom (từ Webhook #9 hoặc Migration #8) và cập nhật tiến trình #10
  */
@@ -368,12 +468,64 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
   overrideClassId?: string;
   overrideSessionDate?: string;
   allowAlongsideManual?: boolean;
+  actorId?: string;
+  actorRole?: string;
 }) {
+  const syncStartMs = Date.now();
+  const traceId = createZoomTraceId('zrec');
   const routerCfg = await getZoomRouterConfig();
+  const orderedTargets = prioritizeProdFirstTargets(params.targets);
   const encodedUuid = ZoomOAuthClient.encodeZoomUuid(params.zoomMeetingUuid);
-  const recDetail = await ZoomOAuthClient.request<any>(
-    `/meetings/${encodedUuid}/recordings?include_fields=download_access_token`
+  let recDetail: any;
+  try {
+    recDetail = await ZoomOAuthClient.request<any>(
+      `/meetings/${encodedUuid}/recordings?include_fields=download_access_token`
+    );
+  } catch (apiErr: any) {
+    await writeZoomAuditLog(orderedTargets, {
+      traceId,
+      severity: 'ERROR',
+      category: 'RECORDING_SYNC',
+      eventType: params.triggerSource === 'WEBHOOK_AUTO' ? 'recording.completed' : 'api.backfill_sync',
+      stage: 'RECORDING_SYNC_FAILED',
+      status: 'FAILED',
+      routingMode: routerCfg.routingMode,
+      zoomMeetingUuid: params.zoomMeetingUuid,
+      classId: params.overrideClassId || '',
+      sessionDate: params.overrideSessionDate || '',
+      actorId: params.actorId || (params.triggerSource === 'WEBHOOK_AUTO' ? 'ZOOM_WEBHOOK' : 'ADM001'),
+      actorRole: params.actorRole || 'system',
+      triggerSource: params.triggerSource,
+      durationMs: Date.now() - syncStartMs,
+      errorCode: classifyZoomErrorCode(apiErr?.message, 'ZOOM_RECORDING_FETCH_FAILED'),
+      errorDetail: apiErr?.message || 'Failed to fetch recording metadata from Zoom API',
+      messageVi: `Không thể đọc metadata bản ghi từ Zoom Cloud (UUID: ${params.zoomMeetingUuid}): ${apiErr?.message || 'Lỗi kết nối Zoom API'}`,
+      messageEn: `Failed to fetch Zoom Cloud recording metadata (UUID: ${params.zoomMeetingUuid}): ${apiErr?.message || 'Zoom API error'}`,
+      notifyManagersBell: params.triggerSource === 'WEBHOOK_AUTO',
+    });
+    throw apiErr;
+  }
+
+  // Tải danh sách lớp của tất cả target theo thứ tự ưu tiên PROD trước, DEV sau
+  const classesByEnv: Partial<Record<LakEnvKey, any[]>> = {};
+  await Promise.all(
+    orderedTargets.map(async (t) => {
+      const snap = await getDocs(collection(t.db, 'classes'));
+      classesByEnv[t.env] = snap.docs.map((d) => ({ ...(d.data() as any), id: d.id }));
+    })
   );
+
+  const match = resolveAuthoritativeClassMatchAcrossTargets({
+    orderedTargets,
+    classesByEnv,
+    meetingId: recDetail.id,
+    topic: recDetail.topic || '',
+    startTimeUtc: recDetail.start_time,
+    overrideClassId: params.overrideClassId,
+    overrideSessionDate: params.overrideSessionDate,
+  });
+
+  const safeUuidKey = String(recDetail.uuid || params.zoomMeetingUuid).replace(/[^a-zA-Z0-9_-]/g, '_');
 
   const rawFiles: any[] = recDetail.recording_files || [];
   // Lọc lấy luồng MP4 chính (nếu Zoom sinh cả active_speaker và shared_screen_with_speaker_view cùng khung giờ, ưu tiên bản shared_screen_with_speaker_view)
@@ -395,6 +547,54 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
     );
 
   if (mp4List.length === 0) {
+    // BG-20261208-03: Nếu đoạn ghi quá ngắn (< 10p & < 25MB) bị bỏ qua, tự động dọn Job ENCODING_ON_ZOOM nháp của đúng UUID này để không khóa UI!
+    if (match.matchedClass) {
+      const transientJobId = `JOB_${match.matchedClass.id}_${match.sessionDate}`;
+      await Promise.all(
+        orderedTargets.map(async (t) => {
+          const jRef = doc(t.db, 'zoom_sync_jobs', transientJobId);
+          const jSnap = await getDoc(jRef).catch(() => null);
+          if (jSnap && jSnap.exists()) {
+            const jData = jSnap.data() || {};
+            if (
+              jData.status === 'ENCODING_ON_ZOOM' &&
+              (!jData.zoomMeetingUuid || jData.zoomMeetingUuid === recDetail.uuid)
+            ) {
+              await deleteDoc(jRef).catch(() => { });
+            }
+          }
+        })
+      );
+    }
+    const rawMp4Bytes = completedMp4s.reduce((sum, f) => sum + Number(f?.file_size || 0), 0);
+    await writeZoomAuditLog(orderedTargets, {
+      traceId,
+      severity: 'INFO',
+      category: 'RECORDING_SYNC',
+      eventType: params.triggerSource === 'WEBHOOK_AUTO' ? 'recording.completed' : 'api.backfill_sync',
+      stage: 'FRAGMENT_SKIPPED',
+      status: 'SKIPPED',
+      routingMode: routerCfg.routingMode,
+      sourceEnvMatched: match.sourceEnv,
+      zoomMeetingId: recDetail.id,
+      zoomMeetingUuid: recDetail.uuid,
+      topic: recDetail.topic || '',
+      sessionDate: match.sessionDate,
+      classId: match.matchedClass?.id || '',
+      className: match.matchedClass?.name || '',
+      recordingMeta: {
+        mp4Count: completedMp4s.length,
+        sizeBytes: rawMp4Bytes,
+        durationSeconds: Number(recDetail.duration || 0) * 60,
+      },
+      actorId: params.actorId || (params.triggerSource === 'WEBHOOK_AUTO' ? 'ZOOM_WEBHOOK' : 'ADM001'),
+      actorRole: params.actorRole || 'system',
+      triggerSource: params.triggerSource,
+      durationMs: Date.now() - syncStartMs,
+      errorCode: 'NO_ELIGIBLE_MP4_ABOVE_THRESHOLD',
+      messageVi: `Bỏ qua đoạn ghi hình ngắn dưới ngưỡng (< 10 phút & < 25MB) của phòng ${recDetail.topic || recDetail.id} (${Number(recDetail.duration || 0)} phút).`,
+      messageEn: `Skipped short Zoom recording fragment below threshold (< 10m & < 25MB) for ${recDetail.topic || recDetail.id} (${Number(recDetail.duration || 0)} min).`,
+    });
     return { skipped: true, reason: 'NO_ELIGIBLE_MP4_ABOVE_THRESHOLD' };
   }
 
@@ -409,27 +609,13 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
   const aiSummaryOverview: string = summaryJson?.overall_summary || '';
   const aiNextStepsHomework: string[] = Array.isArray(nextStepsJson?.items)
     ? nextStepsJson.items
-        .map((it: any) => it.action_item_text || it.rephrased_text || '')
-        .filter(Boolean)
+      .map((it: any) => it.action_item_text || it.rephrased_text || '')
+      .filter(Boolean)
     : [];
-
-  // Xác định lớp học trên target chính đầu tiên
-  const primaryDb = params.targets[0].db;
-  const clsSnap = await getDocs(collection(primaryDb, 'classes'));
-  const lakClasses = clsSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
-
-  const match = params.overrideClassId
-    ? {
-        matchedClass: lakClasses.find((c) => c.id === params.overrideClassId) || null,
-        sessionDate: params.overrideSessionDate || matchZoomEventToLakClass(recDetail.id, recDetail.topic || '', recDetail.start_time, lakClasses).sessionDate,
-        dmyDate: matchZoomEventToLakClass(recDetail.id, recDetail.topic || '', recDetail.start_time, lakClasses).dmyDate,
-      }
-    : matchZoomEventToLakClass(recDetail.id, recDetail.topic || '', recDetail.start_time, lakClasses);
 
   if (!match.matchedClass) {
     // Lưu vào hàng đợi chờ gán lớp thủ công (Tầng 3 an toàn)
-    const safeUuidKey = String(recDetail.uuid).replace(/[^a-zA-Z0-9_-]/g, '_');
-    for (const t of params.targets) {
+    for (const t of orderedTargets) {
       await setDoc(doc(t.db, 'zoom_sync_jobs', `UNASSIGNED_${safeUuidKey}`), {
         id: `UNASSIGNED_${safeUuidKey}`,
         zoomMeetingUuid: recDetail.uuid,
@@ -444,12 +630,48 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
         updatedAt: new Date().toISOString(),
       });
     }
+    const unassignedBytes = mp4List.reduce((sum, f) => sum + Number(f?.file_size || 0), 0);
+    await writeZoomAuditLog(orderedTargets, {
+      traceId,
+      severity: 'WARN',
+      category: 'RECORDING_SYNC',
+      eventType: params.triggerSource === 'WEBHOOK_AUTO' ? 'recording.completed' : 'api.backfill_sync',
+      stage: 'CLASS_UNASSIGNED',
+      status: 'WARNING',
+      routingMode: routerCfg.routingMode,
+      sourceEnvMatched: null,
+      zoomMeetingId: recDetail.id,
+      zoomMeetingUuid: recDetail.uuid,
+      topic: recDetail.topic || '',
+      sessionDate: match.sessionDate,
+      recordingMeta: {
+        mp4Count: mp4List.length,
+        sizeBytes: unassignedBytes,
+        durationSeconds: Number(recDetail.duration || 0) * 60,
+        hasAiSummary: Boolean(aiSummaryOverview),
+      },
+      actorId: params.actorId || (params.triggerSource === 'WEBHOOK_AUTO' ? 'ZOOM_WEBHOOK' : 'ADM001'),
+      actorRole: params.actorRole || 'system',
+      triggerSource: params.triggerSource,
+      durationMs: Date.now() - syncStartMs,
+      errorCode: 'NEEDS_MANUAL_ASSIGN',
+      messageVi: `Bản ghi Zoom "${recDetail.topic || recDetail.id}" (${Number(recDetail.duration || 0)} phút, ngày ${match.dmyDate}) chưa khớp với lớp nào trên LAK — đã chuyển vào hàng đợi chờ Giáo vụ gán lớp.`,
+      messageEn: `Zoom recording "${recDetail.topic || recDetail.id}" (${Number(recDetail.duration || 0)} min, ${match.dmyDate}) did not match any linked LAK class — queued for manual assignment.`,
+      notifyManagersBell: params.triggerSource === 'WEBHOOK_AUTO',
+    });
     return { skipped: true, reason: 'NEEDS_MANUAL_ASSIGN' };
   }
 
   const targetClass = match.matchedClass;
   const sessionDate = params.overrideSessionDate || match.sessionDate;
   const jobDocId = `JOB_${targetClass.id}_${sessionDate}`;
+
+  // Chỉ ghi xuống các target thực sự có lớp học này (tránh tạo job / bản ghi mồ côi trên DEV khi lớp mới mở trên PROD)
+  const eligibleTargets = orderedTargets.filter((t) =>
+    (classesByEnv[t.env] || []).some(
+      (c) => c && c.id === targetClass.id && !c.isDeleted && c.status !== 'Deleted'
+    )
+  );
 
   // Đọc danh sách learning_materials hiện có của từng target VÀ của cả 2 môi trường (để tái sử dụng 1 file Drive chung!)
   const [devMatSnap, prodMatSnap] = await Promise.all([
@@ -479,16 +701,18 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
   for (let idx = 0; idx < mp4List.length; idx++) {
     const mp4 = mp4List[idx];
 
-    // Chỉ bỏ qua hoàn toàn nếu TẤT CẢ các target DB cần ghi đều đã có sẵn file này!
-    const everyTargetAlreadyHasFile = params.targets.every((t) =>
-      (matsByEnv[t.env] || []).some((m) => m.zoomMeta?.zoomRecordingFileId === mp4.id)
-    );
+    // Chỉ bỏ qua hoàn toàn nếu TẤT CẢ các eligibleTargets cần ghi đều đã có sẵn file này!
+    const everyTargetAlreadyHasFile =
+      eligibleTargets.length > 0 &&
+      eligibleTargets.every((t) =>
+        (matsByEnv[t.env] || []).some((m) => m.zoomMeta?.zoomRecordingFileId === mp4.id)
+      );
     if (everyTargetAlreadyHasFile) {
       continue;
     }
 
-    // Lọc các target thực sự chưa có bản ghi này
-    const pendingTargets = params.targets.filter((t) => {
+    // Lọc các target thực sự có lớp học và chưa có bản ghi này
+    const pendingTargets = eligibleTargets.filter((t) => {
       const slotList = matsByEnv[t.env] || [];
       if (slotList.some((m) => m.zoomMeta?.zoomRecordingFileId === mp4.id)) return false;
       const hasManualOnly =
@@ -505,9 +729,8 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
 
     const partSuffix = mp4List.length > 1 ? ` • Phần ${idx + 1}` : '';
     const displayTitle = `Session Recording - ${targetClass.name} (${match.dmyDate})${partSuffix}`;
-    const cleanFileName = `${sanitizeFileName(targetClass.name)}_${sessionDate}${
-      mp4List.length > 1 ? `_Part${idx + 1}` : ''
-    }.mp4`;
+    const cleanFileName = `${sanitizeFileName(targetClass.name)}_${sessionDate}${mp4List.length > 1 ? `_Part${idx + 1}` : ''
+      }.mp4`;
 
     const broadcastJobState = async (patch: Record<string, any>) => {
       await Promise.all(
@@ -550,8 +773,8 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
           driveFileId: String(existingDriveMat.driveFileId),
           previewUrl: String(
             existingDriveMat.url ||
-              existingDriveMat.fileUrl ||
-              `https://drive.google.com/file/d/${existingDriveMat.driveFileId}/preview`
+            existingDriveMat.fileUrl ||
+            `https://drive.google.com/file/d/${existingDriveMat.driveFileId}/preview`
           ),
           sizeBytes: Number(existingDriveMat.fileSize || mp4.file_size || 0),
         };
@@ -583,10 +806,9 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
 
       // Ghi cùng 1 đường dẫn Google Drive duy nhất xuống tất cả các target DB cần đồng bộ (DEV & PROD)
       for (const t of pendingTargets) {
-        const tClassSnap = await getDocs(collection(t.db, 'classes'));
-        const tCls = tClassSnap.docs
-          .map((d) => ({ ...(d.data() as any), id: d.id }))
-          .find((c) => c.id === targetClass.id);
+        const tCls = (classesByEnv[t.env] || []).find(
+          (c) => c && c.id === targetClass.id && !c.isDeleted && c.status !== 'Deleted'
+        );
 
         if (!tCls) {
           // Nếu môi trường đích chưa có lớp học này thì bỏ qua an toàn không tạo bản ghi mồ côi
@@ -659,6 +881,17 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
         completedAt: nowIso,
       });
 
+      // BG-20261208-03: Tự động dọn sạch doc UNASSIGNED_<safeUuidKey> (nếu từng bị treo trước đó) ngay khi đã khớp & đồng bộ thành công
+      await Promise.all(
+        orderedTargets.map(async (t) => {
+          const uRef = doc(t.db, 'zoom_sync_jobs', `UNASSIGNED_${safeUuidKey}`);
+          const uSnap = await getDoc(uRef).catch(() => null);
+          if (uSnap && uSnap.exists()) {
+            await deleteDoc(uRef).catch(() => { });
+          }
+        })
+      );
+
       syncedResults.push({
         recDocId,
         classId: targetClass.id,
@@ -668,11 +901,76 @@ export async function syncSingleZoomMeetingRecordingToTargets(params: {
         reusedExistingDriveFile,
         writtenEnvs: pendingTargets.map((t) => t.env),
       });
+
+      const mbText = `${(Number(uploaded.sizeBytes || 0) / (1024 * 1024)).toFixed(1)} MB`;
+      await writeZoomAuditLog(pendingTargets, {
+        traceId,
+        severity: 'INFO',
+        category: 'RECORDING_SYNC',
+        eventType: params.triggerSource === 'WEBHOOK_AUTO' ? 'recording.completed' : 'api.backfill_sync',
+        stage: 'RECORDING_SYNC_COMPLETED',
+        status: 'SUCCESS',
+        routingMode: routerCfg.routingMode,
+        sourceEnvMatched: match.sourceEnv,
+        zoomMeetingId: recDetail.id,
+        zoomMeetingUuid: recDetail.uuid,
+        topic: recDetail.topic || '',
+        sessionDate,
+        classId: targetClass.id,
+        className: targetClass.name || targetClass.id,
+        recordingMeta: {
+          zoomRecordingFileId: String(mp4.id || ''),
+          mp4Count: mp4List.length,
+          sizeBytes: uploaded.sizeBytes,
+          durationSeconds: Number(recDetail.duration || 0) * 60,
+          driveFileId: uploaded.driveFileId,
+          recDocId,
+          reusedExistingDriveFile,
+          hasAiSummary: Boolean(aiSummaryOverview),
+        },
+        actorId: params.actorId || (params.triggerSource === 'WEBHOOK_AUTO' ? 'ZOOM_WEBHOOK' : 'ADM001'),
+        actorRole: params.actorRole || 'system',
+        triggerSource: params.triggerSource,
+        durationMs: Date.now() - syncStartMs,
+        messageVi: `Đã đồng bộ thành công video lớp ${targetClass.name || targetClass.id} (${match.dmyDate} • ${mbText}${reusedExistingDriveFile ? ' • tái sử dụng Drive' : ''}) về Google Drive (${uploaded.driveFileId}).`,
+        messageEn: `Successfully synced recording for ${targetClass.name || targetClass.id} (${match.dmyDate} • ${mbText}${reusedExistingDriveFile ? ' • reused Drive file' : ''}) to Google Drive (${uploaded.driveFileId}).`,
+      });
     } catch (err: any) {
       await broadcastJobState({
         status: 'FAILED',
         errorMessage: err?.message || 'Unknown stream error',
         statusMessage: `Lỗi tải video từ Zoom: ${(err?.message || '').slice(0, 120)}`,
+      });
+      await writeZoomAuditLog(orderedTargets, {
+        traceId,
+        severity: 'ERROR',
+        category: 'RECORDING_SYNC',
+        eventType: params.triggerSource === 'WEBHOOK_AUTO' ? 'recording.completed' : 'api.backfill_sync',
+        stage: 'RECORDING_SYNC_FAILED',
+        status: 'FAILED',
+        routingMode: routerCfg.routingMode,
+        sourceEnvMatched: match.sourceEnv,
+        zoomMeetingId: recDetail.id,
+        zoomMeetingUuid: recDetail.uuid,
+        topic: recDetail.topic || '',
+        sessionDate,
+        classId: targetClass.id,
+        className: targetClass.name || targetClass.id,
+        recordingMeta: {
+          zoomRecordingFileId: String(mp4.id || ''),
+          mp4Count: mp4List.length,
+          sizeBytes: Number(mp4.file_size || 0),
+          durationSeconds: Number(recDetail.duration || 0) * 60,
+        },
+        actorId: params.actorId || (params.triggerSource === 'WEBHOOK_AUTO' ? 'ZOOM_WEBHOOK' : 'ADM001'),
+        actorRole: params.actorRole || 'system',
+        triggerSource: params.triggerSource,
+        durationMs: Date.now() - syncStartMs,
+        errorCode: classifyZoomErrorCode(err?.message, 'RECORDING_STREAM_FAILED'),
+        errorDetail: err?.message || 'Unknown stream error',
+        messageVi: `Lỗi đồng bộ video Zoom lớp ${targetClass.name || targetClass.id} (${match.dmyDate}): ${err?.message || 'Lỗi không xác định'}`,
+        messageEn: `Failed to sync Zoom recording for ${targetClass.name || targetClass.id} (${match.dmyDate}): ${err?.message || 'Unknown stream error'}`,
+        notifyManagersBell: true,
       });
       throw err;
     }

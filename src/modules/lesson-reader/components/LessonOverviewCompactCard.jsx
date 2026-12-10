@@ -192,7 +192,15 @@ export const LessonOverviewCompactCard = ({
                 }}
               >
                 {isEnglish ? `Session ${p.sessionIndex}` : `Buổi ${p.sessionIndex}`}
-                {p.date ? ` (${String(p.date).slice(5)})` : ''}
+                {(() => {
+                  const ds = String(p.date || '').trim();
+                  if (!ds) return '';
+                  const dmy = ds.match(/^(\d{1,2})\/(\d{1,2})\/\d{4}$/);
+                  if (dmy) return ` (${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')})`;
+                  const ymd = ds.match(/^\d{4}-(\d{1,2})-(\d{1,2})/);
+                  if (ymd) return ` (${ymd[2].padStart(2, '0')}/${ymd[1].padStart(2, '0')})`;
+                  return ` (${ds})`;
+                })()}
               </Button>
             );
           })}

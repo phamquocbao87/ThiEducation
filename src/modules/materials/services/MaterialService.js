@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocs, setDoc, deleteDoc } from 'firebase/firestore';
 import { ref, uploadBytes, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
-import { db, storage, IS_FIREBASE_ENABLED, IS_DEVELOPMENT_FIREBASE } from '../../../core/services/firebase';
+import { auth, db, storage, IS_FIREBASE_ENABLED, IS_DEVELOPMENT_FIREBASE } from '../../../core/services/firebase';
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { CourseService } from '../../courses/services/CourseService';
 import { ClassService } from '../../courses/services/ClassService';
@@ -50,6 +50,9 @@ export class MaterialService extends BaseModuleService {
     // 2. Quét tài liệu từ collection riêng `learning_materials` (nếu có)
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (auth?.authStateReady) {
+          await auth.authStateReady();
+        }
         const snap = await getDocs(collection(db, this.COLLECTION_NAME));
         snap.forEach((docSnap) => {
           const data = docSnap.data();
@@ -584,10 +587,10 @@ export class MaterialService extends BaseModuleService {
         courseId && courseId !== 'ALL'
           ? (courses || []).filter((c) => c.id === courseId)
           : (courses || []).filter(
-              (c) =>
-                Array.isArray(c.courseMaterials) &&
-                c.courseMaterials.some((m) => m && m.id === materialId)
-            );
+            (c) =>
+              Array.isArray(c.courseMaterials) &&
+              c.courseMaterials.some((m) => m && m.id === materialId)
+          );
 
       for (const targetCourse of candidateCourses) {
         const currentRaw = Array.isArray(targetCourse.courseMaterials)

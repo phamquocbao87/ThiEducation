@@ -13,7 +13,7 @@ import { TeacherCheckInService } from '../services/TeacherCheckInService';
 import { ScheduleRecordingService } from '../services/ScheduleRecordingService';
 
 export const useScheduleController = () => {
-  const { currentUser, allSystemUsers } = useAuth();
+  const { currentUser, allSystemUsers, firebaseAuthUser, firebaseAuthReady } = useAuth();
   const { isEnglish } = useLanguage();
   const role = currentUser.role;
 
@@ -47,6 +47,7 @@ export const useScheduleController = () => {
 
   // Đọc danh sách lớp học và khóa học trực tiếp từ Cloud Firestore
   useEffect(() => {
+    if (!firebaseAuthReady) return undefined;
     let isMounted = true;
     const fetchSchedulesData = async () => {
       try {
@@ -68,7 +69,7 @@ export const useScheduleController = () => {
           try {
             localStorage.removeItem('lak_erp_timetable');
             localStorage.removeItem('lak_erp_classes');
-          } catch {}
+          } catch { }
 
           // Sinh thời khóa biểu chuẩn từ danh sách lớp học thực tế trong Firestore
           if (clsList && clsList.length > 0) {
@@ -87,7 +88,7 @@ export const useScheduleController = () => {
 
     // Realtime 0ms sync cho Video Ghi Hình Buổi Học (tự động hiện ngay lập tức khi Zoom Cloud Sync tải xong #9/#10!)
     let unsubRecordings = null;
-    if (db) {
+    if (db && String(role || '').toLowerCase() !== 'lesson_planner') {
       const qRec = query(
         collection(db, 'learning_materials'),
         where('isSessionRecording', '==', true)
@@ -101,7 +102,7 @@ export const useScheduleController = () => {
             .filter((m) => m && !m.isDeleted && Boolean(m.isSessionRecording));
           setSessionRecordings(liveRecs);
         },
-        () => {}
+        () => { }
       );
     }
 
@@ -109,7 +110,7 @@ export const useScheduleController = () => {
       isMounted = false;
       if (unsubRecordings) unsubRecordings();
     };
-  }, [currentUser?.id, currentUser?.uid]);
+  }, [currentUser?.id, currentUser?.uid, role, firebaseAuthReady, firebaseAuthUser?.uid]);
 
   const [selectedDayFilter, setSelectedDayFilter] = useState('ALL');
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);

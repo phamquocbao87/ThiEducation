@@ -1,5 +1,5 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { collection, getDocs } from 'firebase/firestore';
 import {
   NotificationService,
@@ -7,6 +7,10 @@ import {
 } from '../../../core/services/NotificationService';
 import { StudentDashboardService } from '../../dashboard/services/StudentDashboardService';
 import { UserService } from '../../users/services/UserService';
+import { SessionEvaluationService } from '../../attendance/services/SessionEvaluationService';
+import { HomeworkAssignmentService } from '../../attendance/services/HomeworkAssignmentService';
+import { ExerciseAssignmentService } from '../../exercises/services/ExerciseAssignmentService';
+import { ExerciseAttemptService } from '../../exercises/services/ExerciseAttemptService';
 import { LessonReadingTrackerService } from './LessonReadingTrackerService';
 import { LessonQuestionService } from './LessonQuestionService';
 import { ConductScoreService } from './ConductScoreService';
@@ -32,6 +36,9 @@ export class PreClassPrepReportService extends BaseModuleService {
   static async fetchAllReadingLogs() {
     if (!IS_FIREBASE_ENABLED || !db) return [];
     try {
+      if (typeof auth?.authStateReady === 'function') {
+        await auth.authStateReady().catch(() => {});
+      }
       const snap = await getDocs(collection(db, LessonReadingTrackerService.COLLECTION_NAME));
       const list = [];
       snap.forEach((d) => {
@@ -57,13 +64,18 @@ export class PreClassPrepReportService extends BaseModuleService {
       String(userRole || '').toLowerCase()
     );
 
-    const [allLogs, allQuestions, resolvedUsers] = await Promise.all([
-      this.fetchAllReadingLogs(),
-      LessonQuestionService.getAllQuestions().catch(() => []),
-      Array.isArray(users) && users.length > 0
-        ? Promise.resolve(users)
-        : UserService.getAllUsers().catch(() => []),
-    ]);
+    const [allLogs, allQuestions, resolvedUsers, allEvaluations, allHw, allExAssigns, allExAttempts] =
+      await Promise.all([
+        this.fetchAllReadingLogs(),
+        LessonQuestionService.getAllQuestions().catch(() => []),
+        Array.isArray(users) && users.length > 0
+          ? Promise.resolve(users)
+          : UserService.getAllUsers().catch(() => []),
+        SessionEvaluationService.getAllEvaluations().catch(() => []),
+        HomeworkAssignmentService.getAllHomeworks().catch(() => []),
+        ExerciseAssignmentService.getAll().catch(() => []),
+        ExerciseAttemptService.getAll().catch(() => []),
+      ]);
 
     const userMap = new Map();
     (resolvedUsers || []).forEach((u) => {
@@ -72,8 +84,14 @@ export class PreClassPrepReportService extends BaseModuleService {
     });
 
     const logMap = new Map();
+    const logsByStudent = new Map();
     allLogs.forEach((l) => {
       if (l?.id) logMap.set(l.id, l);
+      if (l?.studentId) {
+        const key = String(l.studentId);
+        if (!logsByStudent.has(key)) logsByStudent.set(key, []);
+        logsByStudent.get(key).push(l);
+      }
     });
 
     const activeClasses = (classes || []).filter((c) => c && !c.isDeleted && c.status !== 'Deleted');
@@ -128,11 +146,52 @@ export class PreClassPrepReportService extends BaseModuleService {
         ).length;
         const notesCount = Number(log?.notesCount) || 0;
 
-        // Tính điểm rèn luyện nhanh theo dữ liệu sẵn có của học viên
+        // Tổng hợp bài tập & đánh giá thực tế của học viên trong lớp để điểm rèn luyện khớp 1-to-1 với /dashboard
+        const sidStr = String(sid);
+        const studentAllLogs = (logsByStudent.get(sidStr) || []).filter(
+          (l) => String(l.classId) === String(classId)
+        );
+        const studentEvals = [];
+        (allEvaluations || []).forEach((evDoc) => {
+          if (evDoc?.isDeleted || String(evDoc.classId) !== String(classId)) return;
+          const presenceStatus = evDoc.presence?.[sidStr];
+          const evalItem = evDoc.studentEvaluations?.[sidStr];
+          if (presenceStatus || evalItem) {
+            studentEvals.push({
+              isOffline: presenceStatus === 'OFFLINE',
+              attendance: presenceStatus === 'OFFLINE' ? 'Absent' : 'Present',
+              teacherComment: evalItem?.comment || '',
+            });
+          }
+        });
+        const studentClassAssigns = (allExAssigns || []).filter(
+          (a) =>
+            !a.isDeleted &&
+            (String(a.classId) === String(classId) ||
+              (Array.isArray(a.targetStudentIds) && a.targetStudentIds.includes(sidStr)))
+        );
+        const studentHwItems = [
+          ...studentClassAssigns.map((a) => {
+            const hasAtt = (allExAttempts || []).some(
+              (att) => !att.isDeleted && att.assignmentId === a.id && String(att.studentId) === sidStr
+            );
+            return { id: a.id, status: hasAtt ? 'completed' : 'todo' };
+          }),
+          ...(allHw || []).filter(
+            (h) =>
+              !h.isDeleted &&
+              (String(h.studentId) === sidStr ||
+                (!h.studentId && String(h.classId) === String(classId)))
+          ),
+        ];
+
+        // Tính điểm rèn luyện đồng bộ 1-to-1 với dữ liệu thật trên Dashboard Học viên
         const conductSummary = ConductScoreService.computeStudentConductSummary({
           studentId: sid,
           classes: [cls],
-          readingLogs: log ? [log] : [],
+          readingLogs: studentAllLogs.length > 0 ? studentAllLogs : (log ? [log] : []),
+          evaluations: studentEvals,
+          homeworks: studentHwItems,
           questions: classQuestions,
           isEnglish,
         });

@@ -68,7 +68,7 @@ const getPlatformDisplayName = (platform, isEn) => {
 };
 
 export const StudentPortalPanel = ({ portalData = {} }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, firebaseAuthReady, firebaseAuthUser } = useAuth();
   const { isEnglish, t } = useLanguage();
   const isMobile = useIsMobile();
   const location = useLocation();
@@ -96,11 +96,13 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
   );
   const [studentQuestions, setStudentQuestions] = useState([]);
   const [loadingExtra, setLoadingExtra] = useState(true);
+  const [refreshExtraSeq, setRefreshExtraSeq] = useState(0);
 
-  // Tải dữ liệu bổ trợ bài tập, đánh giá, tài liệu, nhật ký đọc bài và Q&A theo lớp
+  // Tải dữ liệu bổ trợ bài tập, đánh giá, tài liệu, nhật ký đọc bài và Q&A theo lớp (chờ firebaseAuthReady chống kẹt 0 dòng khi cold-start SSO)
   useEffect(() => {
     let isMounted = true;
     const studentUid = currentUser?.id || currentUser?.code;
+    if (!studentUid || !firebaseAuthReady) return undefined;
     const loadStudentData = async () => {
       try {
         setLoadingExtra(true);
@@ -129,7 +131,7 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
     return () => {
       isMounted = false;
     };
-  }, [currentUser, myClasses]);
+  }, [currentUser, myClasses, firebaseAuthReady, firebaseAuthUser?.uid, refreshExtraSeq]);
 
   // Sắp xếp lớp học theo thời gian ca học diễn ra sớm nhất (Earliest Session Priority)
   const sortedClasses = useMemo(() => {
@@ -192,9 +194,12 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
       myClasses.find((c) => (c.id || c.code) === activeClassId) ||
       sortedClasses[0] ||
       myClasses[0] ||
-      nextClass || { name: 'WP03 G5 Ms. Maj', courseLevel: 'Grade 5' }
+      nextClass || {
+        name: isEnglish ? 'Enrolled Class' : 'Lớp Đang Theo Học',
+        courseLevel: 'Wonders ELA',
+      }
     );
-  }, [activeClassId, myClasses, sortedClasses, nextClass]);
+  }, [activeClassId, myClasses, sortedClasses, nextClass, isEnglish]);
 
   // Danh sách toàn bộ giáo án READY của lớp hiện hành + giáo án ưu tiên hiển thị
   const availableLessonPlans = useMemo(
@@ -243,9 +248,10 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
       readingLogs: Object.values(readingLogsMap || {}),
       evaluations,
       homeworks,
+      questions: studentQuestions,
       isEnglish,
     });
-  }, [currentUser, myClasses, readingLogsMap, evaluations, homeworks, isEnglish]);
+  }, [currentUser, myClasses, readingLogsMap, evaluations, homeworks, studentQuestions, isEnglish]);
 
   return (
     <div data-testid="student-portal-dashboard-container">
@@ -831,6 +837,7 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
         open={bookReaderOpen}
         onClose={() => {
           setBookReaderOpen(false);
+          setRefreshExtraSeq((n) => n + 1);
           if (location.search && location.search.includes('openReader=1')) {
             navigate('/dashboard', { replace: true });
           }

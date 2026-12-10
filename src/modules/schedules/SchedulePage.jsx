@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button, Typography, Segmented, Card, Space, Tag } from 'antd';
 import {
   PlusOutlined,
   CalendarOutlined,
+  FileSearchOutlined,
   TableOutlined,
   VideoCameraOutlined,
   LeftOutlined,
@@ -10,6 +12,8 @@ import {
 } from '@ant-design/icons';
 import { useLanguage } from '../../core/context/LanguageContext';
 import { useIsMobile } from '../../shared/hooks/useIsMobile';
+import { canViewZoomAuditLogs } from '../../shared/models/zoomAuditLog.model';
+import { ZoomAuditLogDrawer } from '../../shared/components/ZoomAuditLogDrawer';
 import { useScheduleController } from './hooks/useScheduleController';
 import { ScheduleFilterBar } from './components/ScheduleFilterBar';
 import { ScheduleTable } from './components/ScheduleTable';
@@ -22,11 +26,13 @@ import { MaterialPreviewModal } from '../materials/components/MaterialPreviewMod
 const { Title, Text } = Typography;
 
 export const SchedulePage = () => {
-  const { isEnglish } = useLanguage();
+  const { t, isEnglish } = useLanguage();
   const isMobile = useIsMobile();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [viewMode, setViewMode] = useState('calendar'); // 'calendar' | 'table'
   const [uploadTarget, setUploadTarget] = useState(null); // { classData, isoDate }
   const [previewRecording, setPreviewRecording] = useState(null);
+  const [zoomLogsOpen, setZoomLogsOpen] = useState(false);
 
   const {
     currentUser,
@@ -50,6 +56,24 @@ export const SchedulePage = () => {
     handleAddScheduleSlot,
     handleCheckInSession,
   } = useScheduleController();
+
+  const showZoomAuditLogs = canViewZoomAuditLogs(currentUser?.role);
+  const zoomLogsParam = searchParams.get('zoomLogs');
+
+  useEffect(() => {
+    if (showZoomAuditLogs && zoomLogsParam === '1') {
+      setZoomLogsOpen(true);
+    }
+  }, [showZoomAuditLogs, zoomLogsParam]);
+
+  const handleCloseZoomLogs = () => {
+    setZoomLogsOpen(false);
+    if (searchParams.has('zoomLogs')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('zoomLogs');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const handleOpenUploadRecording = (slotItem, isoDate) => {
     const matchedClass = (classes || []).find((c) => c.id === slotItem?.classId);
@@ -143,6 +167,23 @@ export const SchedulePage = () => {
             ]}
             style={{ borderRadius: 8, background: '#f1f5f9', width: isMobile ? '100%' : 'auto' }}
           />
+
+          {showZoomAuditLogs && (
+            <Button
+              icon={<FileSearchOutlined />}
+              data-testid="btn-open-schedule-zoom-logs"
+              onClick={() => setZoomLogsOpen(true)}
+              style={{
+                borderRadius: 8,
+                minHeight: 40,
+                width: isMobile ? '100%' : 'auto',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {t('zoomAuditLogs.openBtn')}
+            </Button>
+          )}
 
           {permissions.canManageCoursesAndSchedules && (
             <Button
@@ -311,6 +352,14 @@ export const SchedulePage = () => {
         onClose={() => setPreviewRecording(null)}
         zIndex={1250}
       />
+
+      {showZoomAuditLogs && (
+        <ZoomAuditLogDrawer
+          open={zoomLogsOpen}
+          onClose={handleCloseZoomLogs}
+          testIdPrefix="schedule-zoom-audit-drawer"
+        />
+      )}
     </div>
   );
 };

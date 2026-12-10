@@ -96,7 +96,7 @@ export const StudentConductScoreCard = ({ conductSummary = null }) => {
           </div>
         </Space>
 
-        <div style={{ textAlign: 'right' }}>
+        <div style={{ textAlign: 'right', flexShrink: 0 }}>
           <div
             data-testid="student-conduct-overall-score"
             style={{ fontSize: 22, fontWeight: 800, color: rank.color || '#7e22ce', lineHeight: 1.1 }}
@@ -105,8 +105,10 @@ export const StudentConductScoreCard = ({ conductSummary = null }) => {
             <span style={{ fontSize: 12, fontWeight: 600, color: '#64748b' }}>/100</span>
           </div>
           <Tag
+            className="lak-nowrap-btn"
+            data-testid="student-conduct-rank-tag"
             color={rank.tagColor || 'purple'}
-            style={{ margin: '4px 0 0', fontSize: 11, fontWeight: 700, borderRadius: 4 }}
+            style={{ margin: '4px 0 0', fontSize: 11, fontWeight: 700, borderRadius: 4, whiteSpace: 'nowrap' }}
           >
             {rank.icon} {rank.label}
           </Tag>

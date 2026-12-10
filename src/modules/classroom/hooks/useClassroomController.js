@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { useAuth } from '../../../core/context/AuthContext';
 import { useClassroomClock } from '../../../shared/hooks/useClassroomClock';
 import {
@@ -14,7 +16,7 @@ import { MaterialService } from '../../materials/services/MaterialService';
 
 export const useClassroomController = () => {
   const { classId } = useParams();
-  const { currentUser } = useAuth();
+  const { currentUser, firebaseAuthUser, firebaseAuthReady } = useAuth();
   const now = useClassroomClock();
   const [state, setState] = useState({ id: null, cls: null, loaded: false });
   const [rosterState, setRosterState] = useState({ key: '', students: [], ready: false });
@@ -248,18 +250,47 @@ export const useClassroomController = () => {
   }, [cls?.courseId]);
 
   useEffect(() => {
-    let active = true;
-    if (cls?.id) {
-      MaterialService.getAllMaterials()
-        .then((allMats) => {
-          if (!active) return;
-          const recs = (allMats || []).filter((m) => m && !m.isDeleted && Boolean(m.isSessionRecording));
-          setClassRecordings(recs);
-        })
-        .catch(() => {});
+    if (!firebaseAuthReady || !cls?.id) return undefined;
+    const lowerRole = String(role || '').toLowerCase();
+    // Rule 04: lesson_planner bị chặn 403 đọc video ghi hình buổi học (isSessionRecording: true)
+    if (lowerRole === 'lesson_planner') {
+      setClassRecordings([]);
+      return undefined;
     }
-    return () => { active = false; };
-  }, [cls?.id]);
+
+    let active = true;
+    MaterialService.getAllMaterials()
+      .then((allMats) => {
+        if (!active) return;
+        const recs = (allMats || []).filter((m) => m && !m.isDeleted && Boolean(m.isSessionRecording));
+        setClassRecordings(recs);
+      })
+      .catch(() => { });
+
+    let unsubRec = null;
+    if (IS_FIREBASE_ENABLED && db) {
+      const qRec = query(
+        collection(db, 'learning_materials'),
+        where('isSessionRecording', '==', true)
+      );
+      unsubRec = onSnapshot(
+        qRec,
+        (snap) => {
+          if (!active) return;
+          const liveRecs = snap.docs
+            .map((d) => ({ ...d.data(), id: d.id }))
+            .filter((m) => m && !m.isDeleted && Boolean(m.isSessionRecording));
+          setClassRecordings(liveRecs);
+        },
+        () => { }
+      );
+    }
+
+    return () => {
+      active = false;
+      if (unsubRec) unsubRec();
+    };
+  }, [cls?.id, role, firebaseAuthReady, firebaseAuthUser?.uid]);
 
   const resolvedCourseLevel = parentCourse?.level || cls?.courseLevel || cls?.level || '';
 

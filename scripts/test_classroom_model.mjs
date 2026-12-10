@@ -131,7 +131,7 @@ assert.equal(planSession3.objectives.length, 3);
 assert.equal(planSession3.homework, 'Practice Book pp. 12, 14, 16');
 assert.equal(planSession3.authorId, 'T1');
 
-// Test Draft future session (Session 5)
+// Test Draft future session (Session 5) — omitted date MUST resolve to timetable Friday #5 (11/12/2026), NEVER Session 1's date!
 const planSession5Draft = buildLessonPlan(
   cls,
   {
@@ -145,6 +145,43 @@ const planSession5Draft = buildLessonPlan(
 );
 assert.equal(planSession5Draft.id, 'LP_TEST_CLASS_SESSION_5');
 assert.equal(planSession5Draft.status, 'DRAFT');
+assert.equal(planSession5Draft.date, '11/12/2026');
+assert.equal(planSession5Draft.isManualDate, false);
+
+// Test WP05 (LH007) scenario: authoring Session 1 on Sunday 06/12/2026 & Session 2 on Tuesday 08/12/2026 without date
+const wp05Cls = {
+  id: 'LH007',
+  teacherId: 'GV830',
+  studentIds: ['HV555'],
+  startDate: '07/12/2026',
+  totalSessions: 12,
+  schedule: 'Mon, Wed, Fri (7:20 - 9:20pm)',
+  scheduleData: { days: [1, 3, 5], startTime: '19:20', endTime: '21:20', baseTimezoneOffset: 7 },
+};
+const wp05S1 = buildLessonPlan(
+  wp05Cls,
+  { sessionIndex: 1, lessonTitle: 'WP05 Session 1', status: LESSON_PLAN_STATUS.READY },
+  academic,
+  Date.parse('2026-12-06T01:37:01Z')
+);
+const wp05S2 = buildLessonPlan(
+  wp05Cls,
+  { sessionIndex: 2, lessonTitle: 'WP05 Session 2', status: LESSON_PLAN_STATUS.READY },
+  academic,
+  Date.parse('2026-12-08T15:07:58Z')
+);
+assert.equal(wp05S1.date, '07/12/2026', 'WP05 Session 1 must get timetable Monday 07/12/2026, NOT save date 06/12/2026');
+assert.equal(wp05S2.date, '09/12/2026', 'WP05 Session 2 must get timetable Wednesday 09/12/2026, NOT save date 08/12/2026');
+
+// Test explicit manual makeup date preservation
+const wp05S3Manual = buildLessonPlan(
+  wp05Cls,
+  { sessionIndex: 3, date: '13/12/2026', isManualDate: true, lessonTitle: 'Makeup Sunday', status: LESSON_PLAN_STATUS.READY },
+  academic,
+  Date.parse('2026-12-09T10:00:00Z')
+);
+assert.equal(wp05S3Manual.date, '13/12/2026');
+assert.equal(wp05S3Manual.isManualDate, true);
 
 // -------------------------------------------------------------
 // TEST POST-SESSION STUDENT EVALUATION BUILDER

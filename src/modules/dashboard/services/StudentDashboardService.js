@@ -4,7 +4,10 @@ import { HomeworkAssignmentService } from '../../attendance/services/HomeworkAss
 import { SessionEvaluationService } from '../../attendance/services/SessionEvaluationService.js';
 import { ExerciseAssignmentService } from '../../exercises/services/ExerciseAssignmentService.js';
 import { ExerciseAttemptService } from '../../exercises/services/ExerciseAttemptService.js';
-import { resolveLessonPlanSessionStartMs } from '../../../shared/utils/classSessionUtils.js';
+import {
+  resolveLessonPlanSessionStartMs,
+  resolveSessionEndMs,
+} from '../../../shared/utils/classSessionUtils.js';
 
 /**
  * Dedicated Service for Student Dashboard Portal (role === 'student')
@@ -162,25 +165,37 @@ export class StudentDashboardService extends BaseModuleService {
       if (matchedOverride) return matchedOverride;
     }
 
-    const nowDate = new Date();
-    const todayStartMs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
+    const nowMs = Date.now();
 
-    const enriched = readyPlans.map((p) => ({
-      plan: p,
-      dateMs: this._parsePlanDateStartMs(p.date),
-      updatedMs: p.updatedAt ? Date.parse(p.updatedAt) || 0 : 0,
-    }));
+    const enriched = readyPlans.map((p) => {
+      const dateMs = this._parsePlanDateStartMs(p.date);
+      const startMs = Number(p.sessionStartMs) || 0;
+      const endMs =
+        startMs > 0
+          ? resolveSessionEndMs(classItem, { sessionStart: startMs }) || startMs + 2 * 3600000
+          : dateMs != null
+          ? dateMs + 86399999
+          : null;
+      return {
+        plan: p,
+        dateMs,
+        endMs,
+        updatedMs: p.updatedAt ? Date.parse(p.updatedAt) || 0 : 0,
+      };
+    });
 
-    const upcomingOrToday = enriched
-      .filter((x) => x.dateMs != null && x.dateMs >= todayStartMs)
+    const upcomingOrLive = enriched
+      .filter((x) => x.endMs != null && x.endMs >= nowMs)
       .sort((a, b) => {
-        if (a.dateMs !== b.dateMs) return a.dateMs - b.dateMs; // Gần hôm nay nhất lên đầu
+        const da = a.dateMs ?? a.endMs;
+        const db = b.dateMs ?? b.endMs;
+        if (da !== db) return da - db; // Gần hiện tại nhất lên đầu
         if (b.updatedMs !== a.updatedMs) return b.updatedMs - a.updatedMs;
         return b.plan.sessionIndex - a.plan.sessionIndex;
       });
 
-    if (upcomingOrToday.length > 0) {
-      return upcomingOrToday[0].plan;
+    if (upcomingOrLive.length > 0) {
+      return upcomingOrLive[0].plan;
     }
 
     // Nếu không có buổi hôm nay/tương lai -> ưu tiên ngày dạy mới nhất, kế đến updatedAt mới nhất
@@ -208,7 +223,7 @@ export class StudentDashboardService extends BaseModuleService {
       const [allHw, allAssignments, allAttempts] = await Promise.all([
         HomeworkAssignmentService.getAllHomeworks().catch(() => []),
         ExerciseAssignmentService.getAll().catch(() => []),
-        ExerciseAttemptService.getAll().catch(() => []),
+        ExerciseAttemptService.getForUser(studentUser).catch(() => []),
       ]);
 
       // 1. Lọc bài tập truyền thống từ collection `homeworks`

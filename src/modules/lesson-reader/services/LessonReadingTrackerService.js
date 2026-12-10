@@ -1,5 +1,5 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import {
   collection,
   doc,
@@ -14,6 +14,8 @@ import {
   computeMinRequiredSeconds,
   evaluateMaterialCompletion,
   evaluatePrepStatus,
+  mergeMaterialLogMaps,
+  mergeReadingLogRecords,
   summarizeMaterialsProgress,
 } from '../models/lessonReader.model';
 import {
@@ -49,59 +51,7 @@ export class LessonReadingTrackerService extends BaseModuleService {
   }
 
   static _mergeLogRecords(base, incoming) {
-    if (!base) return incoming || null;
-    if (!incoming) return base;
-    const mergedMaterialLogs = this.mergeMaterialLogs(base.materialLogs, incoming.materialLogs);
-    const materialActiveSeconds = Object.values(mergedMaterialLogs).reduce(
-      (sum, item) => sum + (Number(item?.activeSeconds) || 0),
-      0
-    );
-    const materialsOpenedCount = Object.values(mergedMaterialLogs).filter(
-      (item) => (Number(item?.openCount) || 0) > 0 || (Number(item?.activeSeconds) || 0) > 0
-    ).length;
-    const materialsCompletedCount = Object.values(mergedMaterialLogs).filter((item) =>
-      Boolean(item?.completed)
-    ).length;
-    const preClassActiveSeconds = Math.max(
-      Number(base.preClassActiveSeconds) || 0,
-      Number(incoming.preClassActiveSeconds) || 0
-    );
-    const postClassActiveSeconds = Math.max(
-      Number(base.postClassActiveSeconds) || 0,
-      Number(incoming.postClassActiveSeconds) || 0
-    );
-    return {
-      ...base,
-      ...incoming,
-      preClassActiveSeconds,
-      postClassActiveSeconds,
-      totalActiveSeconds: preClassActiveSeconds + postClassActiveSeconds,
-      maxScrollPercent: Math.max(
-        Number(base.maxScrollPercent) || 0,
-        Number(incoming.maxScrollPercent) || 0
-      ),
-      openCount: Math.max(Number(base.openCount) || 0, Number(incoming.openCount) || 0),
-      materialLogs: mergedMaterialLogs,
-      materialActiveSeconds: Math.max(
-        materialActiveSeconds,
-        Number(base.materialActiveSeconds) || 0,
-        Number(incoming.materialActiveSeconds) || 0
-      ),
-      materialsOpenedCount: Math.max(
-        materialsOpenedCount,
-        Number(base.materialsOpenedCount) || 0,
-        Number(incoming.materialsOpenedCount) || 0
-      ),
-      materialsCompletedCount: Math.max(
-        materialsCompletedCount,
-        Number(base.materialsCompletedCount) || 0,
-        Number(incoming.materialsCompletedCount) || 0
-      ),
-      materialsTotalCount: Math.max(
-        Number(base.materialsTotalCount) || 0,
-        Number(incoming.materialsTotalCount) || 0
-      ),
-    };
+    return mergeReadingLogRecords(base, incoming);
   }
 
   static buildLogId(classId, sessionIndex, studentId) {
@@ -173,29 +123,7 @@ export class LessonReadingTrackerService extends BaseModuleService {
    * Merge an toàn 2 map `materialLogs` (local cache vs Firestore) theo nguyên tắc đơn điệu tăng (không bao giờ ghi đè mất giây)
    */
   static mergeMaterialLogs(mapA = {}, mapB = {}) {
-    const out = {};
-    const keys = new Set([
-      ...Object.keys(mapA && typeof mapA === 'object' ? mapA : {}),
-      ...Object.keys(mapB && typeof mapB === 'object' ? mapB : {}),
-    ]);
-    keys.forEach((k) => {
-      const a = mapA?.[k] || {};
-      const b = mapB?.[k] || {};
-      out[k] = {
-        materialId: k,
-        title: b.title || a.title || 'Learning Material',
-        type: b.type || a.type || 'PDF',
-        pageLocation: b.pageLocation || a.pageLocation || '',
-        activeSeconds: Math.max(Number(a.activeSeconds) || 0, Number(b.activeSeconds) || 0),
-        openCount: Math.max(Number(a.openCount) || 0, Number(b.openCount) || 0),
-        mediaProgressPercent: Math.max(Number(a.mediaProgressPercent) || 0, Number(b.mediaProgressPercent) || 0),
-        mediaDurationSeconds: Math.max(Number(a.mediaDurationSeconds) || 0, Number(b.mediaDurationSeconds) || 0),
-        isDirectMedia: Boolean(a.isDirectMedia || b.isDirectMedia),
-        completed: Boolean(a.completed || b.completed),
-        lastViewedAt: b.lastViewedAt || a.lastViewedAt || null,
-      };
-    });
-    return out;
+    return mergeMaterialLogMaps(mapA, mapB);
   }
 
   /**
@@ -208,6 +136,9 @@ export class LessonReadingTrackerService extends BaseModuleService {
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (typeof auth?.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => {});
+        }
         const snap = await getDoc(doc(db, this.COLLECTION_NAME, logId));
         if (snap.exists()) {
           const remote = { id: snap.id, ...snap.data() };
@@ -232,6 +163,9 @@ export class LessonReadingTrackerService extends BaseModuleService {
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (typeof auth?.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => {});
+        }
         const q = query(
           collection(db, this.COLLECTION_NAME),
           where('studentId', '==', String(studentId))
@@ -531,6 +465,79 @@ export class LessonReadingTrackerService extends BaseModuleService {
       }
 
       return payload;
+    });
+  }
+
+  /**
+   * Đồng bộ nguyên tử số lượng Ghi chú (notesCount) & Câu hỏi Q&A (questionsCount)
+   * vào cả LocalCache lẫn Cloud Firestore thông qua hàng đợi _enqueueWrite (chống race condition với timer 30s)
+   */
+  static async syncEngagementCount({
+    classId,
+    sessionIndex,
+    studentId,
+    notesCount = undefined,
+    questionsCount = undefined,
+    incrementQuestions = 0,
+  }) {
+    if (!classId || !studentId) return null;
+    const cleanSession = Number(sessionIndex) || 1;
+    const logId = this.buildLogId(classId, cleanSession, studentId);
+
+    return this._enqueueWrite(logId, async () => {
+      const existing = await this.getReadingLog({ classId, sessionIndex: cleanSession, studentId });
+      const latestLocal = this.getLocalCacheMap(studentId)[logId] || null;
+      const base = this._mergeLogRecords(existing, latestLocal) || {
+        id: logId,
+        classId: String(classId),
+        sessionIndex: cleanSession,
+        studentId: String(studentId),
+      };
+
+      const nowIso = new Date().toISOString();
+      const nextNotesCount =
+        notesCount !== undefined
+          ? Math.max(0, Number(notesCount) || 0)
+          : Number(base.notesCount) || 0;
+      const nextQuestionsCount =
+        questionsCount !== undefined
+          ? Math.max(0, Number(questionsCount) || 0)
+          : Math.max(0, (Number(base.questionsCount) || 0) + (Number(incrementQuestions) || 0));
+
+      const mergedRecord = {
+        ...base,
+        id: logId,
+        classId: String(classId),
+        sessionIndex: cleanSession,
+        studentId: String(studentId),
+        notesCount: nextNotesCount,
+        questionsCount: nextQuestionsCount,
+        updatedAt: nowIso,
+      };
+
+      this.setLocalCacheItem(studentId, logId, mergedRecord);
+
+      if (IS_FIREBASE_ENABLED && db) {
+        try {
+          await setDoc(
+            doc(db, this.COLLECTION_NAME, logId),
+            {
+              id: logId,
+              classId: String(classId),
+              sessionIndex: cleanSession,
+              studentId: String(studentId),
+              notesCount: nextNotesCount,
+              questionsCount: nextQuestionsCount,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        } catch (err) {
+          console.warn('[LessonReadingTrackerService] Lỗi đồng bộ engagement count:', err.message);
+        }
+      }
+
+      return mergedRecord;
     });
   }
 

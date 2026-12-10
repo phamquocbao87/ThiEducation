@@ -186,6 +186,7 @@ def seed_prod_shape():
         ('system_health/LIVE', doc(id='LIVE', ok=True)),
         ('zoom_sync_config/DEFAULT', doc(id='DEFAULT', routerMode='DUAL_MIRROR')),
         ('zoom_sync_jobs/ZJ_1', doc(id='ZJ_1', status='DONE')),
+        ('zoom_audit_logs/ZLOG_1', doc(id='ZLOG_1', severity='ERROR', category='RECORDING_SYNC')),
         ('system_counters/USERS', doc(id='USERS', count=71)),
         ('user_audit_logs/LOG_1', doc(id='LOG_1', action='LOGIN')),
     ]
@@ -253,6 +254,11 @@ def verify_stage2b(actors):
     expect('stage2b director allowed staff_payrolls', call(f'{DB_ROOT}/staff_payrolls/SP_ACA001', token=dir_t), True)
     expect('stage2b admin allowed system_health', call(f'{DB_ROOT}/system_health/LIVE', token=adm), True)
     expect('stage2b admin allowed zoom_sync_config', call(f'{DB_ROOT}/zoom_sync_config/DEFAULT', token=adm), True)
+    # FT-20261208-01: zoom_audit_logs strictly scoped to managers (admin, director, academic); denied (403) for teacher, lp, accountant, student
+    for tok_name, tok in (('admin', adm), ('director', dir_t), ('academic', aca)):
+        expect(f'stage2b {tok_name} allowed zoom_audit_logs', call(f'{DB_ROOT}/zoom_audit_logs/ZLOG_1', token=tok), True)
+    for tok_name, tok in (('teacher', tch), ('lesson_planner', lp), ('accountant', acc), ('student', stu)):
+        expect(f'stage2b {tok_name} denied zoom_audit_logs', call(f'{DB_ROOT}/zoom_audit_logs/ZLOG_1', token=tok), False)
     print('STAGE 2B EMULATOR CHECK PASSED (7 roles, 71 PROD-shape users, all 21 collections verified)!', flush=True)
 
 

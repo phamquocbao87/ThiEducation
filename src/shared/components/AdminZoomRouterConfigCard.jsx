@@ -17,6 +17,7 @@ import {
   BellOutlined,
   CheckCircleFilled,
   CloudServerOutlined,
+  FileSearchOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   SwapOutlined,
@@ -25,6 +26,7 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useLanguage } from '../../core/context/LanguageContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { ZoomBackendGateway } from '../services/ZoomBackendGateway';
+import { ZoomAuditLogDrawer } from './ZoomAuditLogDrawer';
 
 const { Text } = Typography;
 
@@ -64,7 +66,7 @@ const MODE_META = {
  */
 export const AdminZoomRouterConfigCard = () => {
   const { currentUser } = useAuth();
-  const { isEnglish } = useLanguage();
+  const { t, isEnglish } = useLanguage();
   const isMobile = useIsMobile();
 
   const actorId = currentUser?.id || currentUser?.code || 'ADM001';
@@ -75,6 +77,7 @@ export const AdminZoomRouterConfigCard = () => {
   const [saving, setSaving] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [statusData, setStatusData] = useState(null);
+  const [auditLogsOpen, setAuditLogsOpen] = useState(false);
 
   const loadRouterStatus = useCallback(async () => {
     if (actorRole !== 'admin') return;
@@ -177,14 +180,25 @@ export const AdminZoomRouterConfigCard = () => {
         </Space>
       }
       extra={
-        <Button
-          size="small"
-          icon={<ReloadOutlined spin={loading} />}
-          onClick={loadRouterStatus}
-          style={{ borderRadius: 6 }}
-        >
-          {isEnglish ? 'Refresh' : 'Làm mới'}
-        </Button>
+        <Space size={6} wrap>
+          <Button
+            size="small"
+            icon={<FileSearchOutlined />}
+            data-testid="btn-open-admin-zoom-logs"
+            onClick={() => setAuditLogsOpen(true)}
+            style={{ borderRadius: 6, fontWeight: 600, whiteSpace: 'nowrap' }}
+          >
+            {isMobile ? t('zoomAuditLogs.openBtnShort') : t('zoomAuditLogs.openBtn')}
+          </Button>
+          <Button
+            size="small"
+            icon={<ReloadOutlined spin={loading} />}
+            onClick={loadRouterStatus}
+            style={{ borderRadius: 6, whiteSpace: 'nowrap' }}
+          >
+            {isEnglish ? 'Refresh' : 'Làm mới'}
+          </Button>
+        </Space>
       }
     >
       <Row gutter={[16, 12]} align="middle" justify="space-between">
@@ -309,6 +323,12 @@ export const AdminZoomRouterConfigCard = () => {
           }
         />
       )}
+
+      <ZoomAuditLogDrawer
+        open={auditLogsOpen}
+        onClose={() => setAuditLogsOpen(false)}
+        testIdPrefix="admin-zoom-audit-drawer"
+      />
     </Card>
   );
 };

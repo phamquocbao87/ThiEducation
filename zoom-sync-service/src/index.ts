@@ -36,6 +36,12 @@ import {
   handleIncomingZoomWebhookEvent,
   syncLiveParticipantsForTargets,
 } from './services/zoomRealtimeEventService';
+import {
+  classifyZoomErrorCode,
+  queryZoomAuditLogs,
+  verifyZoomLogViewerPermission,
+  writeZoomAuditLog,
+} from './services/zoomAuditLogService';
 
 dotenv.config();
 
@@ -69,6 +75,21 @@ export const lakZoomWebhook = onRequest(
     const sig = req.headers['x-zm-signature'] as string | undefined;
     const ts = req.headers['x-zm-request-timestamp'] as string | undefined;
     if (!ZoomOAuthClient.verifyWebhookSignature(rawBody, ts, sig)) {
+      const rejectTargets = await resolveWebhookTargets().catch(() => [{ env: 'dev' as const, db: dbDev }]);
+      await writeZoomAuditLog(rejectTargets, {
+        severity: 'ERROR',
+        category: 'WEBHOOK_SIGNATURE',
+        eventType: String(body.event || 'webhook.invalid_signature'),
+        stage: 'SIGNATURE_REJECTED',
+        status: 'FAILED',
+        zoomMeetingId: body.payload?.object?.id || '',
+        zoomMeetingUuid: body.payload?.object?.uuid || '',
+        topic: body.payload?.object?.topic || '',
+        errorCode: 'INVALID_ZOOM_SIGNATURE',
+        errorDetail: 'HMAC-SHA256 x-zm-signature verification failed',
+        messageVi: `Đã chặn gói tin Webhook Zoom không hợp lệ chữ ký bảo mật (${body.event || 'unknown'}).`,
+        messageEn: `Blocked incoming Zoom webhook with invalid HMAC-SHA256 signature (${body.event || 'unknown'}).`,
+      });
       res.status(401).json({ error: 'INVALID_ZOOM_SIGNATURE' });
       return;
     }
@@ -79,6 +100,22 @@ export const lakZoomWebhook = onRequest(
       res.status(200).json({ ok: true, result });
     } catch (err: any) {
       console.error('[lakZoomWebhook] Error:', err?.message || err);
+      const errTargets = await resolveWebhookTargets().catch(() => [{ env: 'dev' as const, db: dbDev }]);
+      await writeZoomAuditLog(errTargets, {
+        severity: 'ERROR',
+        category: 'RECORDING_SYNC',
+        eventType: String(body.event || 'webhook.exception'),
+        stage: 'WEBHOOK_HANDLER_EXCEPTION',
+        status: 'FAILED',
+        zoomMeetingId: body.payload?.object?.id || '',
+        zoomMeetingUuid: body.payload?.object?.uuid || '',
+        topic: body.payload?.object?.topic || '',
+        errorCode: classifyZoomErrorCode(err?.message, 'WEBHOOK_PROCESSING_ERROR'),
+        errorDetail: err?.message || 'Webhook processing error',
+        messageVi: `Lỗi xử lý sự kiện Webhook Zoom (${body.event || 'unknown'}): ${err?.message || 'Lỗi không xác định'}`,
+        messageEn: `Unhandled Zoom webhook error (${body.event || 'unknown'}): ${err?.message || 'Webhook processing error'}`,
+        notifyManagersBell: body.event === 'recording.completed',
+      });
       res.status(500).json({ ok: false, error: err?.message || 'Webhook processing error' });
     }
   }
@@ -189,6 +226,25 @@ app.post('/router-config', async (req, res) => {
       },
       actorId
     );
+    const logTargets = updated.writeToProd
+      ? [
+        { env: 'prod' as const, db: dbProd },
+        ...(updated.writeToDev ? [{ env: 'dev' as const, db: dbDev }] : []),
+      ]
+      : [{ env: 'dev' as const, db: dbDev }];
+    await writeZoomAuditLog(logTargets, {
+      severity: 'INFO',
+      category: 'ROUTER_CONFIG',
+      eventType: 'api.router_config',
+      stage: 'ROUTER_MODE_UPDATED',
+      status: 'SUCCESS',
+      routingMode: updated.routingMode,
+      actorId,
+      actorRole: 'admin',
+      triggerSource: 'ADMIN_UI',
+      messageVi: `IT Admin (${actorId}) đã cập nhật cấu hình Điều hướng Zoom: chế độ ${updated.routingMode} (cảnh báo rời sớm ${updated.earlyLeaveThresholdMinutes} phút).`,
+      messageEn: `IT Admin (${actorId}) updated Zoom Router config: mode ${updated.routingMode} (early-leave cutoff ${updated.earlyLeaveThresholdMinutes}m).`,
+    });
     res.json({ success: true, data: updated });
   } catch (err: any) {
     res.status(400).json({ success: false, error: err?.message });
@@ -298,6 +354,24 @@ app.post('/link-class', async (req, res) => {
       classId: String(classId),
     }).catch(() => []);
 
+    const actorRole = String(req.headers['x-lak-actor-role'] || req.body?.actorRole || 'academic');
+    await writeZoomAuditLog(writeTargets, {
+      severity: 'INFO',
+      category: 'CLASS_LINK',
+      eventType: 'api.link_class',
+      stage: 'CLASS_LINKED_TO_ZOOM',
+      status: 'SUCCESS',
+      zoomMeetingId: cleanId,
+      topic: finalZoomConfig?.topic || '',
+      classId: String(classId),
+      className: finalZoomConfig?.topic || String(classId),
+      actorId: String(actorId || 'ADM001'),
+      actorRole,
+      triggerSource: 'ACADEMIC_UI',
+      messageVi: `Đã liên kết lớp ${classId} với phòng Zoom ${prettyId} (autoRecording: ${finalZoomConfig?.autoRecording || 'cloud'}).`,
+      messageEn: `Linked class ${classId} with Zoom room ${prettyId} (autoRecording: ${finalZoomConfig?.autoRecording || 'cloud'}).`,
+    });
+
     res.json({
       success: true,
       writtenEnvs: updatedEnvs,
@@ -331,8 +405,25 @@ app.post('/sync-live-participants', async (req, res) => {
 app.post('/provision-room', async (req, res) => {
   try {
     // Kiểm tra quyền ghi môi trường đích trước khi gọi Zoom
-    await resolveApiTargetDb(readReqEnv(req));
+    const target = await resolveApiTargetDb(readReqEnv(req));
     const provisioned = await provisionRecurringZoomRoomForClass(req.body || {});
+    const actorId = String(req.headers['x-lak-actor-id'] || 'ADM001');
+    const actorRole = String(req.headers['x-lak-actor-role'] || 'academic');
+    await writeZoomAuditLog([target], {
+      severity: 'INFO',
+      category: 'ROOM_PROVISION',
+      eventType: 'api.provision_room',
+      stage: 'ZOOM_ROOM_PROVISIONED',
+      status: 'SUCCESS',
+      zoomMeetingId: provisioned.zoomMeetingId,
+      topic: provisioned.topic || '',
+      className: req.body?.className || provisioned.topic || '',
+      actorId,
+      actorRole,
+      triggerSource: 'ACADEMIC_UI',
+      messageVi: `Đã khởi tạo phòng Zoom định kỳ ${provisioned.prettyMeetingId} (${provisioned.topic}) tự động bật ghi hình Cloud.`,
+      messageEn: `Provisioned recurring Zoom room ${provisioned.prettyMeetingId} (${provisioned.topic}) with Cloud auto-recording enabled.`,
+    });
     res.json({ success: true, data: provisioned });
   } catch (err: any) {
     res.status(400).json({ success: false, error: err?.message });
@@ -408,6 +499,8 @@ app.post('/backfill-sync', async (req, res) => {
       return;
     }
 
+    const actorId = String(req.headers['x-lak-actor-id'] || req.body?.actorId || 'ADM001');
+    const actorRole = String(req.headers['x-lak-actor-role'] || req.body?.actorRole || 'academic');
     const results: any[] = [];
     for (const u of uuids) {
       const r = await syncSingleZoomMeetingRecordingToTargets({
@@ -417,6 +510,8 @@ app.post('/backfill-sync', async (req, res) => {
         overrideClassId: req.body?.overrideClassId,
         overrideSessionDate: req.body?.overrideSessionDate,
         allowAlongsideManual: Boolean(req.body?.allowAlongsideManual),
+        actorId,
+        actorRole,
       });
       results.push({ uuid: u, ...r });
     }
@@ -464,6 +559,44 @@ app.post('/simulate-early-leave-dev', async (req, res) => {
     res.json({ success: true, simulatedOn: 'dev', result });
   } catch (err: any) {
     res.status(400).json({ success: false, error: err?.message });
+  }
+});
+
+// 2.9. FT-20261208-01: Truy vấn Nhật ký Giám sát & Truy vết Lỗi Zoom (`zoom_audit_logs`) — Độc quyền Admin / Giám đốc / Giáo vụ
+app.get('/logs', async (req, res) => {
+  try {
+    const actorId = String(req.headers['x-lak-actor-id'] || req.query.actorId || '').trim();
+    const headerRole = String(req.headers['x-lak-actor-role'] || req.query.actorRole || '').trim();
+    const perm = await verifyZoomLogViewerPermission(actorId, headerRole);
+    if (!perm.allowed) {
+      res.status(403).json({
+        success: false,
+        error:
+          'FORBIDDEN_MANAGER_ONLY: Chỉ IT Admin, Giám đốc và Giáo vụ được quyền truy cập Nhật ký Log Zoom.',
+      });
+      return;
+    }
+
+    const { env, db } = resolveReadOnlyTargetDb(readReqEnv(req));
+    const result = await queryZoomAuditLogs(db, {
+      severity: req.query.severity ? String(req.query.severity) : 'ALL',
+      category: req.query.category ? String(req.query.category) : 'ALL',
+      classId: req.query.classId ? String(req.query.classId) : '',
+      zoomMeetingId: req.query.zoomMeetingId ? String(req.query.zoomMeetingId) : '',
+      keyword: req.query.keyword ? String(req.query.keyword) : '',
+      limit: req.query.limit ? Number(req.query.limit) : 100,
+    });
+
+    res.json({
+      success: true,
+      env,
+      data: result,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to read Zoom audit logs',
+    });
   }
 });
 
