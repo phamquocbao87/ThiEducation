@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-09T15:52:31.572Z",
+  "updatedAt": "2026-12-12T01:44:04.874Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -613,6 +613,126 @@
       "title": "Khóa chuẩn ngày giáo án theo Thời khóa biểu, chống ghi đè mất questionsCount/notesCount khi đóng Reader, sửa Q&A 403 cho GV/LP001, đồng bộ bài tập & điểm chuẩn bị bài 100% đa vai trò",
       "assertionSummary": "test_classroom_model.mjs & test_session_start_ms.mjs PASS 100%; lưu giáo án chế độ TKB giữ đúng ngày buổi học (không gán nhầm ngày bấm Lưu); mergeReadingLogRecords bảo toàn đơn điệu notesCount/questionsCount; StudentPortalPanel tải đúng bài tập (getForUser) + Q&A + Auth Handoff 0ms (HV555 Charlotte đạt 100% PREPARED & 100/100 Exemplary 1 dòng không gãy chữ); LessonQuestionService.answerQuestion chỉ ghi 8 trường whitelist hợp lệ cho GV/LP001; /pre-class-prep Mobile 390px chọn lớp dài đạt Zero Overflow-X",
       "addedAt": "2026-12-09"
+    },
+    {
+      "id": "FT-20261210-01",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/FT-20261210-01.spec.md",
+      "role": "admin,director,academic,teacher,accountant,lesson_planner,student",
+      "route": "/contracts-payroll?tab=teacher-contracts",
+      "title": "Bilingual Teacher Word (.docx) Contract Auto-Prefill Form, 5-State Director/Teacher Digital Signing & Hard Immutability Lock",
+      "assertionSummary": "Admin exclusively manages Master Word (.docx) Templates Vault (Academic/Director blocked from uploading master templates); Academic opens Contract Form auto-prefilled from Teacher profile with dual VND and equivalent USD hourly rate (Article 2.1), BIR Form 2303 5%/20% PIT & SWIFT bank details; Teacher sees 0% while DRAFT/PENDING_DIRECTOR/RETURNED and only sees own contract after Director signs Party A (DIRECTOR_SIGNED); after Teacher signs Party B (FULLY_SIGNED), .docx merges all 18 fields + 2 PNG signatures with 0 raw tags/dots and locks 100% immutable (403) across all 7 roles.",
+      "addedAt": "2026-12-10"
+    },
+    {
+      "id": "BG-20261211-03",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "admin,director,academic",
+      "route": "/user-management",
+      "title": "Chống trùng mã User ngẫu nhiên ghi đè hồ sơ học viên cũ (allocateUniqueUserCode + runTransaction)",
+      "assertionSummary": "UserService.allocateUniqueUserCode kiểm tra tồn tại trên Firestore & tự mở rộng 4 số; runTransaction chặn ghi đè mã cũ (HV482/ADM001); bộ đếm LPxxx né mã đã tồn tại",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "BG-20261211-04",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "lesson_planner,student,teacher,academic,director,accountant,admin",
+      "route": "/lesson-plans,/dashboard",
+      "title": "Tự động xóa ?sso_uid= khỏi URL & khôi phục fallback danh bạ an toàn trên đủ 7 Roles",
+      "assertionSummary": "Đăng nhập ?sso_uid= bằng LP001 (lesson_planner) và HV196/HV555 (student) dọn sạch ?sso_uid= khỏi URL và nạp đủ UI không treo",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "BG-20261211-05",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "student",
+      "route": "/dashboard,/my-profile",
+      "title": "Khôi phục Switch Child / Đổi Hồ Sơ anh chị em cùng familyId & chặn 403 gia đình khác",
+      "assertionSummary": "Firestore Emulator xác thực activeStudentFamilyId() cho phép đọc anh chị em cùng familyId (200) & chặn 403 đọc học viên gia đình khác; không lộ FAM_<phone> sang GV",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "BG-20261211-06",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "student,academic,teacher",
+      "route": "/courses-classes",
+      "title": "Học viên tự gửi yêu cầu đăng ký lớp (ClassService.saveStudentPendingEnrollment) tuân thủ firestore.rules",
+      "assertionSummary": "Firestore Emulator cho phép student update ['pendingStudentRequests', 'updatedAt'] (200) nhưng chặn 403 nếu sửa feePerMonth/teacherId/studentIds; /courses-classes cô lập đúng lớp theo vai trò",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "BG-20261211-07",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "student,academic,teacher",
+      "route": "/dashboard,/students,/classroom/LH005",
+      "title": "Đơn xin nghỉ phép 4 bước đa thiết bị (studentId + getDoc trên AbsenceRequestService)",
+      "assertionSummary": "Firestore Emulator cho phép HV tạo đơn với studentId/userId (chặn HV khác sửa -> 403), Giáo vụ đọc/duyệt trên máy khác & bắn thông báo kép tới GV/HV",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "FULL-20261212-01",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "admin,director,academic,teacher,student",
+      "route": "/user-management,/students,/my-profile/edit",
+      "title": "Full-Flow Giai đoạn 1: Quản trị User đa Admin/Giáo vụ, Tìm kiếm HV không dấu, Quyền riêng tư GV & Khóa hồ sơ HV",
+      "assertionSummary": "ADM001 mở /user-management đủ nút RBAC; ACA404 & ACA545 tìm tiếng Việt không dấu trên /students; GV952 & GV830 trên /students 0% SĐT/Zalo/Học phí; HV555 khóa ô enrolledClassIds trên /my-profile/edit",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "FULL-20261212-02",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "admin,academic,teacher,student",
+      "route": "/courses-classes,/zoom-schedules",
+      "title": "Full-Flow Giai đoạn 3–4: Mở lớp, Sắp xếp thông minh 2-4-6->3-5-7, Curriculum Scoping & TKB giờ Mỹ 12h",
+      "assertionSummary": "sortClassesSmartly chuẩn 2-4-6->3-5-7->Daily; ACA404 mở form tạo lớp (12 buổi, ngày tính nợ); GV952 ẩn 100% học phí & chỉ thấy level đang dạy; /zoom-schedules hiển thị 12h pm nowrap & Zoom Router chỉ Admin thấy",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "FULL-20261212-03",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "lesson_planner,academic,teacher,student",
+      "route": "/lesson-plans,/learning-materials,/pre-class-prep,/lesson-qa",
+      "title": "Full-Flow Giai đoạn 5–6: Đồng soạn Giáo án, Cô lập Video ghi hình, Chuẩn bị bài & Hỏi đáp đa vai",
+      "assertionSummary": "/learning-materials lọc sạch 100% isSessionRecording=true; LP001 ẩn mục gắn bài Hub của GV; /pre-class-prep của GV952 ẩn 100% SĐT/Zalo còn ACA404 thấy đủ; /lesson-qa mở mượt cho cả GV952 & LP001",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "FULL-20261212-04",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "teacher,student,academic,director",
+      "route": "/english-exercises,/classroom/LH005,/class-attendance-evaluation",
+      "title": "Full-Flow Giai đoạn 7–8: Bài tập IXL đa lớp, Điểm danh Live, Đánh giá 4 Kỹ năng ELA & Học bạ điện tử",
+      "assertionSummary": "Unit test tính sao TB (L+S+R+W)/4 & công thức Học bạ P_goal=40%eval+25%att+20%hw+15%unit; /classroom/LH005 mở đủ 3 Tab & không chèn nhận xét giả khi comment trống; /class-attendance-evaluation cô lập theo lớp",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "FULL-20261212-05",
+      "category": "NEW_FEATURE",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "academic,director,accountant,teacher,student",
+      "route": "/tuition-fees,/contracts-payroll",
+      "title": "Full-Flow Giai đoạn 9: Học phí Rule 09 (Đầu lớp/Ngày 01), VietQR, Kế toán Read-Only & Bảng lương GV tách từng lớp",
+      "assertionSummary": "Unit test TuitionBillingService.buildMonthlyTuitionLedger xác nhận 0 đ NOT_DUE_YET & cộng dồn lũy kế; ACC330 Read-Only 100% trên /tuition-fees (0 nút sửa/tick); GV952 bị chặn 403 /tuition-fees; /contracts-payroll nhóm theo GV & tách từng lớp",
+      "addedAt": "2026-12-12"
+    },
+    {
+      "id": "FULL-20261212-06",
+      "category": "INFRA_SECURITY",
+      "sourceRef": "docs/specs/BG-20261211-03_04_fullflow_audit_fixes.spec.md",
+      "role": "admin,director,academic,teacher,lesson_planner,accountant,student",
+      "route": "/,/dashboard,/courses-classes,/students,/learning-materials,/english-exercises,/lesson-qa,/lesson-plans,/pre-class-prep,/zoom-schedules,/class-attendance-evaluation,/contracts-payroll,/tuition-fees,/user-management,/my-profile",
+      "title": "Full-Flow Giai đoạn 0 & 10: Quét đủ 15 Routes × 5 Màn hình (1440/1366/1024/768/390px) & Song ngữ EN/VI + Kịch bản 21 Tài khoản",
+      "assertionSummary": "DIR505/ADM001 (EN) & HV555 (VI) quét đủ routes trên Desktop/Tablet/Mobile đạt Zero Overflow-X, 0 raw i18n keys; xác thực kịch bản Write E2E 21 tài khoản qc_full_system_multi_role_real_ops_e2e.py sẵn sàng",
+      "addedAt": "2026-12-12"
     }
   ]
 }

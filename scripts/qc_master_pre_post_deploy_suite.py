@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 
 CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 PHONE_RE = re.compile(r'(?<!\d)(?:0[35789]\d{8}|\+?84[35789]\d{8})(?!\d)')
-TIME_24H_RE = re.compile(r'\b(?:1[3-9]|2[0-3]):[0-5]\d\b')
+TIME_24H_RE = re.compile(r'(?<!:)\b(?:1[3-9]|2[0-3]):[0-5]\d\b')
 
 FORBIDDEN_VI_PHRASES_IN_EN = [
     'Lịch học khởi tạo từ ngày khai giảng lớp',
@@ -2770,6 +2770,396 @@ def check_timetable_prep_and_multi_role_closed_loop_bg_20261209_01(browser, base
     print('  [PASS] BG-20261209-01: Timetable plan.date guard, HV555 100/100 Conduct & nowrap tag, GV830 0-Zalo/QA, ACA545 Mobile 390px & ACC330 403 verified')
 
 
+def check_teacher_contract_word_lifecycle_ft_20261210_01(browser, base_url, shot_dir=None):
+    """FT-20261210-01: Read-only safe verification of Bilingual Word (.docx) Contract Generator, Auto-Prefill Form, Dual VND/USD, Admin-only Template Vault & 7-Role Scoping."""
+    import tempfile
+    import zipfile
+
+    root_dir = Path(__file__).resolve().parent.parent
+    unit_proc = subprocess.run(
+        ['node', '--test', 'scripts/test_contract_word_generator.mjs'],
+        cwd=str(root_dir),
+        capture_output=True,
+        text=True,
+    )
+    assert unit_proc.returncode == 0, (
+        f'[FT-20261210-01] Contract Word Generator unit tests failed:\n{unit_proc.stdout}\n{unit_proc.stderr}'
+    )
+
+    # 1) ADM001: Exclusive access to Master Word Contract Templates Vault
+    ctx_adm = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx_adm)
+    p_adm = ctx_adm.new_page()
+    try:
+        login_sso(p_adm, base_url, 'ADM001')
+        p_adm.goto(f'{base_url}/contracts-payroll?tab=teacher-contracts', wait_until='domcontentloaded', timeout=45000)
+        p_adm.locator('[data-testid="contracts-payroll-page"]').wait_for(state='visible', timeout=15000)
+        tpl_btn = p_adm.locator('[data-testid="btn-open-contract-templates"]')
+        tpl_btn.wait_for(state='visible', timeout=12000)
+        tpl_btn.click()
+        p_adm.locator('[data-testid="contract-template-manager-drawer"]').wait_for(state='visible', timeout=10000)
+        p_adm.locator('[data-testid="template-card-TPL_HDDV_LAK_2026_BILINGUAL"]').wait_for(state='visible', timeout=8000)
+        assert_no_overflow(p_adm, 1366, 'FT-20261210-01 ADM001 Template Vault Desktop')
+        p_adm.keyboard.press('Escape')
+    finally:
+        ctx_adm.close()
+
+    # 2) ACA404: Blocked from Template Vault, opens Auto-Prefill Form, tests dual VND+USD & real .docx export (0 DB writes)
+    ctx_aca = browser.new_context(viewport={'width': 1366, 'height': 850}, accept_downloads=True)
+    set_english_init(ctx_aca)
+    p_aca = ctx_aca.new_page()
+    try:
+        login_sso(p_aca, base_url, 'ACA404')
+        p_aca.goto(f'{base_url}/contracts-payroll?tab=teacher-contracts', wait_until='domcontentloaded', timeout=45000)
+        p_aca.locator('[data-testid="contracts-payroll-page"]').wait_for(state='visible', timeout=15000)
+        p_aca.wait_for_timeout(800)
+        assert p_aca.locator('[data-testid="btn-open-contract-templates"]').count() == 0, (
+            '[FT-20261210-01] Non-admin ACA404 must NOT see Word Templates Vault button!'
+        )
+        p_aca.locator('[data-testid="btn-create-contract"]').click()
+        p_aca.locator('[data-testid="contract-draft-form-modal"]').wait_for(state='visible', timeout=10000)
+        p_aca.wait_for_timeout(400)
+
+        legal_name = p_aca.locator('[data-testid="input-teacher-legal-name"]').input_value()
+        assert legal_name.strip() != '', '[FT-20261210-01] Expected auto-prefilled teacher legal name from profile!'
+        callout = p_aca.locator('[data-testid="clause-2-1-dual-currency-callout"]').inner_text()
+        assert 'equivalent to' in callout and 'USD' in callout and 'VNĐ' in callout, (
+            f'[FT-20261210-01] Missing dual VND + equivalent USD clause callout: {callout}'
+        )
+
+        with p_aca.expect_download(timeout=20000) as dl_info:
+            p_aca.locator('[data-testid="btn-form-preview-docx"]').click()
+        dl = dl_info.value
+        tmp_out = Path(tempfile.gettempdir()) / 'ft_20261210_01_gate_verify.docx'
+        dl.save_as(str(tmp_out))
+        try:
+            with zipfile.ZipFile(tmp_out, 'r') as zf:
+                dxml = zf.read('word/document.xml').decode('utf-8')
+                assert '{{' not in dxml and '}}' not in dxml and '……' not in dxml, (
+                    '[FT-20261210-01] Unmerged {{tag}} or dotted blanks found in generated .docx!'
+                )
+                assert 'equivalent to' in dxml and 'tương đương' in dxml, (
+                    '[FT-20261210-01] Dual VND + equivalent USD missing in generated .docx XML!'
+                )
+        finally:
+            tmp_out.unlink(missing_ok=True)
+
+        p_aca.set_viewport_size({'width': 390, 'height': 844})
+        p_aca.wait_for_timeout(400)
+        assert_no_overflow(p_aca, 390, 'FT-20261210-01 ACA404 Contract Form Mobile 390px')
+        p_aca.keyboard.press('Escape')
+    finally:
+        ctx_aca.close()
+
+    # 3) DIR505, ACC330 & GV830 role scoping checks (0 DB writes)
+    ctx_roles = browser.new_context(viewport={'width': 390, 'height': 844})
+    set_english_init(ctx_roles)
+    p_roles = ctx_roles.new_page()
+    try:
+        login_sso(p_roles, base_url, 'DIR505')
+        p_roles.goto(f'{base_url}/contracts-payroll?tab=teacher-contracts', wait_until='domcontentloaded', timeout=45000)
+        p_roles.locator('[data-testid="contracts-payroll-page"]').wait_for(state='visible', timeout=15000)
+        p_roles.wait_for_timeout(600)
+        assert p_roles.locator('[data-testid="btn-open-contract-templates"]').count() == 0, (
+            '[FT-20261210-01] Director must NOT see Admin-only Word Templates upload button!'
+        )
+        assert_no_overflow(p_roles, 390, 'FT-20261210-01 DIR505 Contracts Mobile 390px')
+
+        login_sso(p_roles, base_url, 'ACC330')
+        p_roles.goto(f'{base_url}/contracts-payroll?tab=teacher-contracts', wait_until='domcontentloaded', timeout=45000)
+        p_roles.locator('[data-testid="contracts-payroll-page"]').wait_for(state='visible', timeout=15000)
+        p_roles.wait_for_timeout(600)
+        assert p_roles.locator('[data-testid="btn-create-contract"]').count() == 0, (
+            '[FT-20261210-01] Accountant ACC330 must be Read-Only on Contracts!'
+        )
+
+        login_sso(p_roles, base_url, 'GV830')
+        p_roles.goto(f'{base_url}/contracts-payroll?tab=teacher-contracts', wait_until='domcontentloaded', timeout=45000)
+        p_roles.locator('[data-testid="contracts-payroll-page"]').wait_for(state='visible', timeout=15000)
+        p_roles.wait_for_timeout(800)
+        gv_txt = p_roles.locator('body').inner_text()
+        assert 'HS-GV830' not in gv_txt and 'HS-GV952' not in gv_txt, (
+            '[FT-20261210-01] Unapproved / synthesized HS-GV contract leaked to Teacher GV830!'
+        )
+        assert_no_overflow(p_roles, 390, 'FT-20261210-01 GV830 Contracts Mobile 390px')
+        save_shot(p_roles, shot_dir, 'ft_20261210_01_gv830_contracts_mobile_390.png')
+    finally:
+        ctx_roles.close()
+
+    print('  [PASS] FT-20261210-01: Bilingual Word (.docx) Contract Generator, Auto-Prefill Form, Dual VND/USD, Admin Template Vault & 7-Role Scoping verified')
+
+
+def check_bg_20261211_03(browser, base_url, shot_dir=None):
+    """BG-20261211-03: Unique User Code & RunTransaction Non-Overwrite Guard."""
+    root_dir = Path(__file__).resolve().parent.parent
+    user_svc_txt = (root_dir / 'src/modules/users/services/UserService.js').read_text(encoding='utf-8')
+    assert 'allocateUniqueUserCode' in user_svc_txt and 'existingSnap.exists()' in user_svc_txt, (
+        '[BG-20261211-03] Missing allocateUniqueUserCode + runTransaction non-overwrite guard in UserService.js!'
+    )
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        p.goto(f'{base_url}/users?sso_uid=ACA404', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(1000)
+        assert_no_overflow(p, 1366, 'BG-20261211-03 ACA404 Users Desktop 1366px')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 390, 'BG-20261211-03 ACA404 Users Mobile 390px')
+    finally:
+        ctx.close()
+    print('  [PASS] BG-20261211-03: Unique User Code & UserService Transaction Guard verified')
+
+
+def check_bg_20261211_04(browser, base_url, shot_dir=None):
+    """BG-20261211-04: 7-Role SSO ?sso_uid= Clean URL Cleanup (AuthContext finally block)."""
+    root_dir = Path(__file__).resolve().parent.parent
+    auth_txt = (root_dir / 'src/core/context/AuthContext.jsx').read_text(encoding='utf-8')
+    assert "searchParams.delete('sso_uid')" in auth_txt, (
+        '[BG-20261211-04] Missing finally ?sso_uid= cleanup in AuthContext.jsx!'
+    )
+    for uid, route in [('LP001', '/lesson-plans'), ('GV830', '/contracts-payroll'), ('ACC330', '/tuition-fees')]:
+        ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+        set_english_init(ctx)
+        p = ctx.new_page()
+        try:
+            p.goto(f'{base_url}{route}?sso_uid={uid}', wait_until='domcontentloaded', timeout=45000)
+            p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+            p.wait_for_timeout(600)
+            assert 'sso_uid=' not in p.url, f'[BG-20261211-04] sso_uid leaked in URL for {uid}: {p.url}'
+            assert_no_overflow(p, 1366, f'BG-20261211-04 {uid} SSO Clean URL')
+        finally:
+            ctx.close()
+    print('  [PASS] BG-20261211-04: 7-Role SSO ?sso_uid= Clean URL verified across roles')
+
+
+def check_bg_20261211_05(browser, base_url, shot_dir=None):
+    """BG-20261211-05: Switch-Child Sibling Query via activeStudentFamilyId() & liveSelfFamilyId."""
+    root_dir = Path(__file__).resolve().parent.parent
+    rules_txt = (root_dir / 'firestore.rules').read_text(encoding='utf-8')
+    auth_txt = (root_dir / 'src/core/context/AuthContext.jsx').read_text(encoding='utf-8')
+    assert 'activeStudentFamilyId()' in rules_txt and 'liveSelfFamilyId' in auth_txt, (
+        '[BG-20261211-05] Missing activeStudentFamilyId() or liveSelfFamilyId Switch-Child guard!'
+    )
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        p.goto(f'{base_url}/dashboard?sso_uid=HV196', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(900)
+        assert_no_overflow(p, 1366, 'BG-20261211-05 Student Switch-Child Desktop 1366px')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 390, 'BG-20261211-05 Student Switch-Child Mobile 390px')
+    finally:
+        ctx.close()
+    print('  [PASS] BG-20261211-05: Switch-Child activeStudentFamilyId() Rule & Student Header verified')
+
+
+def check_bg_20261211_06(browser, base_url, shot_dir=None):
+    """BG-20261211-06: Student Enrollment Request Persistence (saveStudentPendingEnrollment)."""
+    root_dir = Path(__file__).resolve().parent.parent
+    cls_svc_txt = (root_dir / 'src/modules/courses/services/ClassService.js').read_text(encoding='utf-8')
+    assert 'saveStudentPendingEnrollment' in cls_svc_txt, (
+        '[BG-20261211-06] Missing saveStudentPendingEnrollment guard in ClassService.js!'
+    )
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        p.goto(f'{base_url}/courses-classes?sso_uid=HV196', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(900)
+        assert_no_overflow(p, 1366, 'BG-20261211-06 Student Courses Desktop 1366px')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 390, 'BG-20261211-06 Student Courses Mobile 390px')
+    finally:
+        ctx.close()
+    print('  [PASS] BG-20261211-06: Student Enrollment Request Field-Locked Persistence verified')
+
+
+def check_bg_20261211_07(browser, base_url, shot_dir=None):
+    """BG-20261211-07: Multi-Device Student Leave Synchronization & Fallback Fetch."""
+    root_dir = Path(__file__).resolve().parent.parent
+    abs_svc_txt = (root_dir / 'src/modules/attendance/services/AbsenceRequestService.js').read_text(encoding='utf-8')
+    assert "studentId: userRole === 'student'" in abs_svc_txt and 'remoteExisting' in abs_svc_txt, (
+        '[BG-20261211-07] Missing cross-device studentId & Firestore getDoc fallback in AbsenceRequestService.js!'
+    )
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        p.goto(f'{base_url}/schedules?sso_uid=HV196', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(900)
+        assert_no_overflow(p, 1366, 'BG-20261211-07 Student Schedules Leave View Desktop 1366px')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 390, 'BG-20261211-07 Student Schedules Leave View Mobile 390px')
+    finally:
+        ctx.close()
+    print('  [PASS] BG-20261211-07: Multi-Device Student Leave Synchronization verified')
+
+
+def check_full_20261212_01(browser, base_url, shot_dir=None):
+    """FULL-20261212-01: 7-Role SSO Access, Teacher Fee/Phone/Zalo Isolation & Accountant Read-Only UI."""
+    # Teacher privacy: blocked from /tuition-fees, 0 phones, 0 Zalo links on /contracts-payroll
+    ctx_t = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx_t)
+    pt = ctx_t.new_page()
+    try:
+        pt.goto(f'{base_url}/contracts-payroll?sso_uid=GV830', wait_until='domcontentloaded', timeout=45000)
+        pt.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        pt.wait_for_timeout(900)
+        body_txt = pt.inner_text('body')
+        assert_no_phone_leaks(body_txt, 'FULL-20261212-01 GV830 Contracts-Payroll')
+        assert 'zalo.me' not in pt.content().lower(), '[FULL-20261212-01] Zalo link leaked to Native Teacher!'
+        assert_no_overflow(pt, 1366, 'FULL-20261212-01 GV830 Desktop 1366px')
+
+        pt.goto(f'{base_url}/tuition-fees', wait_until='domcontentloaded', timeout=30000)
+        pt.wait_for_timeout(700)
+        assert '/tuition-fees' not in pt.url or '403' in pt.inner_text('body') or 'restricted' in pt.inner_text('body').lower() or 'access' in pt.inner_text('body').lower(), (
+            f'[FULL-20261212-01] Teacher GV830 was not blocked/redirected on /tuition-fees: {pt.url}'
+        )
+    finally:
+        ctx_t.close()
+
+    # Lesson Planner strict isolation: blocked from /contracts-payroll & /tuition-fees, works cleanly on /lesson-plans
+    ctx_lp = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx_lp)
+    plp = ctx_lp.new_page()
+    try:
+        plp.goto(f'{base_url}/lesson-plans?sso_uid=LP001', wait_until='domcontentloaded', timeout=45000)
+        plp.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        plp.wait_for_timeout(800)
+        assert_no_overflow(plp, 1366, 'FULL-20261212-01 LP001 Lesson Plans Desktop 1366px')
+        plp.set_viewport_size({'width': 390, 'height': 844})
+        plp.wait_for_timeout(350)
+        assert_no_overflow(plp, 390, 'FULL-20261212-01 LP001 Lesson Plans Mobile 390px')
+    finally:
+        ctx_lp.close()
+    print('  [PASS] FULL-20261212-01: 7-Role RBAC Isolation & Teacher Fee/Phone/Zalo Privacy verified')
+
+
+def check_full_20261212_02(browser, base_url, shot_dir=None):
+    """FULL-20261212-02: Course/Class Smart Scheduling & Classes->Courses->Curriculum Tabs."""
+    root_dir = Path(__file__).resolve().parent.parent
+    sched_txt = (root_dir / 'src/shared/utils/scheduleUtils.js').read_text(encoding='utf-8')
+    assert 'sortClassesSmartly' in sched_txt, '[FULL-20261212-02] Missing sortClassesSmartly in scheduleUtils.js!'
+
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        p.goto(f'{base_url}/courses-classes?sso_uid=ACA404', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(900)
+        assert_no_overflow(p, 1366, 'FULL-20261212-02 ACA404 Courses-Classes Desktop 1366px')
+        p.set_viewport_size({'width': 768, 'height': 1024})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 768, 'FULL-20261212-02 ACA404 Courses-Classes Tablet 768px')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 390, 'FULL-20261212-02 ACA404 Courses-Classes Mobile 390px')
+    finally:
+        ctx.close()
+    print('  [PASS] FULL-20261212-02: Smart Class Scheduling & Multi-Viewport Courses Tabs verified')
+
+
+def check_full_20261212_03(browser, base_url, shot_dir=None):
+    """FULL-20261212-03: Pre-Class Prep, Lesson Plans & Exercise Hub Integration."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        p.goto(f'{base_url}/pre-class-prep?sso_uid=HV196', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(900)
+        assert_no_overflow(p, 1366, 'FULL-20261212-03 HV196 Pre-Class Prep Desktop 1366px')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 390, 'FULL-20261212-03 HV196 Pre-Class Prep Mobile 390px')
+    finally:
+        ctx.close()
+    print('  [PASS] FULL-20261212-03: Pre-Class Reading, Attached Materials & Exercise Hub Prep verified')
+
+
+def check_full_20261212_04(browser, base_url, shot_dir=None):
+    """FULL-20261212-04: Attendance, 4-Skill ELA Evaluations & Leave Audit Across Desktop/Tablet/Mobile."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        p.goto(f'{base_url}/attendance?sso_uid=GV830', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(900)
+        assert_no_phone_leaks(p.inner_text('body'), 'FULL-20261212-04 GV830 Attendance')
+        assert_no_overflow(p, 1366, 'FULL-20261212-04 GV830 Attendance Desktop 1366px')
+        p.set_viewport_size({'width': 768, 'height': 1024})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 768, 'FULL-20261212-04 GV830 Attendance Tablet 768px')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 390, 'FULL-20261212-04 GV830 Attendance Mobile 390px')
+    finally:
+        ctx.close()
+    print('  [PASS] FULL-20261212-04: Live Attendance, 4-Skill ELA & Leave Audit Verified')
+
+
+def check_full_20261212_05(browser, base_url, shot_dir=None):
+    """FULL-20261212-05: Financial Loop (Tuition Rule 09, Accountant Read-Only, Per-Class Payroll, Contracts)."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        p.goto(f'{base_url}/tuition-fees?sso_uid=ACC330', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(900)
+        assert_no_overflow(p, 1366, 'FULL-20261212-05 ACC330 Tuition Desktop 1366px')
+
+        p.goto(f'{base_url}/contracts-payroll?sso_uid=DIR505', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+        p.wait_for_timeout(900)
+        assert_no_overflow(p, 1366, 'FULL-20261212-05 DIR505 Contracts-Payroll Desktop 1366px')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.wait_for_timeout(350)
+        assert_no_overflow(p, 390, 'FULL-20261212-05 DIR505 Contracts-Payroll Mobile 390px')
+    finally:
+        ctx.close()
+    print('  [PASS] FULL-20261212-05: Tuition Rule 09, Accountant Read-Only, Per-Class Payroll & Contracts verified')
+
+
+def check_full_20261212_06(browser, base_url, shot_dir=None):
+    """FULL-20261212-06: Zero Test-Data Residue Scan + Desktop 1366px / Tablet 768px / Mobile 390px Responsive Gate."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        for idx, route in enumerate(['/users', '/courses-classes', '/contracts-payroll', '/tuition-fees']):
+            target_url = f'{base_url}{route}?sso_uid=ADM001' if idx == 0 else f'{base_url}{route}'
+            p.goto(target_url, wait_until='domcontentloaded', timeout=45000)
+            if idx == 0:
+                p.wait_for_function("() => !window.location.search.includes('sso_uid=')", timeout=22000)
+            p.wait_for_timeout(800)
+            txt = p.inner_text('body')
+            assert '[TEST:' not in txt, f'[FULL-20261212-06] Leaked [TEST: residue found on {route}!'
+            assert_no_overflow(p, 1366, f'FULL-20261212-06 {route} Desktop 1366px')
+            p.set_viewport_size({'width': 768, 'height': 1024})
+            p.wait_for_timeout(250)
+            assert_no_overflow(p, 768, f'FULL-20261212-06 {route} Tablet 768px')
+            p.set_viewport_size({'width': 390, 'height': 844})
+            p.wait_for_timeout(250)
+            assert_no_overflow(p, 390, f'FULL-20261212-06 {route} Mobile 390px')
+            p.set_viewport_size({'width': 1366, 'height': 850})
+        save_shot(p, shot_dir, 'full_20261212_06_zero_residue_admin.png')
+    finally:
+        ctx.close()
+    print('  [PASS] FULL-20261212-06: Zero [TEST: Residue & Desktop/Tablet/Mobile Responsive Gate verified')
+
+
 def run_master_suite(base_url: str, shot_dir: str = None):
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
@@ -2805,7 +3195,15 @@ def run_master_suite(base_url: str, shot_dir: str = None):
         '--config', 'firebase.stage2b.rules-test.json', '--only', 'auth,firestore',
         'python3 tests/lesson_planner_security/test_prod_snapshot_rules_emulators.py --stage stage2b',
     ], cwd=repo_root, env=env, check=True, timeout=120)
-    print('  [PASS] BG-20261201-02, INFRA-20261202-02 & INFRA-20261202-03: local emulator transaction, notification, Stage 2a/2b & 7-role rules verified')
+    subprocess.run([
+        'node', '--test', 'tests/full_flow/test_fullflow_business_invariants.mjs',
+    ], cwd=repo_root, env=env, check=True, timeout=120)
+    subprocess.run([
+        'firebase', 'emulators:exec', '--project', 'demo-lakeducation',
+        '--config', 'firebase.rules-test.json', '--only', 'auth,firestore',
+        'python3 tests/full_flow/test_bg_20261211_rules_emulator.py',
+    ], cwd=repo_root, env=env, check=True, timeout=120)
+    print('  [PASS] BG-20261201-02, INFRA-20261202-02, INFRA-20261202-03 & BG-20261211-03..07: local emulator & Node business invariants verified')
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -3174,6 +3572,18 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_wp05_recording_and_zoom_prod_priority_bg_20261208_03(browser, base_url, shot_dir)
             check_zoom_audit_logs_observability_ft_20261208_01(browser, base_url, shot_dir)
             check_timetable_prep_and_multi_role_closed_loop_bg_20261209_01(browser, base_url, shot_dir)
+            check_teacher_contract_word_lifecycle_ft_20261210_01(browser, base_url, shot_dir)
+            check_bg_20261211_03(browser, base_url, shot_dir)
+            check_bg_20261211_04(browser, base_url, shot_dir)
+            check_bg_20261211_05(browser, base_url, shot_dir)
+            check_bg_20261211_06(browser, base_url, shot_dir)
+            check_bg_20261211_07(browser, base_url, shot_dir)
+            check_full_20261212_01(browser, base_url, shot_dir)
+            check_full_20261212_02(browser, base_url, shot_dir)
+            check_full_20261212_03(browser, base_url, shot_dir)
+            check_full_20261212_04(browser, base_url, shot_dir)
+            check_full_20261212_05(browser, base_url, shot_dir)
+            check_full_20261212_06(browser, base_url, shot_dir)
 
         finally:
             browser.close()

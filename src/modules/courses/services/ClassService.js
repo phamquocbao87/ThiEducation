@@ -1,6 +1,6 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { matchesMultiFields } from '../../../shared/utils/searchUtils';
 import {
   parseScheduleToStructured,
@@ -161,6 +161,21 @@ export class ClassService extends BaseModuleService {
       }
     }
     return classData;
+  }
+
+  /**
+   * Lưu riêng danh sách yêu cầu chờ duyệt của Học viên (Guard BG-20261211-06:
+   * Tuân thủ chặt `firestore.rules` chỉ cho phép `student` sửa `['pendingStudentRequests', 'updatedAt']`)
+   */
+  static async saveStudentPendingEnrollment(classId, pendingStudentRequests = []) {
+    if (!IS_FIREBASE_ENABLED || !db || !classId) return null;
+    const nowIso = new Date().toISOString();
+    const docRef = doc(db, this.COLLECTION_NAME, String(classId));
+    await updateDoc(docRef, {
+      pendingStudentRequests: Array.isArray(pendingStudentRequests) ? pendingStudentRequests : [],
+      updatedAt: nowIso,
+    });
+    return { classId, pendingStudentRequests, updatedAt: nowIso };
   }
 
   /**

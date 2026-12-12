@@ -103,8 +103,8 @@ export class StudentDashboardService extends BaseModuleService {
     const rawObjectives = Array.isArray(realPlan.objectives)
       ? realPlan.objectives.filter(Boolean)
       : typeof realPlan.objectives === 'string'
-      ? realPlan.objectives.split('\n').map((s) => s.trim()).filter(Boolean)
-      : [];
+        ? realPlan.objectives.split('\n').map((s) => s.trim()).filter(Boolean)
+        : [];
 
     return {
       isRealPlan: true,
@@ -174,8 +174,8 @@ export class StudentDashboardService extends BaseModuleService {
         startMs > 0
           ? resolveSessionEndMs(classItem, { sessionStart: startMs }) || startMs + 2 * 3600000
           : dateMs != null
-          ? dateMs + 86399999
-          : null;
+            ? dateMs + 86399999
+            : null;
       return {
         plan: p,
         dateMs,
@@ -259,17 +259,17 @@ export class StudentDashboardService extends BaseModuleService {
         const status = !isCompleted
           ? 'todo'
           : latestAttempt.status === 'NEEDS_REVIEW'
-          ? 'submitted'
-          : latestAttempt.status === 'GRADED'
-          ? 'graded'
-          : 'completed';
+            ? 'submitted'
+            : latestAttempt.status === 'GRADED'
+              ? 'graded'
+              : 'completed';
 
         const scoreDisplay = latestAttempt
           ? latestAttempt.finalScore != null
             ? `${latestAttempt.finalScore} pts`
             : latestAttempt.autoScore != null
-            ? `${latestAttempt.autoScore}/${latestAttempt.autoTotal || 0} pts`
-            : 'Đã nộp bài'
+              ? `${latestAttempt.autoScore}/${latestAttempt.autoTotal || 0} pts`
+              : 'Đã nộp bài'
           : null;
 
         const matchedClass = myClasses.find((c) => c.id === a.classId || c.code === a.classId);
@@ -354,8 +354,8 @@ export class StudentDashboardService extends BaseModuleService {
           const stars = evalForStudent?.stars
             ? Math.max(1, Math.min(5, Math.round(Number(evalForStudent.stars))))
             : isOffline
-            ? 1
-            : 5;
+              ? 1
+              : 5;
 
           const rawDate = docData.date || '';
           const formattedDate = rawDate.includes('-')

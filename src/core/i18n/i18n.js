@@ -29,6 +29,8 @@ export const VI_TO_EN_UI_LABELS = {
   'Giáo vụ CSKH & Học phí': 'Student Care & Tuition Coordinator',
   'Giáo Viên Bản Xứ (Native Teacher)': 'Teacher',
   'Giáo Viên Bản Xứ (Teacher)': 'Teacher',
+  'Giáo Viên (Teacher)': 'Teacher',
+  'Chuyên Viên Soạn Giáo Án': 'Lesson Planner',
   'Kế Toán Tài Chính (Accountant)': 'Finance & Payroll Accountant',
   'Học Viên (Student)': 'Student / Learner',
   'Admin Xem Dưới Tên User: ': 'Admin View-As: ',

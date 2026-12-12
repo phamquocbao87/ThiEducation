@@ -228,8 +228,11 @@ export class NotificationService {
     createdByRole = 'system',
     requirePersistence = false,
   }) {
+    // Reverse-chronological ID prefix (`NOTI-0...`) guarantees newest notifications sort BEFORE legacy `NOTI-17...` IDs
+    // in Firestore's built-in `__name__` ascending index with zero composite index required!
+    const revTs = String(Math.max(0, 9999999999999 - Date.now())).padStart(13, '0');
     const notiId =
-      id || `NOTI-${Date.now()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      id || `NOTI-0${revTs}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
     const nowIso = new Date().toISOString();
     const resolvedRole = recipientId && recipientRole === 'all' ? (metadata?.targetRole || 'student') : (recipientRole || 'all');
     const targetKeys = this.buildTargetKeys({

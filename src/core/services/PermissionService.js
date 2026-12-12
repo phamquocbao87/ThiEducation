@@ -330,6 +330,35 @@ export class PermissionService {
     return ['director', 'academic', 'admin'].includes(role);
   }
 
+  /**
+   * Độc quyền IT Admin (`admin`) được Upload / Cập nhật / Xóa Mẫu Hợp đồng Word gốc trong Kho Mẫu
+   */
+  static canManageContractTemplates(role) {
+    return role === 'admin';
+  }
+
+  /**
+   * Giám đốc (`director`) và IT Admin (`admin`) có quyền Review, Trả về hoặc Duyệt & Ký Bên A
+   */
+  static canApproveAndSignContract(role) {
+    return ['director', 'admin'].includes(role);
+  }
+
+  /**
+   * Giáo viên (`teacher`) chỉ được ký Bên B trên đúng hợp đồng của mình sau khi Giám đốc đã ký (`DIRECTOR_SIGNED`)
+   */
+  static canCounterSignOwnContract(user, contract) {
+    if (!user || !contract) return false;
+    const role = String(user.role || '').toLowerCase();
+    const myId = String(user.id || user.code || '').trim();
+    return (
+      role === 'teacher' &&
+      myId !== '' &&
+      myId === String(contract.teacherId || '').trim() &&
+      contract.status === 'DIRECTOR_SIGNED'
+    );
+  }
+
   static canReviewTeacherPayroll(role) {
     return ['academic', 'admin'].includes(role);
   }

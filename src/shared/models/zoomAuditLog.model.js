@@ -20,7 +20,7 @@ export function formatZoomLogTime12h(utcIso = '', preformatted12h = '') {
   if (
     preformatted12h &&
     /\b(AM|PM)\b/i.test(preformatted12h) &&
-    !/\b(?:1[3-9]|2[0-3]):[0-5]\d\b/.test(preformatted12h)
+    !/(?<!:)\b(?:1[3-9]|2[0-3]):[0-5]\d\b/.test(preformatted12h)
   ) {
     return String(preformatted12h);
   }
@@ -46,7 +46,7 @@ export function formatZoomLogTime12h(utcIso = '', preformatted12h = '') {
 export function sanitizeUiDiagnosticMessage(raw = '') {
   if (!raw) return '';
   return String(raw)
-    .replace(/\b(1[3-9]|2[0-3]):([0-5]\d)\b/g, (_full, hh, mm) => {
+    .replace(/(?<!:)\b(1[3-9]|2[0-3]):([0-5]\d)\b/g, (_full, hh, mm) => {
       const h = Number(hh);
       const h12 = h % 12 === 0 ? 12 : h % 12;
       return `${h12}:${mm} PM`;

@@ -1,6 +1,6 @@
 import { BaseModuleService } from '../../../shared/services/BaseModuleService';
-import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
-import { collection, doc, getDocs, setDoc, query, orderBy } from 'firebase/firestore';
+import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { NotificationService, NOTIFICATION_TYPES } from '../../../core/services/NotificationService';
 
 /**
@@ -41,6 +41,9 @@ export class AbsenceRequestService extends BaseModuleService {
   static async getAllRequests() {
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (auth && typeof auth.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => { });
+        }
         const colRef = collection(db, this.COLLECTION_NAME);
         const snap = await getDocs(colRef);
         if (!snap.empty) {
@@ -105,6 +108,7 @@ export class AbsenceRequestService extends BaseModuleService {
       classId,
       className,
       userId,
+      studentId: userRole === 'student' ? userId : '',
       userName,
       userRole, // 'student' | 'teacher'
       teacherId,
@@ -120,6 +124,9 @@ export class AbsenceRequestService extends BaseModuleService {
 
     if (IS_FIREBASE_ENABLED && db) {
       try {
+        if (auth && typeof auth.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => { });
+        }
         const docRef = doc(db, this.COLLECTION_NAME, id);
         await setDoc(docRef, newRecord);
       } catch (err) {
@@ -180,9 +187,17 @@ export class AbsenceRequestService extends BaseModuleService {
       acknowledgedByName: staffName,
     };
 
+    let remoteExisting = null;
     if (IS_FIREBASE_ENABLED && db && requestId) {
       try {
+        if (auth && typeof auth.authStateReady === 'function') {
+          await auth.authStateReady().catch(() => { });
+        }
         const docRef = doc(db, this.COLLECTION_NAME, requestId);
+        const existingSnap = await getDoc(docRef).catch(() => null);
+        if (existingSnap?.exists()) {
+          remoteExisting = { id: existingSnap.id, ...existingSnap.data() };
+        }
         await setDoc(docRef, updatedPayload, { merge: true });
       } catch (err) {
         console.warn('[AbsenceRequestService] Update Firestore lỗi:', err.message);
@@ -190,14 +205,17 @@ export class AbsenceRequestService extends BaseModuleService {
     }
 
     const currentList = this._getLocalRequests();
-    let targetRecord = null;
+    let targetRecord = remoteExisting ? { ...remoteExisting, ...updatedPayload } : null;
     const updatedList = currentList.map((item) => {
       if (item.id === requestId) {
-        targetRecord = { ...item, ...updatedPayload };
+        targetRecord = { ...item, ...(remoteExisting || {}), ...updatedPayload };
         return targetRecord;
       }
       return item;
     });
+    if (targetRecord && !updatedList.some((item) => item.id === requestId)) {
+      updatedList.unshift(targetRecord);
+    }
     this._saveLocalRequests(updatedList);
 
     // Bắn thông báo phản hồi

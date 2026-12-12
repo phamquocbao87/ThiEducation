@@ -131,7 +131,7 @@ export class UserService extends BaseModuleService {
               isDeleted: Boolean(userRecord.isDeleted),
               password: userRecord.rawPasswordForProvision || undefined,
             }),
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
     } catch {
@@ -328,7 +328,7 @@ export class UserService extends BaseModuleService {
                   action: AUDIT_ACTIONS.SECURITY_ALERT || 'SECURITY_ALERT',
                   target: u,
                   description: `CẢNH BÁO BẢO MẬT: Người dùng '${actorUser?.name || 'Unknown'}' (${actorUser?.role || 'unknown'}) cố tình dùng Số điện thoại của Cán bộ '${u.name}' (${u.roleLabel || u.role}) để tạo/sửa tài khoản. Hệ thống đã chặn đứng.`,
-                }).catch(() => {});
+                }).catch(() => { });
 
                 throw new Error(
                   `CẢNH BÁO BẢO MẬT: Số điện thoại '${cleanPhone}' thuộc về Cán bộ/Lãnh đạo ${u.name} (${u.roleLabel || u.role}). Bạn không có quyền sử dụng số điện thoại của Cán bộ khác để đăng ký tài khoản.`
@@ -473,7 +473,7 @@ export class UserService extends BaseModuleService {
     const cleanPhone = normalizePhoneNumber(userData.phoneNumber);
     const cleanSecondaryPhone = normalizePhoneNumber(userData.secondaryPhone);
     const cleanEnglishName = userData.englishName?.trim() || toEnglishName(userData.name) || '';
-    
+
     // Tự động tìm cụm gia đình của anh/chị/em đã có sẵn trong hệ thống qua SĐT chính hoặc SĐT phụ
     let targetFamilyId = userData.familyId;
     if (targetRole === USER_ROLES.STUDENT && !targetFamilyId) {
@@ -523,18 +523,30 @@ export class UserService extends BaseModuleService {
       actorUser,
     });
 
-    // Sinh mã tự động nếu chưa có
-    let userCode = userData.code || userData.id || this.generateUserCode(targetRole);
-    if (targetRole === USER_ROLES.LESSON_PLANNER) {
-      if (!IS_FIREBASE_ENABLED || !db) throw new Error('Không thể cấp mã chuyên viên khi chưa kết nối dữ liệu.');
-      const counterRef = doc(db, 'system_counters', 'lesson_planner');
-      const next = await runTransaction(db, async (tx) => {
-        const counter = await tx.get(counterRef);
-        const number = Number(counter.data()?.last || 0) + 1;
-        tx.set(counterRef, { last: number }, { merge: true });
-        return number;
-      });
-      userCode = `LP${String(next).padStart(3, '0')}`;
+    // Sinh mã tự động chống trùng lặp 100% (Guard BG-20261211-03: Cấm ghi đè hồ sơ user đang tồn tại)
+    const explicitCode = String(userData.code || userData.id || '').trim();
+    let userCode = explicitCode;
+    if (!userCode) {
+      if (targetRole === USER_ROLES.LESSON_PLANNER) {
+        if (!IS_FIREBASE_ENABLED || !db) throw new Error('Không thể cấp mã chuyên viên khi chưa kết nối dữ liệu.');
+        const counterRef = doc(db, 'system_counters', 'lesson_planner');
+        const nextCode = await runTransaction(db, async (tx) => {
+          const counter = await tx.get(counterRef);
+          let number = Number(counter.data()?.last || 0) + 1;
+          let candidate = `LP${String(number).padStart(3, '0')}`;
+          for (let probe = 0; probe < 25; probe++) {
+            const candidateSnap = await tx.get(doc(db, this.COLLECTION_NAME, candidate));
+            if (!candidateSnap.exists()) break;
+            number += 1;
+            candidate = `LP${String(number).padStart(3, '0')}`;
+          }
+          tx.set(counterRef, { last: number }, { merge: true });
+          return candidate;
+        });
+        userCode = nextCode;
+      } else {
+        userCode = await this.allocateUniqueUserCode(targetRole);
+      }
     }
     const userId = userCode;
 
@@ -572,11 +584,18 @@ export class UserService extends BaseModuleService {
       updatedAt: new Date().toISOString(),
     };
 
-    // 3. Lưu vào Cloud Firestore lakeducationdb
+    // 3. Lưu vào Cloud Firestore lakeducationdb (Guard BG-20261211-03: Khóa Transaction cấm ghi đè bản ghi cũ)
     if (IS_FIREBASE_ENABLED && db) {
       try {
         const docRef = doc(db, this.COLLECTION_NAME, userId);
-        await setDoc(docRef, sanitizeFirestoreData(newUser));
+        const sanitizedRecord = sanitizeFirestoreData(newUser);
+        await runTransaction(db, async (tx) => {
+          const existingSnap = await tx.get(docRef);
+          if (existingSnap.exists()) {
+            throw new Error(`Mã tài khoản '${userId}' đã tồn tại trên hệ thống, từ chối ghi đè dữ liệu gốc.`);
+          }
+          tx.set(docRef, sanitizedRecord);
+        });
         await this.syncPublicDirectoryAndSecurityProfile({
           ...newUser,
           rawPasswordForProvision: userData.password || 'LakEducation@2026',
@@ -956,8 +975,10 @@ export class UserService extends BaseModuleService {
   /**
    * Tự động sinh mã nhân sự / học viên theo Role
    */
-  static generateUserCode(role) {
-    const randomNum = Math.floor(100 + Math.random() * 900);
+  static generateUserCode(role, fourDigits = false) {
+    const randomNum = fourDigits
+      ? Math.floor(1000 + Math.random() * 9000)
+      : Math.floor(100 + Math.random() * 900);
     switch (role) {
       case USER_ROLES.ADMIN:
         return `ADM${randomNum}`;
@@ -973,6 +994,38 @@ export class UserService extends BaseModuleService {
       default:
         return `HV${randomNum}`;
     }
+  }
+
+  /**
+   * Cấp phát mã người dùng duy nhất đã đối chiếu trực tiếp trên Cloud Firestore `users`
+   * (Guard BG-20261211-03: Chống đụng độ xác suất cao khi kho HV100..HV999 có 520+ học viên)
+   */
+  static async allocateUniqueUserCode(role) {
+    if (!IS_FIREBASE_ENABLED || !db) {
+      return this.generateUserCode(role);
+    }
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const useFourDigits = attempt >= 18;
+      const candidate = this.generateUserCode(role, useFourDigits);
+      try {
+        const snap = await getDoc(doc(db, this.COLLECTION_NAME, candidate));
+        if (!snap.exists()) {
+          return candidate;
+        }
+      } catch {
+        // Fallback sang danh sách hiện có nếu getDoc lẻ gặp trở ngại
+        break;
+      }
+    }
+    const allSnap = await getDocs(collection(db, this.COLLECTION_NAME)).catch(() => null);
+    const usedIds = new Set(allSnap ? allSnap.docs.map((d) => String(d.id).toUpperCase()) : []);
+    for (let i = 0; i < 200; i++) {
+      const candidate = this.generateUserCode(role, i >= 50);
+      if (!usedIds.has(candidate.toUpperCase())) {
+        return candidate;
+      }
+    }
+    throw new Error('Không thể cấp phát mã tài khoản mới không trùng lặp. Vui lòng thử lại.');
   }
 
   /**

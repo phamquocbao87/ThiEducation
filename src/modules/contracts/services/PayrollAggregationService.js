@@ -91,12 +91,30 @@ export class PayrollAggregationService extends BaseModuleService {
       if (cid) classById.set(cid, c);
     });
 
-    const contractByTeacher = new Map();
+    const contractsByTeacher = new Map();
+    const effectiveStatuses = new Set(['FULLY_SIGNED', 'Active']);
     (contracts || []).forEach((c) => {
+      if (!c || c.isDeleted) return;
       const tid = String(c.teacherId || '').trim();
-      if (tid && !contractByTeacher.has(tid)) {
-        contractByTeacher.set(tid, c);
+      if (!tid || !effectiveStatuses.has(String(c.status || ''))) return;
+      if (!contractsByTeacher.has(tid)) {
+        contractsByTeacher.set(tid, []);
       }
+      contractsByTeacher.get(tid).push(c);
+    });
+    contractsByTeacher.forEach((list) => {
+      list.sort((a, b) => {
+        const prioA = a.status === 'FULLY_SIGNED' ? 1 : 0;
+        const prioB = b.status === 'FULLY_SIGNED' ? 1 : 0;
+        if (prioA !== prioB) return prioB - prioA;
+        const startCmp = String(b.startDate || b.signDate || '').localeCompare(
+          String(a.startDate || a.signDate || '')
+        );
+        if (startCmp !== 0) return startCmp;
+        return String(b.updatedAt || b.createdAt || '').localeCompare(
+          String(a.updatedAt || a.createdAt || '')
+        );
+      });
     });
 
     // Gom nhóm buổi dạy theo key `${teacherId}__${monthKey}`
@@ -148,7 +166,15 @@ export class PayrollAggregationService extends BaseModuleService {
       if (!teacher) return;
       const agg = grouped.get(key);
       const stored = storedMap.get(key);
-      const contract = contractByTeacher.get(tid);
+      const teacherContracts = contractsByTeacher.get(tid) || [];
+      const contract =
+        teacherContracts.find((c) => {
+          const sm = this.normalizeMonthKey(c.startDate || c.signDate);
+          const em = this.normalizeMonthKey(c.endDate);
+          if (sm && month < sm) return false;
+          if (em && month > em) return false;
+          return true;
+        }) || null;
 
       const ratePerSession = Number(
         stored?.ratePerSession || contract?.ratePerSession || teacher?.hourlyRate || 450000
@@ -177,12 +203,23 @@ export class PayrollAggregationService extends BaseModuleService {
         : [];
 
       const safeMonthCode = month.replace('-', '');
+      const pitRate =
+        stored?.withholdingTaxRate ??
+        contract?.withholdingTaxRate ??
+        null;
+      const pitAmount =
+        pitRate != null && Number(pitRate) > 0
+          ? Math.round((Math.max(0, totalSalary) * Number(pitRate)) / 100)
+          : 0;
+      const netAfterTaxPayout = Math.max(0, totalSalary - pitAmount);
+
       result.push({
         id: stored?.id || `PAY-${tid}-${safeMonthCode}`,
         teacherId: tid,
         teacherName: stored?.teacherName || teacher.name || tid,
         teacherEmail: teacher.email || '',
         contractId: stored?.contractId || contract?.id || `HS-${tid}`,
+        contractNo: stored?.contractNo || contract?.contractNo || contract?.id || '',
         month,
         totalSessions,
         computedSessions: agg?.sessionsCount || totalSessions,
@@ -190,6 +227,16 @@ export class PayrollAggregationService extends BaseModuleService {
         bonus,
         deduction,
         totalSalary,
+        withholdingTaxRate: pitRate != null ? Number(pitRate) : null,
+        withholdingTaxAmount: pitAmount,
+        netAfterTaxPayout,
+        hasBir2303: Boolean(stored?.hasBir2303 ?? contract?.hasBir2303 ?? teacher?.hasBir2303),
+        birForm2303No: stored?.birForm2303No || contract?.birForm2303No || teacher?.birForm2303No || '',
+        bankName: stored?.bankName || contract?.bankName || teacher?.bankName || '',
+        bankAccountHolder:
+          stored?.bankAccountHolder || contract?.bankAccountHolder || teacher?.bankAccountHolder || '',
+        bankAccountNo: stored?.bankAccountNo || contract?.bankAccountNo || teacher?.bankAccountNo || '',
+        bankSwiftCode: stored?.bankSwiftCode || contract?.bankSwiftCode || teacher?.bankSwiftCode || '',
         classBreakdown,
         status: stored?.status || PAYROLL_STATUS.DRAFT_AUTO,
         isComputedPreview: !stored,
@@ -492,17 +539,50 @@ export class PayrollAggregationService extends BaseModuleService {
   /**
    * Tổng hợp Hợp Đồng & Hồ Sơ Định Mức Giáo Viên (kết hợp `contracts` + `users` + `classes`)
    */
-  static buildTeacherContracts({ teachers = [], classes = [], storedContracts = [] }) {
+  static buildTeacherContracts({
+    teachers = [],
+    classes = [],
+    storedContracts = [],
+    viewerRole = '',
+  }) {
     const activeTeachers = Array.isArray(teachers) ? teachers : [];
     const activeTeacherIds = new Set(activeTeachers.map((t) => String(t.id || t.code)));
 
+    const classStatsByTeacher = new Map();
+    (classes || []).forEach((c) => {
+      if (!c || c.isDeleted) return;
+      const tid = String(c.teacherId || '').trim();
+      if (!tid) return;
+      if (!classStatsByTeacher.has(tid)) {
+        classStatsByTeacher.set(tid, { codes: [], studentCount: 0 });
+      }
+      const st = classStatsByTeacher.get(tid);
+      if (c.id || c.code) st.codes.push(c.id || c.code);
+      st.studentCount += Array.isArray(c.studentIds) ? c.studentIds.length : 0;
+    });
+
     const validStored = (storedContracts || [])
-      .filter((c) => activeTeacherIds.has(String(c.teacherId || '')))
-      .map((c) => ({
-        ...c,
-        source: CONTRACT_SOURCE.STORED,
-        isComputedPreview: false,
-      }));
+      .filter((c) => {
+        if (!c || c.isDeleted || c.status === 'Deleted') return false;
+        if (activeTeacherIds.size === 0) return true;
+        return activeTeacherIds.has(String(c.teacherId || '')) || Boolean(c.teacherId);
+      })
+      .map((c) => {
+        const st = classStatsByTeacher.get(String(c.teacherId || '').trim());
+        return {
+          ...c,
+          source: CONTRACT_SOURCE.STORED,
+          isComputedPreview: false,
+          assignedClassesCount: st ? st.codes.length : c.assignedClassesCount || 0,
+          assignedClassCodes: st ? st.codes : c.assignedClassCodes || [],
+          activeStudentCount: st ? st.studentCount : c.activeStudentCount || 0,
+        };
+      });
+
+    // Giáo viên chỉ thấy đúng hợp đồng đã được Giám đốc duyệt ký (không sinh dòng giả HS-GV...)
+    if (String(viewerRole || '').toLowerCase() === 'teacher') {
+      return validStored;
+    }
 
     const teachersWithStored = new Set(validStored.map((c) => String(c.teacherId || '')));
     const synthesized = [];

@@ -45,6 +45,16 @@ service cloud.firestore {
       return isActive() ? myProfile().userId : '';
     }
 
+    // Fast accessors to use ONLY after `isActive()` has already been verified in the same rule
+    // (Prevents nested helper macro expansion from exceeding Firestore's 1000-expression evaluation cap)
+    function activeRole() {
+      return myProfile().role;
+    }
+
+    function activeUserId() {
+      return myProfile().userId;
+    }
+
     function isAdmin() {
       return myRole() == 'admin';
     }
@@ -120,18 +130,34 @@ service cloud.firestore {
     // ------------------------------------------------------------------------
     // 2. USERS COLLECTION (Contains Phone PII, HourlyRate, Password Hash, TuitionStatus)
     //    -> lesson_planner & student CANNOT list/read other users' full documents!
+    //    -> Guard BG-20261211-05: student MAY query ONLY own siblings sharing non-empty familyId
     // ------------------------------------------------------------------------
+    function activeStudentFamilyId() {
+      return (activeUserId() != '' && exists(/databases/$(database)/documents/users/$(activeUserId())))
+        ? get(/databases/$(database)/documents/users/$(activeUserId())).data.get('familyId', '')
+        : '';
+    }
+
     match /users/{userId} {
       // lesson_planner is 100% DENIED reading other users' documents (zero salary/phone/PII exposure).
       // teacher may read student documents for Classroom/Attendance roster (UI hides phone & fee).
+      // student may read ONLY self OR same-family student siblings (Switch Child / Đổi Hồ Sơ).
       allow get: if isActive() && (
-        myUserId() == userId ||
-        myRole() in ['admin', 'director', 'academic', 'accountant'] ||
-        (isTeacher() && resource.data.role == 'student')
+        activeUserId() == userId ||
+        activeRole() in ['admin', 'director', 'academic', 'accountant'] ||
+        (activeRole() == 'teacher' && resource.data.role == 'student') ||
+        (activeRole() == 'student' &&
+          resource.data.role == 'student' &&
+          activeStudentFamilyId() != '' &&
+          resource.data.get('familyId', '') == activeStudentFamilyId())
       );
       allow list: if isActive() && (
-        myRole() in ['admin', 'director', 'academic', 'accountant'] ||
-        (isTeacher() && resource.data.role == 'student')
+        activeRole() in ['admin', 'director', 'academic', 'accountant'] ||
+        (activeRole() == 'teacher' && resource.data.role == 'student') ||
+        (activeRole() == 'student' &&
+          resource.data.role == 'student' &&
+          activeStudentFamilyId() != '' &&
+          resource.data.get('familyId', '') == activeStudentFamilyId())
       );
 
       // Admin full create; Director cannot create Admin/Director; Academic can only create academic/teacher/lesson_planner/student
@@ -159,20 +185,108 @@ service cloud.firestore {
     // ------------------------------------------------------------------------
     // 3. PAYROLL, CONTRACTS & TUITION (STRICTLY BLOCKED FOR lesson_planner)
     // ------------------------------------------------------------------------
+    // Master Word Contract Templates Vault — Admin-Only Write; Readable by Staff/Teachers/Accountants for .docx Export (`FT-20261210-01`)
+    match /contract_templates/{templateId} {
+      allow read: if isActive() && myRole() in ['admin', 'director', 'academic', 'teacher', 'accountant'];
+      allow write: if isAdmin();
+    }
+
     match /contracts/{contractId} {
+      // - admin, director, academic: full read for drafting & review
+      // - accountant: read official/approved contracts only (hides unsubmitted Academic DRAFT/RETURNED)
+      // - teacher: ONLY own contract (`teacherId == myUserId()`) AFTER Director has signed (`DIRECTOR_SIGNED`, `FULLY_SIGNED`, `Active`)
       allow read: if isActive() && (
-        myRole() in ['admin', 'director', 'accountant', 'academic'] ||
-        (isTeacher() && resource.data.teacherId == myUserId())
+        activeRole() in ['admin', 'director', 'academic'] ||
+        (activeRole() == 'accountant' &&
+          resource.data.get('status', 'Active') in ['DIRECTOR_SIGNED', 'FULLY_SIGNED', 'Active']) ||
+        (activeRole() == 'teacher' &&
+          resource.data.teacherId == activeUserId() &&
+          resource.data.get('status', 'Active') in ['DIRECTOR_SIGNED', 'FULLY_SIGNED', 'Active'])
       );
-      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant'];
+
+      allow create: if isActive() &&
+        request.resource.data.get('ratePerSession', 1) > 0 &&
+        request.resource.data.get('withholdingTaxRate', 20) in [5, 20] && (
+          (activeRole() in ['admin', 'director'] &&
+            request.resource.data.get('status', 'DRAFT') in [
+              'DRAFT', 'PENDING_DIRECTOR', 'DIRECTOR_SIGNED', 'Active'
+            ]) ||
+          (activeRole() == 'academic' &&
+            request.resource.data.get('status', 'DRAFT') in ['DRAFT', 'PENDING_DIRECTOR'] &&
+            request.resource.data.get('hourlyRateVnd', 0) > 0 &&
+            !request.resource.data.keys().hasAny([
+              'directorSignatureDataUrl', 'directorSignedAt', 'directorSignedBy', 'directorSignedByName',
+              'teacherSignatureDataUrl', 'teacherSignedAt', 'teacherSignedBy', 'fullySignedAt',
+              'isImmutableLocked', 'contractContentHash', 'finalDocxMeta', 'directorSignedDocxMeta'
+            ]))
+        );
+
+      // HARD IMMUTABILITY & TOCTOU LOCK:
+      // 1) Once `status == 'FULLY_SIGNED'`, 0% of users can ever alter it!
+      // 2) While `status == 'DIRECTOR_SIGNED'`, Director/Admin CANNOT silently edit rates/terms — they may only recall to `RETURNED` (clearing signature).
+      // 3) Teacher counter-sign must supply valid non-empty PNG base64, 64-char SHA-256 hash, `isImmutableLocked == true`, and append-only `auditLogs`.
+      allow update: if isActive() &&
+        resource.data.get('status', '') != 'FULLY_SIGNED' && (
+          (activeRole() in ['admin', 'director'] &&
+            request.resource.data.get('status', '') != 'FULLY_SIGNED' && (
+              resource.data.get('status', '') != 'DIRECTOR_SIGNED' ||
+              (request.resource.data.get('status', '') == 'RETURNED' &&
+                request.resource.data.get('directorSignatureDataUrl', '') == '')
+            )) ||
+          (activeRole() == 'academic' &&
+            resource.data.get('status', 'DRAFT') in ['DRAFT', 'RETURNED'] &&
+            request.resource.data.get('status', 'DRAFT') in ['DRAFT', 'PENDING_DIRECTOR', 'Deleted'] &&
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'directorSignatureDataUrl', 'directorSignedAt', 'directorSignedBy', 'directorSignedByName',
+              'teacherSignatureDataUrl', 'teacherSignedAt', 'teacherSignedBy', 'fullySignedAt',
+              'isImmutableLocked', 'contractContentHash', 'finalDocxMeta', 'directorSignedDocxMeta'
+            ])) ||
+          (activeRole() == 'teacher' &&
+            resource.data.teacherId == activeUserId() &&
+            resource.data.get('status', '') == 'DIRECTOR_SIGNED' &&
+            request.resource.data.get('status', '') == 'FULLY_SIGNED' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'teacherSignatureDataUrl',
+              'teacherSignatureName',
+              'teacherSignedAt',
+              'teacherSignedBy',
+              'fullySignedAt',
+              'contractContentHash',
+              'finalDocxMeta',
+              'isImmutableLocked',
+              'auditLogs',
+              'updatedAt'
+            ]) &&
+            request.resource.data.teacherSignedBy == activeUserId() &&
+            request.resource.data.isImmutableLocked == true &&
+            request.resource.data.teacherSignatureDataUrl is string &&
+            request.resource.data.teacherSignatureDataUrl.size() >= 100 &&
+            request.resource.data.teacherSignatureDataUrl.size() <= 450000 &&
+            request.resource.data.teacherSignatureDataUrl[0:32] == 'data:image/png;base64,iVBORw0KGg' &&
+            request.resource.data.contractContentHash is string &&
+            request.resource.data.contractContentHash.size() == 64 &&
+            request.resource.data.auditLogs is list &&
+            request.resource.data.auditLogs.size() >= resource.data.get('auditLogs', []).size() + 1)
+        );
+
+      allow delete: if isActive() &&
+        activeRole() == 'admin' &&
+        !(resource.data.get('status', '') in ['DIRECTOR_SIGNED', 'FULLY_SIGNED']);
     }
 
     match /payrolls/{payrollId} {
       allow read: if isActive() && (
-        myRole() in ['admin', 'director', 'accountant', 'academic'] ||
-        (isTeacher() && resource.data.teacherId == myUserId())
+        myRole() in ['admin', 'director', 'accountant'] ||
+        (isAcademic() && resource.data.get('recipientType', 'TEACHER') != 'STAFF') ||
+        (isTeacher() && resource.data.teacherId == myUserId() && resource.data.get('recipientType', 'TEACHER') != 'STAFF')
       );
-      allow write: if isActive() && myRole() in ['admin', 'director', 'accountant', 'academic'];
+      allow write: if isActive() && (
+        myRole() in ['admin', 'director', 'accountant'] ||
+        (isAcademic() &&
+          (resource == null || resource.data.get('recipientType', 'TEACHER') != 'STAFF') &&
+          request.resource.data.get('recipientType', 'TEACHER') != 'STAFF')
+      );
     }
 
     match /staff_payrolls/{payrollId} {
@@ -552,7 +666,15 @@ service cloud.firestore {
 
     match /class_absence_requests/{reqId} {
       allow read: if isActive();
-      allow write: if isManager() || isTeacher() || (isStudent() && request.resource.data.studentId == myUserId());
+      allow create: if isManager() || isTeacher() ||
+        (isStudent() && (
+          request.resource.data.get('studentId', '') == activeUserId() ||
+          request.resource.data.get('userId', '') == activeUserId()
+        ));
+      allow update, delete: if isManager() || isTeacher() ||
+        (isStudent() &&
+          (resource.data.get('studentId', '') == activeUserId() || resource.data.get('userId', '') == activeUserId()) &&
+          (request.resource.data.get('studentId', '') == activeUserId() || request.resource.data.get('userId', '') == activeUserId()));
     }
 
     match /zoom_sync_config/{docId} {

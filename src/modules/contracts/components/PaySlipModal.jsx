@@ -182,10 +182,59 @@ export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
             </div>
           )}
           <div style={{ borderTop: '2px solid #1890ff', paddingTop: 12, marginTop: 12 }}>
-            <Title level={4} style={{ margin: 0, color: '#722ed1' }}>
-              {isEnglish ? 'TOTAL NET PAYOUT:' : 'TỔNG THỰC LĨNH:'}{' '}
-              {formatCurrency(paySlip.totalSalary)}
-            </Title>
+            {paySlip.withholdingTaxRate ? (
+              <>
+                <Paragraph style={{ marginBottom: 6 }}>
+                  <Text strong>
+                    {isEnglish ? 'Gross Payout (Before PIT):' : 'Tổng thù lao Gross (Trước thuế):'}
+                  </Text>{' '}
+                  {formatCurrency(paySlip.totalSalary)}
+                </Paragraph>
+                <Paragraph style={{ marginBottom: 8 }}>
+                  <Text strong>
+                    {isEnglish
+                      ? `PIT Withholding (${paySlip.withholdingTaxRate}%${paySlip.hasBir2303 ? ' • BIR 2303' : ' • Non-BIR'}):`
+                      : `Khấu trừ Thuế TNCN tại nguồn (${paySlip.withholdingTaxRate}%${paySlip.hasBir2303 ? ' • Có BIR 2303' : ' • Không BIR 2303'}):`}
+                  </Text>{' '}
+                  <Text type="danger">-{formatCurrency(paySlip.withholdingTaxAmount || 0)}</Text>
+                </Paragraph>
+                <Title level={4} style={{ margin: 0, color: '#722ed1' }}>
+                  {isEnglish ? 'TOTAL NET PAYOUT (AFTER PIT):' : 'TỔNG THỰC LĨNH NET (SAU THUẾ):'}{' '}
+                  {formatCurrency(paySlip.netAfterTaxPayout ?? paySlip.totalSalary)}
+                </Title>
+              </>
+            ) : (
+              <Title level={4} style={{ margin: 0, color: '#722ed1' }}>
+                {isEnglish ? 'TOTAL NET PAYOUT:' : 'TỔNG THỰC LĨNH:'}{' '}
+                {formatCurrency(paySlip.totalSalary)}
+              </Title>
+            )}
+
+            {(paySlip.bankSwiftCode || paySlip.bankAccountNo) && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '8px 10px',
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: 6,
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#1d4ed8' }}>
+                  {isEnglish
+                    ? 'International Wire Transfer (SWIFT) Beneficiary:'
+                    : 'Thông tin tài khoản nhận lương chuyển khoản quốc tế (SWIFT):'}
+                </div>
+                <div>
+                  {paySlip.bankName || '—'} • SWIFT: <strong>{paySlip.bankSwiftCode || '—'}</strong>
+                </div>
+                <div>
+                  {isEnglish ? 'Account:' : 'Số TK:'}{' '}
+                  <strong>{paySlip.bankAccountNo || '—'}</strong> ({paySlip.bankAccountHolder || '—'})
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

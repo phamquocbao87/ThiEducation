@@ -105,7 +105,7 @@ export class LessonQuestionService extends BaseModuleService {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         if (typeof auth?.authStateReady === 'function') {
-          await auth.authStateReady().catch(() => {});
+          await auth.authStateReady().catch(() => { });
         }
         const snap = await getDocs(collection(db, this.COLLECTION_NAME));
         snap.forEach((d) => {
@@ -150,7 +150,7 @@ export class LessonQuestionService extends BaseModuleService {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         if (typeof auth?.authStateReady === 'function') {
-          await auth.authStateReady().catch(() => {});
+          await auth.authStateReady().catch(() => { });
         }
         const [ownSnap, sharedSnap] = await Promise.all([
           getDocs(query(collection(db, this.COLLECTION_NAME), where('studentId', '==', uid))),
@@ -178,7 +178,7 @@ export class LessonQuestionService extends BaseModuleService {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         if (typeof auth?.authStateReady === 'function') {
-          await auth.authStateReady().catch(() => {});
+          await auth.authStateReady().catch(() => { });
         }
         const snap = await getDocs(collection(db, this.COLLECTION_NAME));
         snap.forEach((d) => {
@@ -260,7 +260,7 @@ export class LessonQuestionService extends BaseModuleService {
           sessionIndex,
           studentId,
           incrementQuestions: 1,
-        }).catch(() => {});
+        }).catch(() => { });
       } catch (err) {
         console.warn('[LessonQuestionService] Lỗi lưu câu hỏi lên Firestore:', err.message);
       }
@@ -326,7 +326,7 @@ export class LessonQuestionService extends BaseModuleService {
       createdBy: studentId,
       createdByName: displayStudent,
       createdByRole: 'student',
-    }).catch(() => {});
+    }).catch(() => { });
 
     return record;
   }
@@ -371,7 +371,7 @@ export class LessonQuestionService extends BaseModuleService {
 
     if (IS_FIREBASE_ENABLED && db) {
       if (typeof auth?.authStateReady === 'function') {
-        await auth.authStateReady().catch(() => {});
+        await auth.authStateReady().catch(() => { });
       }
       await setDoc(doc(db, this.COLLECTION_NAME, question.id), answerPatch, { merge: true });
       // Tự động đóng reminder QA_24H nếu đang tồn tại (dùng getDoc -> setDoc merge chỉ khi doc tồn tại để không chạm quyền create)
@@ -436,7 +436,7 @@ export class LessonQuestionService extends BaseModuleService {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         if (typeof auth?.authStateReady === 'function') {
-          await auth.authStateReady().catch(() => {});
+          await auth.authStateReady().catch(() => { });
         }
         await setDoc(
           doc(db, this.COLLECTION_NAME, question.id),
@@ -463,7 +463,7 @@ export class LessonQuestionService extends BaseModuleService {
     if (IS_FIREBASE_ENABLED && db) {
       try {
         if (typeof auth?.authStateReady === 'function') {
-          await auth.authStateReady().catch(() => {});
+          await auth.authStateReady().catch(() => { });
         }
         await setDoc(
           doc(db, this.COLLECTION_NAME, question.id),

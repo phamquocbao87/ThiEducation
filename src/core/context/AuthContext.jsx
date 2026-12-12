@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
 import { ROLE_DEFAULT_ERP_ROUTE } from '../config/siteConfig';
 import { AuthService } from '../services/AuthService';
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithCustomToken, signInWithEmailAndPassword } from 'firebase/auth';
 import { auth, db, IS_FIREBASE_ENABLED, IS_DEVELOPMENT_FIREBASE, IS_LOCAL_EMULATOR } from '../services/firebase';
 
@@ -35,7 +35,6 @@ export const CORE_ROLE_USERS = {
     roleLabel: 'Giám Đốc Điều Hành (Director)',
     avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=DIR505',
     email: 'lakvietnam@lakeducation.com',
-    secondaryEmail: 'director@lakeducation.com',
     phoneNumber: '0908794116',
     department: 'Ban Giám Đốc',
     position: 'Giám Đốc Điều Hành & Sáng Lập',
@@ -412,6 +411,7 @@ export const AuthProvider = ({ children }) => {
       }
 
       // 1. Theo dõi trực tiếp hồ sơ bảo mật / tài khoản bản thân để thu hồi quyền NGAY LẬP TỨC khi bị khóa hoặc đổi vai trò
+      let liveSelfFamilyId = '';
       try {
         const currentSavedId =
           bootstrapTargetId ||
@@ -432,6 +432,9 @@ export const AuthProvider = ({ children }) => {
                 setDevAuthBootstrapping(false);
               }
               return;
+            }
+            if (liveSelf.role === 'student' && liveSelf.familyId) {
+              liveSelfFamilyId = String(liveSelf.familyId).trim();
             }
             if (isMounted) {
               setAuthenticatedUser((prev) => (prev ? { ...prev, ...liveSelf } : liveSelf));
@@ -489,17 +492,77 @@ export const AuthProvider = ({ children }) => {
       } catch (err) {
         // Khi role bị khóa đọc toàn bộ `users` (VD: lesson_planner hoặc student), đọc danh bạ an toàn `staff_directory` (zero lương/PII)
         try {
-          const dirSnap = await getDocs(collection(db, 'staff_directory'));
-          if (!dirSnap.empty && isMounted) {
+          const [dirSnap, sibSnap] = await Promise.all([
+            getDocs(collection(db, 'staff_directory')).catch(() => null),
+            liveSelfFamilyId
+              ? getDocs(
+                query(
+                  collection(db, 'users'),
+                  where('role', '==', 'student'),
+                  where('familyId', '==', liveSelfFamilyId)
+                )
+              ).catch(() => null)
+              : Promise.resolve(null),
+          ]);
+          const siblingMap = new Map();
+          if (sibSnap && !sibSnap.empty) {
+            sibSnap.docs.forEach((sd) => {
+              const sData = { ...sd.data(), firestoreDocId: sd.id };
+              if (!sData.isDeleted && String(sData.status || 'active').toLowerCase() !== 'deleted') {
+                siblingMap.set(String(sData.id || sData.code || sd.id).toUpperCase(), sData);
+              }
+            });
+          }
+
+          if (dirSnap && !dirSnap.empty && isMounted) {
             const safeUsers = dirSnap.docs
-              .map((d) => ({ ...d.data(), firestoreDocId: d.id }))
+              .map((d) => {
+                const base = { ...d.data(), firestoreDocId: d.id };
+                const sibFull = siblingMap.get(String(base.id || base.code || d.id).toUpperCase());
+                return sibFull ? { ...base, ...sibFull } : base;
+              })
               .filter((u) => !u.isDeleted && u.status !== 'deleted');
+            // Guard BG-20261211-05: Bổ sung anh/chị/em cùng familyId nếu chưa xuất hiện trong staff_directory
+            siblingMap.forEach((sibVal, sibKey) => {
+              if (!safeUsers.some((u) => String(u.id || u.code || '').toUpperCase() === sibKey)) {
+                safeUsers.push(sibVal);
+              }
+            });
             if (safeUsers.length > 0) {
               setAllSystemUsers(safeUsers);
+              const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+              const ssoUidFallback = urlParams ? urlParams.get('sso_uid') : null;
+              const targetFallbackId = ssoUidFallback || localStorage.getItem(STORAGE_AUTH_USER_KEY);
+              if (targetFallbackId) {
+                const matchedSafe = safeUsers.find(
+                  (u) => (u.id || u.code || '').toUpperCase() === String(targetFallbackId).toUpperCase()
+                );
+                if (matchedSafe) {
+                  setAuthenticatedUser((prev) => {
+                    const prevId = String(prev?.id || prev?.code || '').toUpperCase();
+                    if (prev && prevId === String(targetFallbackId).toUpperCase()) {
+                      return { ...matchedSafe, ...prev };
+                    }
+                    return matchedSafe;
+                  });
+                  localStorage.setItem(STORAGE_AUTH_USER_KEY, matchedSafe.id || matchedSafe.code);
+                }
+              }
             }
+          } else if (siblingMap.size > 0 && isMounted) {
+            setAllSystemUsers(Array.from(siblingMap.values()));
           }
         } catch { }
         console.warn('[AuthProvider] Chuyển sang danh bạ an toàn staff_directory:', err.message);
+      } finally {
+        // Guard BG-20261211-04: Luôn dọn sạch ?sso_uid khỏi URL cho mọi Role (kể cả lesson_planner / student không đọc toàn bộ users)
+        try {
+          if (typeof window !== 'undefined' && window.location.search.includes('sso_uid=')) {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('sso_uid');
+            window.history.replaceState({}, document.title, url.pathname + url.search);
+          }
+        } catch { }
       }
     };
     syncFirestoreUsers();

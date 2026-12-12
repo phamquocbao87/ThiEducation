@@ -89,7 +89,7 @@ export const useCoursesController = () => {
             localStorage.removeItem('lak_erp_classes');
             localStorage.removeItem('lak_erp_timetable');
             localStorage.removeItem('lak_erp_courses');
-          } catch {}
+          } catch { }
         }
       } catch (err) {
         console.error('Error fetching courses/classes from Firestore:', err);
@@ -334,12 +334,12 @@ export const useCoursesController = () => {
       customTeacher ||
       (currentUser?.role === 'teacher' && currentTeacherId
         ? {
-            ...(matchedTeacher || {}),
-            id: currentTeacherId,
-            name: currentUser.name || matchedTeacher?.name || currentTeacherId,
-            englishName: currentUser.englishName || matchedTeacher?.englishName || currentUser.name,
-            email: currentUser.email || matchedTeacher?.email || '',
-          }
+          ...(matchedTeacher || {}),
+          id: currentTeacherId,
+          name: currentUser.name || matchedTeacher?.name || currentTeacherId,
+          englishName: currentUser.englishName || matchedTeacher?.englishName || currentUser.name,
+          email: currentUser.email || matchedTeacher?.email || '',
+        }
         : matchedTeacher);
 
     if (!teacherActor || !teacherActor.id) {
@@ -379,7 +379,14 @@ export const useCoursesController = () => {
       return;
     }
 
-    await syncUpdatedClasses(updatedClasses, classId);
+    // Guard BG-20261211-06: Khi Học viên gửi yêu cầu tự đăng ký lớp, chỉ cập nhật đúng ['pendingStudentRequests', 'updatedAt']
+    setClasses(updatedClasses);
+    const updatedTargetCls = updatedClasses.find((c) => c.id === classId);
+    if (updatedTargetCls && currentUser?.role === 'student') {
+      await ClassService.saveStudentPendingEnrollment(classId, updatedTargetCls.pendingStudentRequests || []);
+    } else {
+      await syncUpdatedClasses(updatedClasses, classId);
+    }
 
     // Gửi thông báo đến Giáo vụ và Admin
     try {
@@ -513,12 +520,12 @@ export const useCoursesController = () => {
       customStudent ||
       (currentUser?.role === 'student' && currentStudentId
         ? {
-            ...(matchedStudent || {}),
-            id: currentStudentId,
-            name: currentUser.name || matchedStudent?.name || currentStudentId,
-            englishName: currentUser.englishName || matchedStudent?.englishName || currentUser.name,
-            email: currentUser.email || matchedStudent?.email || '',
-          }
+          ...(matchedStudent || {}),
+          id: currentStudentId,
+          name: currentUser.name || matchedStudent?.name || currentStudentId,
+          englishName: currentUser.englishName || matchedStudent?.englishName || currentUser.name,
+          email: currentUser.email || matchedStudent?.email || '',
+        }
         : matchedStudent);
 
     if (!studentActor || !studentActor.id) {
@@ -581,7 +588,14 @@ export const useCoursesController = () => {
       return;
     }
 
-    await syncUpdatedClasses(updatedClasses, classId);
+    // Guard BG-20261211-06: Khi Học viên gửi yêu cầu tự đăng ký lớp, chỉ cập nhật đúng ['pendingStudentRequests', 'updatedAt']
+    setClasses(updatedClasses);
+    const updatedTargetCls = updatedClasses.find((c) => c.id === classId);
+    if (updatedTargetCls && currentUser?.role === 'student') {
+      await ClassService.saveStudentPendingEnrollment(classId, updatedTargetCls.pendingStudentRequests || []);
+    } else {
+      await syncUpdatedClasses(updatedClasses, classId);
+    }
 
     // Gửi thông báo đến Giáo vụ, Giám đốc và Admin với đúng định danh Học viên đăng ký
     const studentLabel = studentActor.email
@@ -793,7 +807,7 @@ export const useCoursesController = () => {
       localStorage.removeItem('lak_erp_courses');
       localStorage.removeItem('lak_erp_classes');
       localStorage.removeItem('lak_erp_timetable');
-    } catch {}
+    } catch { }
     message.success(
       isEnglish
         ? 'All course and class local cache cleared!'

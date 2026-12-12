@@ -271,10 +271,10 @@ export const LessonPlanEditorModal = ({
           : [],
         ...(canImportHub
           ? {
-              attachedHubActivities: Array.isArray(effectivePreviousPlan.attachedHubActivities)
-                ? effectivePreviousPlan.attachedHubActivities
-                : [],
-            }
+            attachedHubActivities: Array.isArray(effectivePreviousPlan.attachedHubActivities)
+              ? effectivePreviousPlan.attachedHubActivities
+              : [],
+          }
           : {}),
       });
     }
@@ -305,10 +305,10 @@ export const LessonPlanEditorModal = ({
       attachedMaterials: Array.isArray(tpl.attachedMaterials) ? tpl.attachedMaterials : [],
       ...(canImportHub
         ? {
-            attachedHubActivities: Array.isArray(tpl.attachedHubActivities)
-              ? tpl.attachedHubActivities
-              : [],
-          }
+          attachedHubActivities: Array.isArray(tpl.attachedHubActivities)
+            ? tpl.attachedHubActivities
+            : [],
+        }
         : {}),
     });
     setVaultPickerOpen(false);
@@ -338,15 +338,15 @@ export const LessonPlanEditorModal = ({
 
     const cleanedMaterials = Array.isArray(values.attachedMaterials)
       ? values.attachedMaterials
-          .filter((m) => m && m.id && m.title)
-          .map((m) => ({
-            id: String(m.id).trim(),
-            title: String(m.title).trim(),
-            type: String(m.type || 'PDF').trim(),
-            url: String(m.url || '').trim(),
-            matchScope: String(m.matchScope || 'CLASS').trim(),
-            pageLocation: String(m.pageLocation || '').trim(),
-          }))
+        .filter((m) => m && m.id && m.title)
+        .map((m) => ({
+          id: String(m.id).trim(),
+          title: String(m.title).trim(),
+          type: String(m.type || 'PDF').trim(),
+          url: String(m.url || '').trim(),
+          matchScope: String(m.matchScope || 'CLASS').trim(),
+          pageLocation: String(m.pageLocation || '').trim(),
+        }))
       : [];
 
     const payload = {
