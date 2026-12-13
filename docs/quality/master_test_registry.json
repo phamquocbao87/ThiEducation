@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-12T01:44:04.874Z",
+  "updatedAt": "2026-12-13T04:22:01.856Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -733,6 +733,16 @@
       "title": "Full-Flow Giai đoạn 0 & 10: Quét đủ 15 Routes × 5 Màn hình (1440/1366/1024/768/390px) & Song ngữ EN/VI + Kịch bản 21 Tài khoản",
       "assertionSummary": "DIR505/ADM001 (EN) & HV555 (VI) quét đủ routes trên Desktop/Tablet/Mobile đạt Zero Overflow-X, 0 raw i18n keys; xác thực kịch bản Write E2E 21 tài khoản qc_full_system_multi_role_real_ops_e2e.py sẵn sàng",
       "addedAt": "2026-12-12"
+    },
+    {
+      "id": "FB-20261213-02",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/fb_20261213_lesson_vault_pack_edit_delete.spec.md",
+      "role": "admin,director,academic,lesson_planner,teacher,accountant,student",
+      "route": "/classroom/:classId,/lesson-plans",
+      "title": "Inline Edit & Delete Lesson Plan Templates in Bulk Apply Pack & Vault Picker + CEL-Safe Rules",
+      "assertionSummary": "BulkApplyLessonVaultModal and LessonPlanVaultPickerModal display Official/Personal badges and Edit/Delete actions strictly matching 7-role RBAC (Teacher own PERSONAL only, Manager/LP all), preserve checkbox state, zIndex=1200 form, 0ms preview update, F5 persistence, Mobile 390px Zero Overflow-X, and CEL-safe firestore.rules",
+      "addedAt": "2026-12-13"
     }
   ]
 }

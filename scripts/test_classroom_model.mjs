@@ -14,7 +14,11 @@ import {
   classroomSessionId,
   currentAttendance,
 } from '../src/shared/models/classroom.model.js';
-import { findClassSession } from '../src/shared/utils/classSessionUtils.js';
+import {
+  evaluateSessionFeedbackCompleteness,
+  findClassSession,
+  mergeSessionEvaluationDocs,
+} from '../src/shared/utils/classSessionUtils.js';
 import { PermissionService } from '../src/core/services/PermissionService.js';
 
 const now = Date.parse('2026-11-13T11:00:00Z');
@@ -298,4 +302,51 @@ assert.equal(PermissionService.canAccessRoutePath('student', '/classroom/X').all
 assert.equal(PermissionService.canAccessRoutePath('accountant', '/classroom/X').allowed, false);
 assert.equal(PermissionService.canAccessRoutePath(null, '/classroom/X').allowed, false);
 
-console.log('PASS classroom model: presence, attentionFlags, teacherCheckIn (Hybrid), reset by session, boundary validation, role permissions');
+// BG-20261213-01: Historical attendance snapshot completeness (mid-course students must not cause false Missing on past sessions)
+const historicalSessionDoc = {
+  id: 'LIVE_LH007_1796818800000',
+  presence: { S1: 'ONLINE', S2: 'ONLINE', S3: 'OFFLINE' },
+  roster: [
+    { id: 'S1', name: 'Student 1', present: true },
+    { id: 'S2', name: 'Student 2', present: true },
+    { id: 'S3', name: 'Student 3', present: false },
+  ],
+  studentEvaluations: {
+    S1: { stars: 5, comment: '<p>Great work!</p>' },
+    S2: { stars: 4, comment: '<p>Good effort!</p>' },
+  },
+};
+const currentExpandedRoster = ['S1', 'S2', 'S3', 'S_NEW_MID_COURSE', 'S_NEW_TODAY'];
+const historicalComp = evaluateSessionFeedbackCompleteness(historicalSessionDoc, currentExpandedRoster);
+assert.equal(historicalComp.requiredCount, 2, 'Only S1 & S2 attended; S3 was OFFLINE; new students joined later');
+assert.equal(historicalComp.completedCount, 2);
+assert.equal(historicalComp.missingCount, 0);
+assert.equal(historicalComp.isComplete, true);
+
+// Empty-comment entry saved for a mid-course student must NOT break historical session completeness
+const historicalWithEmptyMidCourse = {
+  ...historicalSessionDoc,
+  studentEvaluations: {
+    ...historicalSessionDoc.studentEvaluations,
+    S_NEW_MID_COURSE: { stars: 5, comment: '' },
+  },
+};
+const compWithEmptyMid = evaluateSessionFeedbackCompleteness(historicalWithEmptyMidCourse, currentExpandedRoster);
+assert.equal(compWithEmptyMid.requiredCount, 2);
+assert.equal(compWithEmptyMid.completedCount, 2);
+assert.equal(compWithEmptyMid.isComplete, true);
+
+// When session has NO historical attendance snapshot yet, fallback to current class rosterIds
+const noSnapshotComp = evaluateSessionFeedbackCompleteness(null, currentExpandedRoster);
+assert.equal(noSnapshotComp.requiredCount, 5);
+assert.equal(noSnapshotComp.completedCount, 0);
+assert.equal(noSnapshotComp.isComplete, false);
+
+// mergeSessionEvaluationDocs preserves historical roster when incoming doc omits roster
+const mergedWithRoster = mergeSessionEvaluationDocs(historicalSessionDoc, {
+  id: 'LIVE_LH007_1796818800000',
+  updatedAt: '2026-12-13T04:00:00.000Z',
+});
+assert.equal(mergedWithRoster.roster?.length, 3);
+
+console.log('PASS classroom model: presence, attentionFlags, teacherCheckIn (Hybrid), reset by session, boundary validation, role permissions, BG-20261213-01 historical completeness');

@@ -125,8 +125,9 @@ export class LessonPlanVaultService extends BaseModuleService {
     const docsMap = new Map();
 
     if (role === 'teacher') {
-      const [officialSnap, personalSnap] = await Promise.all([
+      const [officialSnap, sharedSnap, personalSnap] = await Promise.all([
         getDocs(query(colRef, where('templateScope', '==', TEMPLATE_SCOPES.OFFICIAL))).catch(() => ({ docs: [] })),
+        getDocs(query(colRef, where('templateScope', '==', TEMPLATE_SCOPES.SHARED))).catch(() => ({ docs: [] })),
         actorId
           ? getDocs(
               query(
@@ -138,6 +139,7 @@ export class LessonPlanVaultService extends BaseModuleService {
           : Promise.resolve({ docs: [] }),
       ]);
       officialSnap.docs.forEach((d) => docsMap.set(d.id, { ...d.data(), id: d.id }));
+      sharedSnap.docs.forEach((d) => docsMap.set(d.id, { ...d.data(), id: d.id }));
       personalSnap.docs.forEach((d) => docsMap.set(d.id, { ...d.data(), id: d.id }));
     } else {
       const allSnap = await getDocs(colRef);
@@ -174,7 +176,11 @@ export class LessonPlanVaultService extends BaseModuleService {
 
       if (existing && role === 'teacher') {
         const actorId = String(actor?.id || actor?.userId || '').trim();
-        if (existing.templateScope !== TEMPLATE_SCOPES.PERSONAL || String(existing.ownerTeacherId || '') !== actorId) {
+        const isTeacherOwned =
+          (existing.templateScope === TEMPLATE_SCOPES.PERSONAL ||
+            existing.templateScope === TEMPLATE_SCOPES.SHARED) &&
+          String(existing.ownerTeacherId || '') === actorId;
+        if (!isTeacherOwned) {
           throw new Error('FORBIDDEN_OFFICIAL_TEMPLATE_EDIT');
         }
       }
@@ -220,6 +226,46 @@ export class LessonPlanVaultService extends BaseModuleService {
   }
 
   /**
+   * Chia sẻ 1 mẫu Cá Nhân (`PERSONAL`) thành Dùng Chung Cấp Độ (`SHARED`) để các cô dạy cùng cấp độ áp sang lớp mình được
+   * (Vẫn giữ nguyên `ownerTeacherId` để chỉ tác giả hoặc Quản lý/Lesson Planner mới được Sửa/Xóa)
+   */
+  static async shareTemplateToLevel(templateId, actor = {}) {
+    const role = String(actor?.role || '').trim().toLowerCase();
+    if (!canAccessLessonVault(role)) {
+      throw new Error('FORBIDDEN_SHARE_TEMPLATE');
+    }
+    await this._ensureAuthReady();
+    const docRef = doc(db, this.COLLECTION_NAME, String(templateId));
+    const actorId = String(actor?.id || actor?.userId || '').trim();
+
+    return runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      if (!snap.exists()) throw new Error('TEMPLATE_NOT_FOUND');
+      const existing = { ...snap.data(), id: snap.id };
+
+      if (
+        role === 'teacher' &&
+        (existing.templateScope !== TEMPLATE_SCOPES.PERSONAL ||
+          String(existing.ownerTeacherId || '') !== actorId)
+      ) {
+        throw new Error('FORBIDDEN_SHARE_TEMPLATE');
+      }
+
+      const nowIso = new Date().toISOString();
+      const next = stripUndefinedDeep({
+        ...existing,
+        templateScope: TEMPLATE_SCOPES.SHARED,
+        sharedBy: actorId || 'USER',
+        sharedAt: nowIso,
+        version: Math.max(1, (Number(existing.version) || 1) + 1),
+        updatedAt: nowIso,
+      });
+      tx.set(docRef, next);
+      return next;
+    });
+  }
+
+  /**
    * Xóa mềm Mẫu Giáo Án (`isDeleted: true` — bảo toàn trạng thái qua F5, không sống lại)
    */
   static async softDeleteTemplate(templateId, actor = {}) {
@@ -232,7 +278,11 @@ export class LessonPlanVaultService extends BaseModuleService {
     const existing = snap.data() || {};
     const actorId = String(actor?.id || actor?.userId || '').trim();
 
-    if (role === 'teacher' && (existing.templateScope !== TEMPLATE_SCOPES.PERSONAL || String(existing.ownerTeacherId) !== actorId)) {
+    const isTeacherOwned =
+      (existing.templateScope === TEMPLATE_SCOPES.PERSONAL ||
+        existing.templateScope === TEMPLATE_SCOPES.SHARED) &&
+      String(existing.ownerTeacherId || '') === actorId;
+    if (role === 'teacher' && !isTeacherOwned) {
       throw new Error('FORBIDDEN_DELETE_OFFICIAL');
     }
 

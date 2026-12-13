@@ -33,7 +33,7 @@ import {
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { FormattedText } from '../../../shared/components/controls';
-import { normalizeSessionDateKey } from '../../../shared/utils/classSessionUtils';
+import { normalizeSessionDateKey, stripFeedbackHtml } from '../../../shared/utils/classSessionUtils';
 import { ClassroomService } from '../services/ClassroomService';
 
 const { Text, Title, Paragraph } = Typography;
@@ -152,8 +152,11 @@ export const EvaluationHistoryDrawer = ({
       });
     });
 
-    // B. Nếu buổi hiện tại có dữ liệu đánh giá mà chưa nằm trong Firestore docs
-    if (currentSessionId && !seenIds.has(currentSessionId) && Object.keys(currentEvaluations || {}).length > 0) {
+    // B. Nếu buổi hiện tại thực sự có dữ liệu đánh giá (comment khác rỗng hoặc đã có evaluatedAt) mà chưa nằm trong Firestore docs
+    const hasRealCurrentEvaluations = Object.values(currentEvaluations || {}).some(
+      (ev) => ev && (Boolean(ev.evaluatedAt) || stripFeedbackHtml(ev.comment).length > 0)
+    );
+    if (currentSessionId && !seenIds.has(currentSessionId) && hasRealCurrentEvaluations) {
       const currentStudentsList = roster.map((s) => {
         const evalData = currentEvaluations[s.id] || {};
         return {

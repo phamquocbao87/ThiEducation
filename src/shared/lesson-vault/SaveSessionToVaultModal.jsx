@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Col, Form, Input, InputNumber, Modal, Radio, Row, Select, Typography, message } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -6,6 +6,7 @@ import { LessonPlanVaultService } from './LessonPlanVaultService';
 import {
   buildShortTemplateCode,
   canManageOfficialTemplates,
+  findDuplicateCodeTemplates,
   normalizeVaultLevelCode,
   parseUnitWeekLessonNumbers,
   TEMPLATE_SCOPES,
@@ -30,9 +31,39 @@ export function SaveSessionToVaultModal({
   const isMobile = useIsMobile();
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
+  const [existingTemplates, setExistingTemplates] = useState([]);
   const userEditedRef = React.useRef(false);
-  const latestContextRef = React.useRef({ cls, planData });
-  latestContextRef.current = { cls, planData };
+  const latestContextRef = React.useRef({ cls, planData, currentUser });
+  latestContextRef.current = { cls, planData, currentUser };
+
+  const watchedLevel = Form.useWatch('curriculumLevel', form);
+  const watchedCode = Form.useWatch('code', form);
+  const duplicateMatches = useMemo(
+    () =>
+      open
+        ? findDuplicateCodeTemplates(existingTemplates, {
+            curriculumLevel: watchedLevel,
+            code: watchedCode,
+          })
+        : [],
+    [open, existingTemplates, watchedLevel, watchedCode]
+  );
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let mounted = true;
+    const { cls: curCls, currentUser: curUser } = latestContextRef.current;
+    LessonPlanVaultService.listTemplates(curUser, { classes: curCls ? [curCls] : null })
+      .then((list) => {
+        if (mounted) setExistingTemplates(list || []);
+      })
+      .catch(() => {
+        if (mounted) setExistingTemplates([]);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [open]);
 
   const userRole = String(currentUser?.role || '').trim().toLowerCase();
   const canCreateOfficial = canManageOfficialTemplates(userRole);
@@ -110,7 +141,11 @@ export function SaveSessionToVaultModal({
           ...planData,
           id: undefined, // Tạo mới bản ghi mẫu độc lập
           curriculumLevel: values.curriculumLevel,
-          templateScope: canCreateOfficial ? values.templateScope : TEMPLATE_SCOPES.PERSONAL,
+          templateScope: canCreateOfficial
+            ? values.templateScope || TEMPLATE_SCOPES.OFFICIAL
+            : values.templateScope === TEMPLATE_SCOPES.SHARED
+            ? TEMPLATE_SCOPES.SHARED
+            : TEMPLATE_SCOPES.PERSONAL,
           unitNumber: values.unitNumber,
           weekNumber: values.weekNumber,
           lessonNumber: values.lessonNumber,
@@ -175,7 +210,7 @@ export function SaveSessionToVaultModal({
       <Alert
         type="info"
         showIcon
-        style={{ marginBottom: 14, borderRadius: 8 }}
+        style={{ marginBottom: duplicateMatches.length > 0 ? 8 : 14, borderRadius: 8 }}
         message={
           canCreateOfficial
             ? isEnglish
@@ -186,6 +221,20 @@ export function SaveSessionToVaultModal({
             : 'Giáo án này sẽ được lưu vào mục "Mẫu Cá Nhân Của Tôi" để Thầy/Cô tái sử dụng nhanh cho các lớp mình dạy.'
         }
       />
+
+      {duplicateMatches.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          data-testid="alert-save-vault-duplicate-code"
+          style={{ marginBottom: 14, borderRadius: 8 }}
+          message={
+            isEnglish
+              ? `Code "${watchedCode}" already exists in Vault (${duplicateMatches.length} template${duplicateMatches.length > 1 ? 's' : ''}). Saving will create another entry unless you edit the existing one.`
+              : `Mã "${watchedCode}" đã tồn tại trong Kho (${duplicateMatches.length} mẫu). Lưu mới sẽ tạo thêm bản ghi — bạn có thể đổi mã hoặc sửa trực tiếp mẫu cũ trong Bulk Apply Pack / Kho Mẫu.`
+          }
+        />
+      )}
 
       <Form
         form={form}
@@ -276,23 +325,28 @@ export function SaveSessionToVaultModal({
           <Input.TextArea autoSize={{ minRows: 2, maxRows: 3 }} style={{ borderRadius: 8 }} />
         </Form.Item>
 
-        {canCreateOfficial ? (
-          <Form.Item
-            name="templateScope"
-            label={isEnglish ? 'Library Scope' : 'Phạm Vi Lưu Trữ Trong Kho'}
-          >
-            <Radio.Group>
+        <Form.Item
+          name="templateScope"
+          label={isEnglish ? 'Sharing Scope' : 'Phạm Vi Chia Sẻ Trong Kho'}
+        >
+          <Radio.Group data-testid="radio-save-vault-scope">
+            {canCreateOfficial && (
               <Radio value={TEMPLATE_SCOPES.OFFICIAL}>
                 <Text strong>
-                  {isEnglish ? '🏛️ Official School-Wide Template' : '🏛️ Mẫu Chuẩn Toàn Trung Tâm'}
+                  {isEnglish ? '🏛️ Official School-Wide' : '🏛️ Mẫu Chuẩn Toàn Trung Tâm'}
                 </Text>
               </Radio>
-              <Radio value={TEMPLATE_SCOPES.PERSONAL}>
-                {isEnglish ? '👤 Personal Draft Template' : '👤 Mẫu Cá Nhân Riêng'}
-              </Radio>
-            </Radio.Group>
-          </Form.Item>
-        ) : null}
+            )}
+            <Radio value={TEMPLATE_SCOPES.SHARED}>
+              <Text strong={!canCreateOfficial}>
+                {isEnglish ? '🌐 Shared (Same Level — All teachers)' : '🌐 Dùng chung cấp độ (Mọi GV cùng cấp)'}
+              </Text>
+            </Radio>
+            <Radio value={TEMPLATE_SCOPES.PERSONAL}>
+              {isEnglish ? '👤 Personal Only' : '👤 Mẫu Cá Nhân Riêng'}
+            </Radio>
+          </Radio.Group>
+        </Form.Item>
       </Form>
     </Modal>
   );

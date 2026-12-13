@@ -4,6 +4,7 @@ import { matchLikeSearch } from '../utils/searchUtils.js';
 
 export const TEMPLATE_SCOPES = Object.freeze({
   OFFICIAL: 'OFFICIAL',
+  SHARED: 'SHARED',
   PERSONAL: 'PERSONAL',
 });
 
@@ -32,6 +33,74 @@ export function canManageOfficialTemplates(role) {
 
 export function canAccessLessonVault(role) {
   return VAULT_READER_ROLES.includes(String(role || '').trim().toLowerCase());
+}
+
+/**
+ * Kiểm tra actor hiện tại có quyền Sửa / Xóa một bản ghi mẫu cụ thể hay không
+ * Khớp 1-to-1 với `firestore.rules` (/lesson_plan_templates/{templateId}):
+ * - admin / director / academic / lesson_planner: mọi mẫu OFFICIAL & PERSONAL
+ * - teacher: CHỈ mẫu PERSONAL do chính giáo viên đó tạo (`ownerTeacherId === actorId`)
+ * - student / accountant: luôn false
+ */
+export function canEditOrDeleteTemplate(template, actor = {}) {
+  if (!template || typeof template !== 'object') return false;
+  const role = String(actor?.role || '').trim().toLowerCase();
+  if (!canAccessLessonVault(role)) return false;
+  if (canManageOfficialTemplates(role)) return true;
+  if (role === 'teacher') {
+    const actorId = String(actor?.id || actor?.userId || actor?.code || '').trim();
+    const ownerId = String(template.ownerTeacherId || '').trim();
+    const scope = String(template.templateScope || '').toUpperCase();
+    return (
+      Boolean(actorId) &&
+      (scope === TEMPLATE_SCOPES.PERSONAL || scope === TEMPLATE_SCOPES.SHARED) &&
+      ownerId === actorId
+    );
+  }
+  return false;
+}
+
+/**
+ * Kiểm tra actor có thể nâng cấp chia sẻ mẫu hay không:
+ * - Manager / Lesson Planner: 'PROMOTE_OFFICIAL' (nếu mẫu chưa phải OFFICIAL)
+ * - Teacher (chủ sở hữu mẫu PERSONAL): 'SHARE_LEVEL' (chia sẻ cho các cô dạy cùng cấp độ)
+ */
+export function canShareOrPromoteTemplate(template, actor = {}) {
+  if (!template || typeof template !== 'object') return null;
+  const role = String(actor?.role || '').trim().toLowerCase();
+  const scope = String(template.templateScope || TEMPLATE_SCOPES.OFFICIAL).toUpperCase();
+  if (canManageOfficialTemplates(role)) {
+    return scope !== TEMPLATE_SCOPES.OFFICIAL ? 'PROMOTE_OFFICIAL' : null;
+  }
+  if (role === 'teacher') {
+    const actorId = String(actor?.id || actor?.userId || actor?.code || '').trim();
+    const ownerId = String(template.ownerTeacherId || '').trim();
+    if (Boolean(actorId) && scope === TEMPLATE_SCOPES.PERSONAL && ownerId === actorId) {
+      return 'SHARE_LEVEL';
+    }
+  }
+  return null;
+}
+
+/**
+ * Tìm các mẫu hiện có trùng `curriculumLevel` + `code` (cảnh báo mềm tránh tạo trùng G5-U1W1-L1 x2)
+ */
+export function findDuplicateCodeTemplates(
+  templates = [],
+  { curriculumLevel = '', code = '', excludeId = '' } = {}
+) {
+  const normCode = String(code || '').trim().toUpperCase();
+  if (!normCode) return [];
+  const normLvl = normalizeVaultLevelCode(curriculumLevel);
+  const skipId = String(excludeId || '').trim();
+
+  return (templates || []).filter((tpl) => {
+    if (!tpl || tpl.isDeleted) return false;
+    if (skipId && String(tpl.id || '') === skipId) return false;
+    const tplCode = String(tpl.code || '').trim().toUpperCase();
+    const tplLvl = normalizeVaultLevelCode(tpl.curriculumLevel);
+    return tplCode === normCode && tplLvl === normLvl;
+  });
 }
 
 /**
@@ -191,17 +260,22 @@ export function buildTemplateRecord(input = {}, actor = {}, existing = null, now
   const actorId = String(actor?.id || actor?.userId || '').trim();
   const actorName = String(actor?.englishName || actor?.name || actorId || 'Staff').trim();
 
-  // Cưỡng chế bảo mật RBAC: Giáo viên chỉ được tạo/cập nhật PERSONAL của chính mình
+  // Cưỡng chế bảo mật RBAC:
+  // - Giáo viên chỉ được tạo/cập nhật PERSONAL hoặc SHARED (dùng chung cấp độ) của chính mình, TUYỆT ĐỐI không được giả mạo OFFICIAL
   const requestedScope = String(input.templateScope || existing?.templateScope || TEMPLATE_SCOPES.OFFICIAL).toUpperCase();
   const templateScope =
     role === 'teacher'
-      ? TEMPLATE_SCOPES.PERSONAL
+      ? requestedScope === TEMPLATE_SCOPES.SHARED
+        ? TEMPLATE_SCOPES.SHARED
+        : TEMPLATE_SCOPES.PERSONAL
       : requestedScope === TEMPLATE_SCOPES.PERSONAL
       ? TEMPLATE_SCOPES.PERSONAL
+      : requestedScope === TEMPLATE_SCOPES.SHARED
+      ? TEMPLATE_SCOPES.SHARED
       : TEMPLATE_SCOPES.OFFICIAL;
 
   const ownerTeacherId =
-    templateScope === TEMPLATE_SCOPES.PERSONAL
+    templateScope === TEMPLATE_SCOPES.PERSONAL || templateScope === TEMPLATE_SCOPES.SHARED
       ? String(role === 'teacher' ? actorId : input.ownerTeacherId || existing?.ownerTeacherId || actorId).trim()
       : '';
 
@@ -320,8 +394,10 @@ export function sortTemplatesPedagogically(templates = []) {
     const lvlB = getVaultLevelMeta(b?.curriculumLevel, true).order;
     if (lvlA !== lvlB) return lvlA - lvlB;
 
-    const scopeWeightA = a?.templateScope === TEMPLATE_SCOPES.PERSONAL ? 1 : 0;
-    const scopeWeightB = b?.templateScope === TEMPLATE_SCOPES.PERSONAL ? 1 : 0;
+    const scopeWeight = (sc) =>
+      sc === TEMPLATE_SCOPES.OFFICIAL ? 0 : sc === TEMPLATE_SCOPES.SHARED ? 1 : 2;
+    const scopeWeightA = scopeWeight(a?.templateScope);
+    const scopeWeightB = scopeWeight(b?.templateScope);
     if (scopeWeightA !== scopeWeightB) return scopeWeightA - scopeWeightB;
 
     const uDiff = (Number(a?.unitNumber) || 1) - (Number(b?.unitNumber) || 1);
@@ -362,6 +438,9 @@ export function filterTemplatesForActor(templates = [], actor = {}, teacherAllow
         if (tpl.templateScope === TEMPLATE_SCOPES.PERSONAL) {
           return String(tpl.ownerTeacherId || '') === actorId;
         }
+        if (tpl.templateScope === TEMPLATE_SCOPES.SHARED && String(tpl.ownerTeacherId || '') === actorId) {
+          return true;
+        }
         if (allowedSet && allowedSet.size > 0) {
           const normTplLvl = normalizeVaultLevelCode(tpl.curriculumLevel);
           return normTplLvl === 'GENERAL' || allowedSet.has(normTplLvl);
@@ -389,6 +468,9 @@ export function filterTemplatesByCriteria(
       return false;
     }
     if (scopeFilter === TEMPLATE_SCOPES.OFFICIAL && tpl.templateScope !== TEMPLATE_SCOPES.OFFICIAL) {
+      return false;
+    }
+    if (scopeFilter === TEMPLATE_SCOPES.SHARED && tpl.templateScope !== TEMPLATE_SCOPES.SHARED) {
       return false;
     }
     if (scopeFilter === TEMPLATE_SCOPES.PERSONAL) {

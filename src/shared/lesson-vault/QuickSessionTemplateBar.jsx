@@ -267,7 +267,11 @@ export function QuickSessionTemplateBar({
                   ? tpl.attachedMaterials.length
                   : 0;
                 const scopePrefix =
-                  tpl.templateScope === TEMPLATE_SCOPES.PERSONAL ? '👤 ' : '🏛️ ';
+                  tpl.templateScope === TEMPLATE_SCOPES.PERSONAL
+                    ? '👤 '
+                    : tpl.templateScope === TEMPLATE_SCOPES.SHARED
+                    ? '🌐 '
+                    : '🏛️ ';
                 const shortTitle = String(tpl.lessonTitle || '')
                   .replace(/\s+/g, ' ')
                   .slice(0, 72);

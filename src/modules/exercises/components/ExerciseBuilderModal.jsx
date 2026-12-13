@@ -360,6 +360,13 @@ export const ExerciseBuilderModal = ({
           <Row gutter={[12, 12]} align="top">
             <Col xs={24} lg={15}>
               <HubCatalogPickerPanel
+                defaultLevelFilter={
+                  isEditing && initialItem?.hubRef?.curriculumLevel
+                    ? initialItem.hubRef.curriculumLevel
+                    : preferredLevels.length === 1
+                      ? preferredLevels[0]
+                      : 'ALL'
+                }
                 selectedSkillId={selectedIds[0] || ''}
                 selectedSkillIds={selectedIds}
                 allowMultiSelect={!isEditing}

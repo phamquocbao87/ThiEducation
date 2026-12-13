@@ -70,6 +70,7 @@ export default function ClassroomPage() {
     sessionId: c.sessionId || c.record?.sessionId || undefined,
     updatedAt: c.record?.updatedAt || undefined,
     presence: c.presence,
+    roster: c.record?.roster || undefined,
     quickNotes: c.quickNotes,
     studentEvaluations: c.studentEvaluations,
     attentionFlags: c.attentionFlags,
@@ -80,7 +81,7 @@ export default function ClassroomPage() {
         timeZone: 'Asia/Ho_Chi_Minh',
       }).format(sessionStart)
       : sessionDate || undefined,
-  }), [c.record?.id, c.record?.sessionId, c.record?.updatedAt, c.sessionId, c.presence, c.quickNotes, c.studentEvaluations, c.attentionFlags, c.record?.unlockState, sessionStart, sessionDate, language]);
+  }), [c.record?.id, c.record?.sessionId, c.record?.updatedAt, c.record?.roster, c.sessionId, c.presence, c.quickNotes, c.studentEvaluations, c.attentionFlags, c.record?.unlockState, sessionStart, sessionDate, language]);
 
   const userRole = currentUser?.role || 'student';
   const currentStudentId = userRole === 'student' ? currentUser?.id : null;

@@ -36,7 +36,9 @@ Tuân thủ nghiêm ngặt [`.agents/rules/01_architecture_rules.md`](file:///Vo
   4. `hooks/use<Module>Controller.js` — Quản lý state, bất đồng bộ, chống mất dữ liệu đang gõ (`localEditsRef` $\ge 3.5\text{s}$).
      - **Chống kẹt `0` dòng khi đổi phiên / Cold-Start (`Auth Handoff Guard`):** Hàm `load()` bắt buộc chờ `firebaseAuthReady`, đưa `firebaseAuthUser?.uid` vào dependency array và dùng `Promise.allSettled` cho đa truy vấn.
   5. `services/<SubFeature>Service.js` — Mỗi tính năng con 1 Class riêng `extends BaseModuleService` (dùng Firestore `runTransaction` cho các thao tác đồng thời như cấp mã `LP001` hoặc lưu giáo án có kiểm tra xung đột `expectedUpdatedAt`).
+     - **Cấp mã nhân sự/học viên chống đè (`BG-20261211-03`):** Cấm suy ID bằng `count + 1`; bắt buộc dò `allocateUniqueUserCode` (gồm tiền tố `LP`) và kiểm tra `!existingSnap.exists()` bên trong `runTransaction`.
      - Mọi hàm đọc bắt buộc `await auth.authStateReady()` trước `getDocs`/`getDoc`; hàm `scope()` bắt buộc đối chiếu trường mã `*Id` (`assignedById`, `createdBy`, `teacherId`) với `user.id || user.code` (cấm chỉ so trường tên hiển thị).
+     - **Đa thiết bị & Dọn `?sso_uid=` (`BG-20261211-04/06/07`):** Mọi luồng đọc/cập nhật liên thiết bị (như đơn xin nghỉ `AbsenceRequestService`) bắt buộc lưu cả `studentId` và `userId`, kiểm tra `remoteExisting` từ `getDoc` nếu thiếu trong state local; `AuthContext` bắt buộc xóa `searchParams.delete('sso_uid')` trong khối `finally`.
   6. `components/<SubFeature>.jsx` — Mỗi tính năng con (Tab, FilterBar, Table, Modal, Drawer) là 1 Component riêng biệt.
 
 ---
@@ -50,13 +52,18 @@ Kiểm tra cả giao diện (`PermissionService.js`) **LẪN** tầng máy chủ
   - `lesson_planner`: Đọc/soạn giáo án mọi lớp, dùng kho tài liệu riêng tư (cấm Drive `anyone`) & trả lời Q&A; **cấm tuyệt đối** truy cập lương (`payrolls`), hợp đồng (`contracts`), học phí (`tuitions`) và PII trong `users` (chỉ tra tên hiển thị qua `staff_directory`).
   - `accountant` trên `/tuition-fees`: Chế độ **Đối soát `Read-Only` 100%** (xem công nợ, bảng kê & biên lai; khóa `403` mọi thao tác sửa phí/tick thu tiền — quyền thu & điều chỉnh học phí thuộc `admin`, `director`, `academic`). Chi tiết tại [`.agents/rules/09_tuition_accrual_and_billing_invariants.md`](file:///Volumes/DATA/projects/ThiEducation/.agents/rules/09_tuition_accrual_and_billing_invariants.md).
   - `firestore.rules`: Đảm bảo mọi collection đang dùng trong toàn bộ ERP đều được khai báo quyền đúng cho 7 Roles để không gây lỗi hồi quy `403 PERMISSION_DENIED` trên các module cũ!
+  - **Chống tràn trần `1.000` biểu thức CEL & Kiểm tra O(1) (`BG-20261211-02/05/06`):**
+    - Trong rule đã gọi `isActive()` ở đầu, dùng `activeRole()` và `activeUserId()` (`3` AST nodes) thay vì gọi lặp `isAdmin()/isDirector()/isAcademic()/isTeacher()/myUserId()`; kiểm tra PNG Base64 bằng `.size()` + prefix `field[0:32]` thay vì regex `.matches()`.
+    - **Switch-Child `familyId` (`BG-20261211-05`):** Không lộ `familyId` sang `staff_directory`; cấp quyền `activeStudentFamilyId()` trên `/users/{userId}` và client dùng truy vấn lọc `where('role', '==', 'student'), where('familyId', '==', familyId)`.
+    - **Ghi danh phía Học viên (`BG-20261211-06`):** Tách hàm `saveStudentPendingEnrollment` chỉ cập nhật đúng `['pendingStudentRequests', 'updatedAt']` khớp rule `/classes/{classId}` của `student`.
+    - Khi đẩy rule lên sandbox DEV, bắt buộc truyền cờ rõ ràng: `node scripts/restore_dev_firestore_rules.mjs --rules-file firestore.rules`.
 
 ---
 
 ## Bước 4: Chuẩn Hóa UI/UX Song Ngữ VI-EN, Giờ Mỹ 12h & Mobile-First (`Rule 03` & `Rule 07`)
 - **Song ngữ 100% (`useLanguage`):** Khi chuyển sang `EN`, không được sót bất kỳ nhãn tiếng Việt cứng nào.
-- **Định dạng giờ chuẩn Mỹ 12h:** Luôn dùng `formatTimeRange12h` / `formatScheduleForViewer` (`7:00 - 9:10pm`) kèm `whiteSpace: 'nowrap'` chống rớt dòng chữ `pm`.
-- **Responsive Kép:** Desktop (`1366×850`) và Mobile (`390×844`) đạt `scrollWidth <= innerWidth` (`Zero Overflow-X`), nút bấm trên Mobile cao $\ge 40\text{px}$, Modal/Drawer co giãn `width={isMobile ? 'calc(100vw - 24px)' : ...}`.
+- **Định dạng giờ chuẩn Mỹ 12h:** Luôn dùng `formatTimeRange12h` / `formatScheduleForViewer` (`7:00 - 9:10pm`) kèm `whiteSpace: 'nowrap'` chống rớt dòng chữ `pm`. Regex kiểm tra cấm giờ 24h trên chuỗi có giây bắt buộc dùng negative lookbehind `(?<!:)\b(?:1[3-9]|2[0-3]):[0-5]\d\b` để không bắt nhầm `:phút:giây`.
+- **Responsive 5 Màn Hình (`1440 / 1366 / 1024 / 768 / 390px`):** Bảng nhiều cột dùng `Grid.useBreakpoint()` (`isMobile || screens.lg === false`) để tự chuyển Card ở Tablet `768px` và kiểm tra không cắt cột trên Desktop `1366px`; Desktop & Mobile đạt `Zero Overflow-X`, nút bấm Mobile cao $\ge 40\text{px}$, Modal/Drawer co giãn `width={isMobile ? 'calc(100vw - 24px)' : ...}`.
 
 ---
 
@@ -94,9 +101,10 @@ Kiểm tra cả giao diện (`PermissionService.js`) **LẪN** tầng máy chủ
      --source "docs/specs/<spec_file>.spec.md"
    ```
 2. Bổ sung hàm `assert_<ten_ham_kiem_thu>` vào [`scripts/qc_master_pre_post_deploy_suite.py`](file:///Volumes/DATA/projects/ThiEducation/scripts/qc_master_pre_post_deploy_suite.py).
-3. Chạy kiểm tra biên dịch & cổng khóa Deploy:
+3. Chạy kiểm tra biên dịch & cổng khóa Deploy *(đảm bảo cả Vite `:3000` và `LakExerciseHub` `:3100` đang mở; dấu stamp tại `docs/quality/.deploy_gate_stamp.json` có hiệu lực **45 phút** theo `scripts/pre_deploy_hook_guard.mjs`)*:
    ```bash
-   npm run build:ci
+   npm run lint
+   npm run build:ci   # Hoặc `npm run build` trước `test:deploy-gate` khi chuẩn bị deploy để khớp version package.json
    npm run test:deploy-gate
    ```
    *(Phải đạt `100% PASS` và đóng dấu SHA-256 vào `docs/quality/.deploy_gate_stamp.json`).*
@@ -106,3 +114,12 @@ Kiểm tra cả giao diện (`PermissionService.js`) **LẪN** tầng máy chủ
 ## Bước 7: Báo Cáo Nghiệm Thu Kèm Bằng Chứng & Kỷ Luật Git/Deploy
 - Xuất trình Biên bản nghiệm thu rõ ràng kèm ảnh chụp màn hình Desktop & Mobile và bảng kết quả từng Test Case.
 - **TUYỆT ĐỐI CẤM** tự ý chạy `git commit`, `git push`, hoặc `firebase deploy` lên Production (`lakeducation`, `lakeducation-backup`) khi Sếp Bảo chưa ra lệnh trực tiếp.
+- **Khi có lệnh `"deploy"` lên PROD từ Sếp Bảo (Bắt buộc chạy đủ toàn bộ các bước khép kín, không bỏ sót):**
+  1. Đối chiếu `git diff` & Impact của `ThiEducation` **và** kiểm tra chênh lệch số lượng bài tập/game `LakExerciseHub` giữa Local (`localhost:3100`) vs Production Hub (`hosting-store-api.phuchungvang.com`).
+  2. Chạy `npm run lint && npm run build` (nâng version `package.json` & build cả 3 targets `dist/`, `dist/landing/`, `dist/erp/`).
+  3. Chạy `npm run test:deploy-gate` đạt `100% PASS` (cấp dấu Pre-Deploy Stamp `< 45m` khớp mã nguồn mới) & dọn sạch `100%` dữ liệu test DEV.
+  4. Kiểm tra tương thích ngược dữ liệu PROD (tuyệt đối không đẩy dữ liệu DEV sang PROD) và kiểm tra trạng thái `firestore.rules` PROD (`docs/quality/.prod_rules_cutover_approved.json`; cảnh báo rõ nếu khóa rules PROD chưa mở).
+  5. **Bắt buộc đồng bộ/publish toàn bộ bài tập & game `LakExerciseHub` đã `04_AUDITED_VERIFIED`** đang có trên Local nhưng chưa có trên Production Hub (`hosting-store-api.phuchungvang.com`), xác minh số lượng khớp **1-to-1** (0 sót bài).
+  6. Chạy `git commit && git tag && git push origin main --tags`.
+  7. Deploy Firebase Hosting đồng bộ cùng 1 phiên bản lên đủ 3 tầng: `dev` (`dev.lakeducation.edu.vn`) $\rightarrow$ `backup` (`bk.lakeducation.edu.vn`) $\rightarrow$ `prod` (`erp.lakeducation.edu.vn` & `lakeducation.edu.vn`).
+  8. Chạy E2E hậu kiểm kép (DEV + Backup + PROD + xác minh số lượng bài tập/game trên Production Hub) kèm ảnh chụp minh chứng, xuất Biên Bản Nghiệm Thu Kép và dọn sạch `100%` dữ liệu test.

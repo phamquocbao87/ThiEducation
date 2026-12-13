@@ -211,6 +211,7 @@ export default function LessonPlansPage() {
         open={ctrl.templateModalOpen}
         initialTemplate={ctrl.editingTemplate}
         privateMaterials={ctrl.materials}
+        existingTemplates={ctrl.templates}
         currentUser={currentUser}
         isEnglish={isEnglish}
         saving={ctrl.savingVault}
@@ -234,18 +235,22 @@ export default function LessonPlansPage() {
         availableClasses={ctrl.classes}
         preselectedTemplate={ctrl.assigningTemplate}
         currentUser={currentUser}
+        privateMaterials={ctrl.materials}
         isEnglish={isEnglish}
         onCancel={() => ctrl.setAssigningTemplate(null)}
         onAppliedToSession={ctrl.handleAssignedToClassSession}
+        onTemplatesChanged={ctrl.loadVaultTemplates}
       />
 
       <BulkApplyLessonVaultModal
         open={Boolean(ctrl.bulkApplyTargetClass)}
         cls={ctrl.bulkApplyTargetClass}
         currentUser={currentUser}
+        privateMaterials={ctrl.materials}
         isEnglish={isEnglish}
         onCancel={() => ctrl.setBulkApplyTargetClass(null)}
         onBulkApplied={ctrl.handleBulkAppliedToClass}
+        onTemplatesChanged={ctrl.loadVaultTemplates}
       />
 
       <PrivateMaterialFormModal

@@ -175,6 +175,7 @@ export function LessonPlanVaultTab({
               options={[
                 { value: 'ALL', label: isEnglish ? 'All Scopes' : 'Mọi phạm vi mẫu' },
                 { value: TEMPLATE_SCOPES.OFFICIAL, label: isEnglish ? '🏛️ Official Templates' : '🏛️ Mẫu Chuẩn Trung Tâm' },
+                { value: TEMPLATE_SCOPES.SHARED, label: isEnglish ? '🌐 Shared (Level)' : '🌐 Dùng Chung Cấp Độ' },
                 { value: TEMPLATE_SCOPES.PERSONAL, label: isEnglish ? '👤 Personal Templates' : '👤 Mẫu Cá Nhân GV' },
               ]}
             />
@@ -200,9 +201,10 @@ export function LessonPlanVaultTab({
           const expanded = isExpanded(tpl.id);
           const lvlMeta = getVaultLevelMeta(tpl.curriculumLevel, isEnglish);
           const isPersonal = tpl.templateScope === TEMPLATE_SCOPES.PERSONAL;
+          const isShared = tpl.templateScope === TEMPLATE_SCOPES.SHARED;
           const canEditThis =
             canManageOfficial ||
-            (isPersonal && String(tpl.ownerTeacherId) === String(currentUser?.id));
+            ((isPersonal || isShared) && String(tpl.ownerTeacherId) === String(currentUser?.id));
           const matCount = Array.isArray(tpl.attachedMaterials) ? tpl.attachedMaterials.length : 0;
 
           return (
@@ -243,11 +245,15 @@ export function LessonPlanVaultTab({
                         {tpl.unitWeek}
                       </Tag>
                     )}
-                    <Tag color={isPersonal ? 'purple' : 'green'} style={{ margin: 0 }}>
+                    <Tag color={isPersonal ? 'purple' : isShared ? 'cyan' : 'green'} style={{ margin: 0 }}>
                       {isPersonal
                         ? isEnglish
                           ? `👤 ${tpl.ownerName || 'Teacher'}`
                           : `👤 Cá nhân (${tpl.ownerName || 'GV'})`
+                        : isShared
+                        ? isEnglish
+                          ? `🌐 Shared (${tpl.ownerName || 'Teacher'})`
+                          : `🌐 Dùng chung (${tpl.ownerName || 'GV'})`
                         : isEnglish
                         ? '🏛️ Official'
                         : '🏛️ Mẫu Chuẩn'}
@@ -298,7 +304,7 @@ export function LessonPlanVaultTab({
                     {isEnglish ? 'Assign to Class' : 'Gán Vào Lớp'}
                   </Button>
 
-                  {isPersonal && canManageOfficial && (
+                  {(isPersonal || isShared) && canManageOfficial && (
                     <Button
                       size={isMobile ? 'middle' : 'small'}
                       icon={<StarOutlined />}

@@ -457,19 +457,19 @@ service cloud.firestore {
     // ------------------------------------------------------------------------
     match /lesson_plan_templates/{templateId} {
       allow get: if isActive() && (
-        myRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
-        (isTeacher() && (
+        activeRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
+        (activeRole() == 'teacher' && (
           resource == null ||
-          resource.data.get('templateScope', 'OFFICIAL') == 'OFFICIAL' ||
-          resource.data.get('ownerTeacherId', '') == myUserId()
+          resource.data.get('templateScope', 'OFFICIAL') in ['OFFICIAL', 'SHARED'] ||
+          resource.data.get('ownerTeacherId', '') == activeUserId()
         ))
       );
 
       allow list: if isActive() && (
-        myRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
-        (isTeacher() && (
-          resource.data.get('templateScope', 'OFFICIAL') == 'OFFICIAL' ||
-          resource.data.get('ownerTeacherId', '') == myUserId()
+        activeRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
+        (activeRole() == 'teacher' && (
+          resource.data.get('templateScope', 'OFFICIAL') in ['OFFICIAL', 'SHARED'] ||
+          resource.data.get('ownerTeacherId', '') == activeUserId()
         ))
       );
 
@@ -478,11 +478,11 @@ service cloud.firestore {
           'hourlyRate', 'baseSalary', 'feePerMonth', 'parentPhone', 'phoneNumber', 'password'
         ]) &&
         (
-          ((isManager() || isLessonPlanner()) &&
-            request.resource.data.get('templateScope', 'OFFICIAL') in ['OFFICIAL', 'PERSONAL']) ||
-          (isTeacher() &&
-            request.resource.data.get('templateScope', '') == 'PERSONAL' &&
-            request.resource.data.get('ownerTeacherId', '') == myUserId())
+          (activeRole() in ['admin', 'director', 'academic', 'lesson_planner'] &&
+            request.resource.data.get('templateScope', 'OFFICIAL') in ['OFFICIAL', 'SHARED', 'PERSONAL']) ||
+          (activeRole() == 'teacher' &&
+            request.resource.data.get('templateScope', '') in ['PERSONAL', 'SHARED'] &&
+            request.resource.data.get('ownerTeacherId', '') == activeUserId())
         );
 
       allow update: if isActive() &&
@@ -490,24 +490,24 @@ service cloud.firestore {
           'hourlyRate', 'baseSalary', 'feePerMonth', 'parentPhone', 'phoneNumber', 'password'
         ]) &&
         (
-          isManager() ||
-          isLessonPlanner() ||
-          (isTeacher() &&
-            resource.data.get('templateScope', '') == 'PERSONAL' &&
-            resource.data.get('ownerTeacherId', '') == myUserId() &&
-            request.resource.data.get('templateScope', '') == 'PERSONAL' &&
-            request.resource.data.get('ownerTeacherId', '') == myUserId()) ||
-          (isTeacher() &&
-            resource.data.get('templateScope', 'OFFICIAL') == 'OFFICIAL' &&
+          activeRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
+          (activeRole() == 'teacher' &&
+            resource.data.get('templateScope', '') in ['PERSONAL', 'SHARED'] &&
+            resource.data.get('ownerTeacherId', '') == activeUserId() &&
+            request.resource.data.get('templateScope', '') in ['PERSONAL', 'SHARED'] &&
+            request.resource.data.get('ownerTeacherId', '') == activeUserId()) ||
+          (activeRole() == 'teacher' &&
+            resource.data.get('templateScope', 'OFFICIAL') in ['OFFICIAL', 'SHARED'] &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usageCount', 'updatedAt']) &&
             request.resource.data.get('usageCount', 0) == resource.data.get('usageCount', 0) + 1)
         );
 
-      allow delete: if isManager() ||
-        isLessonPlanner() ||
-        (isTeacher() &&
-          resource.data.get('templateScope', '') == 'PERSONAL' &&
-          resource.data.get('ownerTeacherId', '') == myUserId());
+      allow delete: if isActive() && (
+        activeRole() in ['admin', 'director', 'academic', 'lesson_planner'] ||
+        (activeRole() == 'teacher' &&
+          resource.data.get('templateScope', '') in ['PERSONAL', 'SHARED'] &&
+          resource.data.get('ownerTeacherId', '') == activeUserId())
+      );
     }
 
     // ------------------------------------------------------------------------

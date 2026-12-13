@@ -4,11 +4,13 @@ import {
   compareHubCatalogItems,
   computeQuickDueAtLocalInput,
   computeTopicCounts,
+  extractWondersUnits,
   filterAndSortHubCatalog,
   formatCleanSkillCode,
   formatGradeShortLabel,
   groupHubCatalogByTopic,
   HUB_LEVEL_OPTIONS,
+  resolveDefaultHubLevelFilter,
   resolveHubTopicKey,
 } from './hubCatalogSort.model.js';
 
@@ -109,4 +111,62 @@ test('Formatting helpers hide technical IDs and quick due-date helper outputs va
   const due = computeQuickDueAtLocalInput('PLUS_2D', base);
   assert.match(due, /^2026-12-06T21:00$/);
   assert.equal(computeQuickDueAtLocalInput('CLEAR', base), '');
+});
+
+test('FB-20261213-01: resolveDefaultHubLevelFilter auto-selects single taught grade (e.g. WONDERS-G5) and falls back to ALL for multi-grade/admin', () => {
+  assert.equal(
+    resolveDefaultHubLevelFilter({ defaultLevelFilter: 'ALL', preferredLevels: ['WONDERS-G5'] }),
+    'WONDERS-G5'
+  );
+  assert.equal(
+    resolveDefaultHubLevelFilter({ defaultLevelFilter: 'ALL', preferredLevels: ['WONDERS-G5', 'WONDERS-G5'] }),
+    'WONDERS-G5'
+  );
+  assert.equal(
+    resolveDefaultHubLevelFilter({ defaultLevelFilter: 'ALL', preferredLevels: ['WONDERS-G4', 'WONDERS-G5'] }),
+    'ALL'
+  );
+  assert.equal(
+    resolveDefaultHubLevelFilter({ defaultLevelFilter: 'ALL', preferredLevels: [] }),
+    'ALL'
+  );
+  assert.equal(
+    resolveDefaultHubLevelFilter({ defaultLevelFilter: 'WONDERS-G3', preferredLevels: ['WONDERS-G5'] }),
+    'WONDERS-G3'
+  );
+});
+
+test('FB-20261213-01: extractWondersUnits & unitFilter match multi-unit Wonders 2023 G5 textbook skills and exclude unmapped enrichment', () => {
+  const g5Items = [
+    {
+      lakSkillId: 'LAK-G5-W23-01',
+      ixlFullRef: 'G5.W23.1',
+      curriculumLevel: 'WONDERS-G5',
+      elaDomain: 'Vocabulary & Word Study',
+      wondersRef: 'WONDERS-G5 • Unit 1 Weeks 3 and 4 | Unit 3 Week 5',
+      activityKind: 'PRACTICE',
+      title: 'Determine the meaning of a word with a suffix',
+    },
+    {
+      lakSkillId: 'LAK-G5-PUB-002',
+      ixlFullRef: 'G5.A.1',
+      curriculumLevel: 'WONDERS-G5',
+      elaDomain: 'Vocabulary & Word Study',
+      wondersRef: 'IXL Grade 5 Enrichment',
+      activityKind: 'PRACTICE',
+      title: 'Identify syllable types',
+    },
+  ];
+
+  assert.deepEqual(extractWondersUnits(g5Items[0]), [1, 3]);
+  assert.deepEqual(extractWondersUnits(g5Items[1]), []);
+
+  const u1 = filterAndSortHubCatalog(g5Items, { levelFilter: 'WONDERS-G5', unitFilter: '1' });
+  assert.deepEqual(u1.map((x) => x.lakSkillId), ['LAK-G5-W23-01']);
+
+  const u3 = filterAndSortHubCatalog(g5Items, { levelFilter: 'WONDERS-G5', unitFilter: '3' });
+  assert.deepEqual(u3.map((x) => x.lakSkillId), ['LAK-G5-W23-01']);
+
+  const allG5 = filterAndSortHubCatalog(g5Items, { levelFilter: 'WONDERS-G5', unitFilter: 'ALL' });
+  assert.deepEqual(allG5.map((x) => x.lakSkillId), ['LAK-G5-PUB-002', 'LAK-G5-W23-01']);
 });

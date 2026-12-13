@@ -2421,7 +2421,9 @@ def check_federated_practice_hub_ft_20261203_03(browser, base_url, shot_dir=None
         assert p_stu.locator('[data-testid="btn-launch-practice-hub-embed"]').is_visible(), (
             '[FT-20261203-03] Missing Quick Practice Embed button on Desktop'
         )
-        assert '2,476' in banner.inner_text(), '[FT-20261203-03] Expected 2,476 Wonders skills badge'
+        assert re.search(r'3[,.]\d{3}', banner.inner_text()), (
+            f'[FT-20261203-03] Expected >= 3,000 live Wonders & IXL skills badge, got: {banner.inner_text()}'
+        )
         assert_no_overflow(p_stu, 1366, 'FT-20261203-03 Student /english-exercises Desktop')
         save_shot(p_stu, shot_dir, 'ft_20261203_03_practice_hub_banner_desktop.png')
 
@@ -2516,6 +2518,7 @@ def check_exercise_builder_topic_sort_fb_20261204_03(browser, base_url, shot_dir
         page.locator("button:has-text('Tạo Bài Tập')").click()
         phonics_sec = page.locator('[data-testid="hub-topic-section-PHONICS"]')
         phonics_sec.wait_for(state='visible', timeout=15000)
+        page.wait_for_timeout(350)
 
         # 1. Verify Desktop 2-Column side-by-side Studio layout
         picker_box = page.locator('[data-testid="hub-catalog-picker-panel"]').bounding_box()
@@ -2524,10 +2527,17 @@ def check_exercise_builder_topic_sort_fb_20261204_03(browser, base_url, shot_dir
             '[FB-20261204-03] Expected 2-Column side-by-side ExerciseBuilderModal on Desktop'
         )
 
-        # 2. Verify Natural Pedagogical Sort (Pre-K first, never G12) & Zero Technical LAK-* ID leak
-        first_card_txt = phonics_sec.locator('[data-testid^="hub-picker-card-"]').first.inner_text()
-        assert 'Pre-K' in first_card_txt and 'LAK-' not in first_card_txt, (
-            f'[FB-20261204-03] Expected Pre-K first & zero LAK-* technical ID on card, got: {first_card_txt}'
+        # 2. [FB-20261213-01 + FB-20261204-03] Single-grade G5 teacher opens directly on Lớp 5;
+        # toggling 'Khối đang dạy' switches to ALL (Pre-K first, never G12) & toggling back restores Lớp 5
+        first_g5_txt = phonics_sec.locator('[data-testid^="hub-picker-card-"]').first.inner_text()
+        assert 'Lớp 5' in first_g5_txt and 'LAK-' not in first_g5_txt, (
+            f'[FB-20261213-01] Expected Lớp 5 auto-selected first & zero LAK-* ID leak, got: {first_g5_txt}'
+        )
+        page.locator('text=Khối đang dạy').click()
+        page.wait_for_timeout(250)
+        first_all_txt = phonics_sec.locator('[data-testid^="hub-picker-card-"]').first.inner_text()
+        assert 'Pre-K' in first_all_txt and 'LAK-' not in first_all_txt, (
+            f'[FB-20261204-03] Expected Pre-K first when switched to ALL & zero LAK-* ID, got: {first_all_txt}'
         )
 
         # 3. Verify Single-Select auto-title + Taught-level chip + +2d Due Date preset
@@ -3160,6 +3170,198 @@ def check_full_20261212_06(browser, base_url, shot_dir=None):
     print('  [PASS] FULL-20261212-06: Zero [TEST: Residue & Desktop/Tablet/Mobile Responsive Gate verified')
 
 
+def check_fb_20261213_01(browser, base_url, shot_dir=None):
+    """FB-20261213-01: Grade 5 Teacher (GV952) opens Create Exercise with Wonders Grade 5 auto-selected, Unit filter active, dynamic 3,000+ Hub Banner count, Zero Overflow-X (1366px & 390px, EN & VI)."""
+    for lang in ('en', 'vi'):
+        ctx = browser.new_context(viewport={'width': 1366, 'height': 860})
+        set_lang_init(ctx, lang=lang)
+        p = ctx.new_page()
+        try:
+            login_sso(p, base_url, 'GV952')
+            p.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+            banner_tag = p.locator('[data-testid="practice-hub-banner-count-tag"]')
+            banner_tag.wait_for(state='visible', timeout=18000)
+            p.wait_for_timeout(600)
+            tag_txt = banner_tag.inner_text()
+            assert '2,476' not in tag_txt and re.search(r'3[,.]\d{3}', tag_txt), (
+                f'[FB-20261213-01] [{lang}] Expected dynamic 3,000+ count on Hub banner, got: {tag_txt}'
+            )
+            body_txt = p.inner_text('body')
+            assert 'Tuition' not in body_txt and 'Học phí' not in body_txt and 'zalo.me' not in body_txt.lower(), (
+                f'[FB-20261213-01] [{lang}] Teacher Fee/Zalo Privacy Guard violated on /english-exercises!'
+            )
+
+            create_lbl = 'Create Exercise' if lang == 'en' else 'Tạo Bài Tập'
+            p.get_by_role('button', name=create_lbl).click()
+            lvl_sel = p.locator('[data-testid="hub-picker-level-select"]')
+            lvl_sel.wait_for(state='visible', timeout=15000)
+            p.wait_for_timeout(800)
+            lvl_txt = lvl_sel.inner_text()
+            expected_g5 = 'Grade 5' if lang == 'en' else 'Lớp 5'
+            assert expected_g5 in lvl_txt, (
+                f'[FB-20261213-01] [{lang}] Expected auto-selected {expected_g5} for G5 teacher GV952, got: {lvl_txt}'
+            )
+            unit_sel = p.locator('[data-testid="hub-picker-unit-select"]')
+            assert unit_sel.is_visible(), f'[FB-20261213-01] [{lang}] Missing Wonders Unit selector for Grade 5!'
+            assert_no_overflow(p, 1366, f'FB-20261213-01 [{lang}] Desktop 1366px')
+
+            p.set_viewport_size({'width': 390, 'height': 844})
+            p.wait_for_timeout(350)
+            assert_no_overflow(p, 390, f'FB-20261213-01 [{lang}] Mobile 390px')
+            if lang == 'en':
+                save_shot(p, shot_dir, 'fb_20261213_01_teacher_g5_auto_filter_mobile.png')
+        finally:
+            ctx.close()
+    print('  [PASS] FB-20261213-01: Grade 5 Teacher auto-selects Wonders Grade 5 + Unit filter + 3,000+ Hub Banner (EN/VI, 1366px & 390px)')
+
+
+def check_fb_20261213_01_imp1(browser, base_url, shot_dir=None):
+    """FB-20261213-01-IMP1: Impact Guard — Academic (ACA404) still defaults to All Levels (PK -> G12) in ExerciseBuilderModal and can filter Wonders Grade 5 + Unit 1 cleanly."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 860})
+    set_english_init(ctx)
+    p = ctx.new_page()
+    try:
+        login_sso(p, base_url, 'ACA404')
+        p.goto(f'{base_url}/english-exercises', wait_until='domcontentloaded', timeout=45000)
+        p.wait_for_timeout(1500)
+        p.get_by_role('button', name='Create Exercise').click()
+        lvl_sel = p.locator('[data-testid="hub-picker-level-select"]')
+        lvl_sel.wait_for(state='visible', timeout=15000)
+        p.wait_for_timeout(700)
+        lvl_txt = lvl_sel.inner_text()
+        assert 'All Levels' in lvl_txt, (
+            f'[FB-20261213-01-IMP1] Academic ACA404 must default to All Levels, got: {lvl_txt}'
+        )
+        lvl_sel.click()
+        p.locator('.ant-select-item-option-content:has-text("Wonders Grade 5")').first.click()
+        p.wait_for_timeout(350)
+        unit_sel = p.locator('[data-testid="hub-picker-unit-select"]')
+        assert unit_sel.is_visible(), '[FB-20261213-01-IMP1] Wonders Unit selector must appear when Wonders Grade 5 is chosen!'
+        unit_sel.click()
+        p.locator('.ant-select-item-option-content:has-text("Unit 1")').first.click()
+        p.wait_for_timeout(350)
+        first_card = p.locator('[data-testid^="hub-picker-card-"]').first
+        assert first_card.is_visible() and 'Unit 1' in first_card.inner_text(), (
+            f'[FB-20261213-01-IMP1] Unit 1 filter must show Unit 1 Grade 5 cards, got: {first_card.inner_text()}'
+        )
+        assert_no_overflow(p, 1366, 'FB-20261213-01-IMP1 Academic G5 Unit 1 Desktop 1366px')
+        save_shot(p, shot_dir, 'fb_20261213_01_imp1_academic_g5_unit1_desktop.png')
+    finally:
+        ctx.close()
+    print('  [PASS] FB-20261213-01-IMP1: Academic ACA404 All-Levels default & Wonders Grade 5 Unit 1 filter verified')
+
+
+def check_bg_20261213_01(browser, base_url, shot_dir=None):
+    """BG-20261213-01: Classroom evaluation historical roster snapshot completeness, no phantom 4th session in EvaluationHistoryDrawer, and quickNotes excluded from live completeness."""
+    # 1. Verify unit invariants via scripts/test_classroom_model.mjs
+    repo_root = Path(__file__).resolve().parent.parent
+    subprocess.run(
+        ['node', str(repo_root / 'scripts' / 'test_classroom_model.mjs')],
+        check=True,
+        cwd=str(repo_root),
+    )
+    # 2. Verify live UI on LH007 (WP05) for Teacher GV830 (iPad 820px) & Academic ACA404 (Desktop 1366px)
+    ctx_t = browser.new_context(viewport={'width': 820, 'height': 1180})
+    set_english_init(ctx_t)
+    p_t = ctx_t.new_page()
+    try:
+        login_sso(p_t, base_url, 'GV830')
+        p_t.goto(f'{base_url}/classroom/LH007?tab=evaluation', wait_until='domcontentloaded', timeout=45000)
+        p_t.wait_for_timeout(3000)
+        assert_no_overflow(p_t, 820, 'BG-20261213-01 Teacher LH007 iPad 820px')
+        selector_box = p_t.locator('[data-testid="retroactive-session-selector-container"]')
+        selector_box.wait_for(state='visible', timeout=15000)
+        # Open Past History drawer and ensure no phantom upcoming session is injected
+        selector_box.locator('button').last.click()
+        p_t.wait_for_timeout(2000)
+        drawer_txt = p_t.locator('.ant-drawer-section, .ant-drawer-content, [role="dialog"]').first.inner_text()
+        assert 'Live / Today' not in drawer_txt and 'Hôm Nay (Đang Mở)' not in drawer_txt, (
+            f'[BG-20261213-01] Phantom current session leaked into EvaluationHistoryDrawer: {drawer_txt[:240]}'
+        )
+        save_shot(p_t, shot_dir, 'bg_20261213_01_teacher_history_drawer.png')
+    finally:
+        ctx_t.close()
+    print('  [PASS] BG-20261213-01: Classroom historical completeness, no phantom history session & classroom_live guard verified')
+
+
+def check_fb_20261213_02(browser, base_url, shot_dir=None):
+    """FB-20261213-02: Inline Edit/Delete/Share/Promote in BulkApplyLessonVaultModal & Vault Picker + WYSIWYG SimpleObjectivesEditor + Cross-Teacher SHARED scope + Mobile 390px Zero Overflow-X."""
+    repo_root = Path(__file__).resolve().parent.parent
+    subprocess.run(
+        ['node', '--test', 'tests/lesson_vault/test_lesson_vault_model.mjs'],
+        check=True,
+        cwd=str(repo_root),
+    )
+
+    # 1. Teacher (GV952) on LH002: Scope badges, Edit/Delete/Share ONLY on own PERSONAL, WYSIWYG editor renders <strong> without raw HTML, Mobile 390px Zero Overflow-X
+    ctx_t = browser.new_context(viewport={'width': 1366, 'height': 860})
+    set_english_init(ctx_t)
+    p_t = ctx_t.new_page()
+    try:
+        login_sso(p_t, base_url, 'GV952')
+        p_t.goto(f'{base_url}/classroom/LH002?tab=curriculum', wait_until='domcontentloaded', timeout=45000)
+        p_t.locator('[data-testid="btn-classroom-bulk-apply-vault"]').wait_for(state='visible', timeout=25000)
+        p_t.locator('[data-testid="btn-classroom-bulk-apply-vault"]').click()
+        p_t.locator('[data-testid="switch-bulk-only-unplanned"]').wait_for(state='visible', timeout=15000)
+        p_t.wait_for_timeout(800)
+        assert_no_overflow(p_t, 1366, 'FB-20261213-02 Teacher Bulk Apply Pack Desktop 1366px')
+
+        modal_txt = p_t.locator('[role="dialog"]').first.inner_text()
+        assert ('Official' in modal_txt or 'Personal' in modal_txt or 'Shared' in modal_txt), (
+            f'[FB-20261213-02] Expected Official/Shared/Personal scope badges: {modal_txt[:240]}'
+        )
+        # Every Official card must have 0 Edit/Delete buttons for teacher GV952
+        official_cards = p_t.locator('[data-testid^="bulk-template-item-"]', has_text='Official')
+        for idx in range(official_cards.count()):
+            card = official_cards.nth(idx)
+            assert card.locator('[data-testid^="btn-bulk-edit-template-"]').count() == 0, (
+                '[FB-20261213-02] Teacher GV952 must NOT see Edit button on Official template!'
+            )
+            assert card.locator('[data-testid^="btn-bulk-delete-template-"]').count() == 0, (
+                '[FB-20261213-02] Teacher GV952 must NOT see Delete button on Official template!'
+            )
+        # If GV952 has any editable (own Personal/Shared) card, open WYSIWYG editor read-only & verify
+        first_edit_btn = p_t.locator('[data-testid^="btn-bulk-edit-template-"]').first
+        if first_edit_btn.count() > 0:
+            first_edit_btn.click()
+            ed = p_t.locator('[data-testid="vault-template-objectives-editor"]')
+            ed.wait_for(state='visible', timeout=10000)
+            assert '<strong>' not in ed.inner_text(), '[FB-20261213-02] Raw <strong> HTML leaked in WYSIWYG editor!'
+            assert p_t.locator('[data-testid="radio-vault-form-scope"]').is_visible()
+            p_t.keyboard.press('Escape')
+            p_t.wait_for_timeout(300)
+
+        p_t.set_viewport_size({'width': 390, 'height': 844})
+        p_t.wait_for_timeout(400)
+        assert_no_overflow(p_t, 390, 'FB-20261213-02 Teacher Bulk Apply Pack Mobile 390px')
+        save_shot(p_t, shot_dir, 'fb_20261213_02_teacher_pack_mobile_390.png')
+    finally:
+        ctx_t.close()
+
+    # 2. Academic (ACA545) on LH002: sees Edit & Delete on every visible template (Official/Shared/Personal)
+    ctx_a = browser.new_context(viewport={'width': 1366, 'height': 860})
+    set_english_init(ctx_a)
+    p_a = ctx_a.new_page()
+    try:
+        login_sso(p_a, base_url, 'ACA545')
+        p_a.goto(f'{base_url}/classroom/LH002?tab=curriculum', wait_until='domcontentloaded', timeout=45000)
+        p_a.locator('[data-testid="btn-classroom-bulk-apply-vault"]').wait_for(state='visible', timeout=25000)
+        p_a.locator('[data-testid="btn-classroom-bulk-apply-vault"]').click()
+        p_a.locator('[data-testid="switch-bulk-only-unplanned"]').wait_for(state='visible', timeout=15000)
+        p_a.wait_for_timeout(800)
+        first_card_a = p_a.locator('[data-testid^="bulk-template-item-"]').first
+        if first_card_a.count() > 0:
+            assert first_card_a.locator('[data-testid^="btn-bulk-edit-template-"]').is_visible(), (
+                '[FB-20261213-02] Academic ACA545 must see Edit button on visible templates!'
+            )
+            assert first_card_a.locator('[data-testid^="btn-bulk-delete-template-"]').is_visible(), (
+                '[FB-20261213-02] Academic ACA545 must see Delete button on visible templates!'
+            )
+    finally:
+        ctx_a.close()
+    print('  [PASS] FB-20261213-02: Bulk Apply Pack & Vault Picker inline Edit/Delete/Share/Promote + WYSIWYG SimpleObjectivesEditor verified')
+
+
 def run_master_suite(base_url: str, shot_dir: str = None):
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
@@ -3584,6 +3786,10 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_full_20261212_04(browser, base_url, shot_dir)
             check_full_20261212_05(browser, base_url, shot_dir)
             check_full_20261212_06(browser, base_url, shot_dir)
+            check_fb_20261213_01(browser, base_url, shot_dir)
+            check_fb_20261213_01_imp1(browser, base_url, shot_dir)
+            check_bg_20261213_01(browser, base_url, shot_dir)
+            check_fb_20261213_02(browser, base_url, shot_dir)
 
         finally:
             browser.close()

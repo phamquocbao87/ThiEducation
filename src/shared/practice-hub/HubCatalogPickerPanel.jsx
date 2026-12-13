@@ -14,6 +14,7 @@ import { useLanguage } from '../../core/context/LanguageContext';
 import { PracticeHubBridgeService } from './PracticeHubBridgeService';
 import {
   computeTopicCounts,
+  extractWondersUnits,
   filterAndSortHubCatalog,
   formatCleanSkillCode,
   formatGradeShortLabel,
@@ -21,6 +22,7 @@ import {
   groupHubCatalogByTopic,
   HUB_LEVEL_OPTIONS,
   HUB_TOPIC_GROUPS,
+  resolveDefaultHubLevelFilter,
 } from './hubCatalogSort.model';
 
 const { Text } = Typography;
@@ -40,15 +42,22 @@ export const HubCatalogPickerPanel = ({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [catalog, setCatalog] = useState([]);
-  const [levelFilter, setLevelFilter] = useState(() =>
-    HUB_LEVEL_OPTIONS.some((o) => o.value === defaultLevelFilter) ? defaultLevelFilter : 'ALL'
+  const resolvedDefaultLevel = useMemo(
+    () => resolveDefaultHubLevelFilter({ defaultLevelFilter, preferredLevels }),
+    [defaultLevelFilter, preferredLevels.join(',')]
   );
+  const [levelFilter, setLevelFilter] = useState(() => resolvedDefaultLevel);
+  const [unitFilter, setUnitFilter] = useState('ALL');
   const [topicFilter, setTopicFilter] = useState('ALL');
   const [kindFilter, setKindFilter] = useState('ALL');
   const [viewMode, setViewMode] = useState('TOPIC');
   const [keyword, setKeyword] = useState('');
   const [collapsedTopics, setCollapsedTopics] = useState({});
   const [expandedAllTopics, setExpandedAllTopics] = useState({});
+
+  useEffect(() => {
+    setLevelFilter(resolvedDefaultLevel);
+  }, [resolvedDefaultLevel]);
 
   useEffect(() => {
     let mounted = true;
@@ -77,9 +86,20 @@ export const HubCatalogPickerPanel = ({
   }, [selectedSkillIds, selectedSkillId]);
 
   const topicCounts = useMemo(
-    () => computeTopicCounts(catalog, { levelFilter, kindFilter, keyword }),
-    [catalog, levelFilter, kindFilter, keyword]
+    () => computeTopicCounts(catalog, { levelFilter, kindFilter, unitFilter, keyword }),
+    [catalog, levelFilter, kindFilter, unitFilter, keyword]
   );
+
+  const availableUnits = useMemo(() => {
+    const unitSet = new Set();
+    for (const item of catalog) {
+      if (levelFilter !== 'ALL' && item.curriculumLevel !== levelFilter) continue;
+      for (const u of extractWondersUnits(item)) {
+        unitSet.add(u);
+      }
+    }
+    return Array.from(unitSet).sort((a, b) => a - b);
+  }, [catalog, levelFilter]);
 
   const filtered = useMemo(
     () =>
@@ -87,9 +107,10 @@ export const HubCatalogPickerPanel = ({
         levelFilter,
         topicFilter,
         kindFilter,
+        unitFilter,
         keyword,
       }),
-    [catalog, levelFilter, topicFilter, kindFilter, keyword]
+    [catalog, levelFilter, topicFilter, kindFilter, unitFilter, keyword]
   );
 
   const topicSections = useMemo(() => groupHubCatalogByTopic(filtered), [filtered]);
@@ -153,6 +174,11 @@ export const HubCatalogPickerPanel = ({
                 style={{ margin: 0, fontSize: 11, lineHeight: '18px', padding: '0 6px' }}
               >
                 {topicMeta.icon} {isEnglish ? topicMeta.labelEn : topicMeta.labelVi}
+              </Tag>
+            )}
+            {item.wondersRef && item.wondersRef.includes('Unit ') && (
+              <Tag color="cyan" style={{ margin: 0, fontSize: 10.5, lineHeight: '18px', padding: '0 6px' }}>
+                {String(item.wondersRef).replace(/^WONDERS-G[0-9K]+\s*•\s*/i, '')}
               </Tag>
             )}
             <span
@@ -320,9 +346,9 @@ export const HubCatalogPickerPanel = ({
         />
       </div>
 
-      {/* Search + Grade Level + Format Controls */}
+      {/* Search + Grade Level + Wonders Unit + Format Controls */}
       <Row gutter={[8, 8]} style={{ marginBottom: 8 }}>
-        <Col xs={24} sm={10}>
+        <Col xs={24} sm={availableUnits.length > 0 ? 8 : 10}>
           <Input
             allowClear
             prefix={<SearchOutlined style={{ color: '#64748b' }} />}
@@ -331,30 +357,50 @@ export const HubCatalogPickerPanel = ({
             onChange={(e) => setKeyword(e.target.value)}
             placeholder={
               isEnglish
-                ? 'Search skill, topic, or code (e.g. grammar, G5.T.1)...'
-                : 'Tìm tên bài, chủ đề (VD: ngữ pháp, đọc hiểu, vowel)...'
+                ? 'Search skill, Unit/Week, or code (e.g. Unit 1, WXB)...'
+                : 'Tìm tên bài, Unit/Week, mã IXL (VD: Unit 1, ngữ pháp)...'
             }
-            style={{ width: '100%', height: 38, borderRadius: 8 }}
+            style={{ width: '100%', height: 40, borderRadius: 8 }}
           />
         </Col>
-        <Col xs={13} sm={8}>
+        <Col xs={24} sm={availableUnits.length > 0 ? 6 : 8}>
           <Select
             value={levelFilter}
-            onChange={setLevelFilter}
+            onChange={(nextLvl) => {
+              setLevelFilter(nextLvl);
+              setUnitFilter('ALL');
+            }}
             data-testid="hub-picker-level-select"
-            style={{ width: '100%', height: 38 }}
+            style={{ width: '100%', height: 40 }}
             options={HUB_LEVEL_OPTIONS.map((o) => ({
               value: o.value,
               label: isEnglish ? o.labelEn : o.labelVi,
             }))}
           />
         </Col>
-        <Col xs={11} sm={6}>
+        {availableUnits.length > 0 && (
+          <Col xs={24} sm={5}>
+            <Select
+              value={unitFilter}
+              onChange={setUnitFilter}
+              data-testid="hub-picker-unit-select"
+              style={{ width: '100%', height: 40 }}
+              options={[
+                { value: 'ALL', label: isEnglish ? 'All Units' : 'Mọi Unit' },
+                ...availableUnits.map((u) => ({
+                  value: String(u),
+                  label: `Unit ${u}`,
+                })),
+              ]}
+            />
+          </Col>
+        )}
+        <Col xs={24} sm={availableUnits.length > 0 ? 5 : 6}>
           <Select
             value={kindFilter}
             onChange={setKindFilter}
             data-testid="hub-picker-kind-select"
-            style={{ width: '100%', height: 38 }}
+            style={{ width: '100%', height: 40 }}
             options={[
               { value: 'ALL', label: isEnglish ? 'All Types' : 'Mọi định dạng' },
               { value: 'PRACTICE', label: isEnglish ? 'Skills' : 'Bài luyện' },
@@ -449,7 +495,8 @@ export const HubCatalogPickerPanel = ({
         >
           {viewMode === 'TOPIC' ? (
             topicSections.map((sec) => {
-              const hasActiveSearchOrSingleTopic = Boolean(keyword.trim()) || topicFilter !== 'ALL';
+              const hasActiveSearchOrSingleTopic =
+                Boolean(keyword.trim()) || topicFilter !== 'ALL' || unitFilter !== 'ALL';
               const isCollapsed = Boolean(collapsedTopics[sec.key]) && !hasActiveSearchOrSingleTopic;
               const isFullyExpanded =
                 hasActiveSearchOrSingleTopic || Boolean(expandedAllTopics[sec.key]) || sec.items.length <= 4;

@@ -47,6 +47,7 @@ import {
   getSessionFeedbackWindowState,
   mergeSessionEvaluationDocs,
   normalizeSessionDateKey,
+  stripFeedbackHtml,
 } from '../../../shared/utils/classSessionUtils';
 import { ClassroomService } from '../services/ClassroomService';
 import { SimpleEvaluationEditor } from './SimpleEvaluationEditor';
@@ -171,12 +172,13 @@ export const SessionEvaluationPanel = ({
 
     historyDocs.forEach(registerDoc);
 
-    if (session?.start && (attendance?.studentEvaluations || attendance?.presence || attendance?.unlockState)) {
+    if (session?.start && (attendance?.studentEvaluations || attendance?.presence || attendance?.unlockState || attendance?.roster)) {
       registerDoc({
         id: session.id || `LIVE_${cls?.id}_${session.start}`,
         sessionStart: session.start,
         date: session.date || attendance.date,
         presence: attendance.presence || {},
+        ...(Array.isArray(attendance.roster) && attendance.roster.length > 0 ? { roster: attendance.roster } : {}),
         studentEvaluations: attendance.studentEvaluations || {},
         ...(attendance.unlockState ? { unlockState: attendance.unlockState } : {}),
         updatedAt: new Date().toISOString(),
@@ -191,6 +193,7 @@ export const SessionEvaluationPanel = ({
     session?.date,
     attendance?.date,
     attendance?.presence,
+    attendance?.roster,
     attendance?.studentEvaluations,
     attendance?.unlockState,
     cls?.id,
@@ -389,7 +392,25 @@ export const SessionEvaluationPanel = ({
       return;
     }
     try {
-      await onSaveAllEvaluations?.(evaluations);
+      // Guard (BG-20261213-01): Không ghi bản ghi nhận xét rỗng cho học viên mới vào giữa khóa
+      // không có mặt trong snapshot điểm danh của buổi cũ khi bấm Save & Complete.
+      const savedPresence = attendance?.presence || {};
+      const savedRosterIds = new Set(
+        (Array.isArray(attendance?.roster) ? attendance.roster : [])
+          .map((r) => (typeof r === 'string' ? r : r?.id))
+          .filter(Boolean)
+      );
+      const hasHistoricalSnapshot = savedRosterIds.size > 0 || Object.keys(savedPresence).length > 0;
+      const savedEvals = attendance?.studentEvaluations || {};
+      const payloadToSave = {};
+      Object.entries(evaluations || {}).forEach(([sid, item]) => {
+        const hasComment = stripFeedbackHtml(item?.comment).length > 0;
+        const inSessionSnapshot = !hasHistoricalSnapshot || savedRosterIds.has(sid) || Object.prototype.hasOwnProperty.call(savedPresence, sid);
+        if (inSessionSnapshot || hasComment || savedEvals[sid]) {
+          payloadToSave[sid] = item;
+        }
+      });
+      await onSaveAllEvaluations?.(payloadToSave);
       localEditsRef.current = {};
       message.success(t('classroom.allEvaluationsSaved') || 'Đã lưu toàn bộ đánh giá buổi học!');
     } catch (err) {
@@ -532,13 +553,25 @@ export const SessionEvaluationPanel = ({
     ? getSessionEvalStatus({ dateMs: session.start, endMs: session.end, date: session.date || attendance?.date })
     : null;
 
-  const liveSessionCompleteness = useMemo(
-    () => evaluateSessionFeedbackCompleteness(
-      { presence: attendance?.presence, studentEvaluations: evaluations },
+  const liveSessionCompleteness = useMemo(() => {
+    // Guard (BG-20261213-01): Không đếm nhầm ghi chú nhanh (quickNotes VD: "Late") chưa lưu/chưa sửa thành feedback đã hoàn tất,
+    // và không đưa học viên mới vào tập đánh giá của buổi cũ nếu chưa được chấm/sửa.
+    const savedEvals = attendance?.studentEvaluations || {};
+    const effectiveEvals = {};
+    Object.entries(evaluations || {}).forEach(([sid, ev]) => {
+      if (savedEvals[sid] || localEditsRef.current[sid]) {
+        effectiveEvals[sid] = ev;
+      }
+    });
+    return evaluateSessionFeedbackCompleteness(
+      {
+        presence: attendance?.presence,
+        roster: attendance?.roster,
+        studentEvaluations: effectiveEvals,
+      },
       rosterIds
-    ),
-    [attendance?.presence, evaluations, rosterIds]
-  );
+    );
+  }, [attendance?.presence, attendance?.roster, attendance?.studentEvaluations, evaluations, rosterIds]);
 
   const formattedFeedbackDeadline = currentSessionEvalStatus?.deadlineMs
     ? new Intl.DateTimeFormat(isEnglish ? 'en-US' : 'vi-VN', {
@@ -663,7 +696,7 @@ Cảm ơn Quý Phụ Huynh đã đồng hành cùng con!`;
                   : `Kết Quả & Nhận Xét Của Thầy Cô Dành Cho ${studentData?.englishName || studentData?.name}`}
               </Title>
               <Text type="secondary" style={{ fontSize: 12 }}>
-                {isEnglish ? `Date: ${attendance.date || 'Today'} • Teacher: ${attendance.teacherName || 'Teacher Maj'}` : `Ngày học: ${attendance.date || 'Hôm nay'} • Giáo viên: ${attendance.teacherName || 'Teacher Maj'}`}
+                {isEnglish ? `Date: ${attendance.date || 'Today'} • Teacher: ${attendance.teacherName || cls?.teacherName || 'Teacher'}` : `Ngày học: ${attendance.date || 'Hôm nay'} • Giáo viên: ${attendance.teacherName || cls?.teacherName || 'Giáo viên'}`}
               </Text>
             </div>
           </Space>

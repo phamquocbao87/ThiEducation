@@ -1303,6 +1303,7 @@ export const ClassroomCurriculumPanel = ({
               currentUser={vaultActor}
               isEnglish={isEnglish}
               onCancel={() => setVaultPickerOpen(false)}
+              onTemplatesChanged={() => setVaultRefreshTick((n) => n + 1)}
               onAppliedToSession={(savedPlan, _classId, targetIdx) => {
                 const idx = Number(targetIdx) || selectedSession;
                 setLocalAppliedPlansMap((prev) => ({ ...prev, [idx]: savedPlan }));
@@ -1333,6 +1334,7 @@ export const ClassroomCurriculumPanel = ({
               currentUser={vaultActor}
               isEnglish={isEnglish}
               onCancel={() => setBulkVaultOpen(false)}
+              onTemplatesChanged={() => setVaultRefreshTick((n) => n + 1)}
               onBulkApplied={(res) => {
                 if (res?.appliedPlansMap) {
                   setLocalAppliedPlansMap((prev) => ({

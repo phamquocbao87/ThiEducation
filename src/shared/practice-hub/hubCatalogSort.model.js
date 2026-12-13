@@ -179,13 +179,14 @@ export function parseIxlRefSortTuple(item) {
     50;
 
   const ref = String(item?.ixlFullRef || '').trim();
-  const match = ref.match(/^(?:[A-Z0-9]+)\.([A-Z]+)\.(\d+)$/i);
+  const match = ref.match(/^(?:[A-Z0-9]+)\.([A-Z0-9]+)\.(\d+|•)$/i);
   if (match) {
     const letters = match[1].toUpperCase();
-    const skillNum = Number(match[2]) || 0;
+    const isAlphaOnly = /^[A-Z]+$/.test(letters);
+    const skillNum = match[2] === '•' ? 0 : Number(match[2]) || 0;
     return {
       gradeWeight,
-      catLen: letters.length,
+      catLen: isAlphaOnly ? letters.length : 5 + letters.length,
       catLetters: letters,
       skillNum,
     };
@@ -196,6 +197,45 @@ export function parseIxlRefSortTuple(item) {
     catLetters: 'ZZZ',
     skillNum: 999,
   };
+}
+
+export function extractWondersUnits(item) {
+  if (Array.isArray(item?.wondersUnits) && item.wondersUnits.length > 0) {
+    return Array.from(
+      new Set(item.wondersUnits.map((u) => Number(u)).filter((n) => Number.isInteger(n) && n > 0))
+    ).sort((a, b) => a - b);
+  }
+  const ref = String(item?.wondersRef || '');
+  const found = [];
+  const regex = /\bUnit\s+(\d+)\b/gi;
+  let m = regex.exec(ref);
+  while (m) {
+    const num = Number(m[1]);
+    if (Number.isInteger(num) && num > 0 && !found.includes(num)) {
+      found.push(num);
+    }
+    m = regex.exec(ref);
+  }
+  if (found.length > 0) return found.sort((a, b) => a - b);
+  const direct = Number(item?.wondersUnit);
+  if (Number.isInteger(direct) && direct > 0) return [direct];
+  return [];
+}
+
+export function resolveDefaultHubLevelFilter({ defaultLevelFilter = 'ALL', preferredLevels = [] } = {}) {
+  const validValues = new Set(HUB_LEVEL_OPTIONS.map((o) => o.value));
+  if (defaultLevelFilter && defaultLevelFilter !== 'ALL' && validValues.has(defaultLevelFilter)) {
+    return defaultLevelFilter;
+  }
+  if (Array.isArray(preferredLevels)) {
+    const uniqueValid = Array.from(
+      new Set(preferredLevels.filter((lvl) => lvl && lvl !== 'ALL' && validValues.has(lvl)))
+    );
+    if (uniqueValid.length === 1) {
+      return uniqueValid[0];
+    }
+  }
+  return 'ALL';
 }
 
 export function compareHubCatalogItems(a, b) {
@@ -217,7 +257,7 @@ export function compareHubCatalogItems(a, b) {
 
 export function filterAndSortHubCatalog(
   catalog = [],
-  { levelFilter = 'ALL', topicFilter = 'ALL', kindFilter = 'ALL', keyword = '' } = {}
+  { levelFilter = 'ALL', topicFilter = 'ALL', kindFilter = 'ALL', unitFilter = 'ALL', keyword = '' } = {}
 ) {
   const q = String(keyword || '').trim().toLowerCase();
 
@@ -225,6 +265,11 @@ export function filterAndSortHubCatalog(
     .filter((item) => {
       if (levelFilter !== 'ALL' && item.curriculumLevel !== levelFilter) return false;
       if (kindFilter !== 'ALL' && item.activityKind !== kindFilter) return false;
+      if (unitFilter !== 'ALL') {
+        const targetUnit = Number(unitFilter);
+        const itemUnits = extractWondersUnits(item);
+        if (!itemUnits.includes(targetUnit)) return false;
+      }
 
       const topicKey = resolveHubTopicKey(item);
       if (topicFilter !== 'ALL' && topicKey !== topicFilter) return false;
@@ -273,11 +318,15 @@ export function groupHubCatalogByTopic(items = []) {
   return Array.from(buckets.values()).filter((b) => b.items.length > 0);
 }
 
-export function computeTopicCounts(catalog = [], { levelFilter = 'ALL', kindFilter = 'ALL', keyword = '' } = {}) {
+export function computeTopicCounts(
+  catalog = [],
+  { levelFilter = 'ALL', kindFilter = 'ALL', unitFilter = 'ALL', keyword = '' } = {}
+) {
   const baseMatched = filterAndSortHubCatalog(catalog, {
     levelFilter,
     topicFilter: 'ALL',
     kindFilter,
+    unitFilter,
     keyword,
   });
   const counts = { ALL: baseMatched.length };

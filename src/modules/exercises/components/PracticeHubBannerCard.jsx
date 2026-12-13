@@ -24,6 +24,21 @@ export const PracticeHubBannerCard = ({ assignableClasses = [] }) => {
   const [launchingMode, setLaunchingMode] = useState('');
   const [embedUrl, setEmbedUrl] = useState('');
   const [summaries, setSummaries] = useState([]);
+  const [catalogTotalCount, setCatalogTotalCount] = useState(3057);
+
+  useEffect(() => {
+    let active = true;
+    PracticeHubBridgeService.fetchVerifiedCatalog()
+      .then((rows) => {
+        if (active && Array.isArray(rows) && rows.length > 0) {
+          setCatalogTotalCount(rows.length);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 992);
@@ -126,8 +141,8 @@ export const PracticeHubBannerCard = ({ assignableClasses = [] }) => {
               <Tag color="blue" style={{ margin: 0, fontWeight: 700 }}>
                 <ThunderboltFilled /> WONDERS ELA HUB
               </Tag>
-              <Tag color="cyan" style={{ margin: 0 }}>
-                2,476 {isEnglish ? 'Skills & Games' : 'Kỹ năng & Trò chơi'}
+              <Tag color="cyan" data-testid="practice-hub-banner-count-tag" style={{ margin: 0 }}>
+                {catalogTotalCount.toLocaleString()} {isEnglish ? 'Skills & Games' : 'Kỹ năng & Trò chơi'}
               </Tag>
               <Tag color="green" style={{ margin: 0 }}>
                 {isEnglish ? '1-Tap SSO • Realtime Score Sync' : 'SSO 1 Chạm • Đồng Bộ Điểm Tức Thì'}
@@ -135,8 +150,8 @@ export const PracticeHubBannerCard = ({ assignableClasses = [] }) => {
             </Space>
             <Title level={4} style={{ margin: '2px 0 4px', color: '#0f172a', fontSize: isMobile ? 16 : 18 }}>
               {isEnglish
-                ? 'LAK Interactive Exercise & Game Library (Wonders Pre-K – Grade 6)'
-                : 'Thư Viện Bài Tập & Game Tương Tác LAK (Chuẩn Wonders Pre-K – Lớp 6)'}
+                ? 'LAK Interactive Exercise & Game Library (Wonders & IXL Pre-K – Grade 12)'
+                : 'Thư Viện Bài Tập & Game Tương Tác LAK (Chuẩn Wonders & IXL Pre-K – Lớp 12)'}
             </Title>
             <Text style={{ color: '#334155', fontSize: 13 }}>
               {isEnglish

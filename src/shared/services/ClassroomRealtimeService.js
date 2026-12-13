@@ -29,7 +29,7 @@ export class ClassroomRealtimeService extends BaseModuleService {
   }
 
   static subscribeClasses(user, next, error) {
-    if (!user || !PermissionService.canAccessModule(user.role, 'classroom')) return () => {};
+    if (!user || !PermissionService.canAccessModule(user.role, 'classroom')) return () => { };
     const ref = collection(db, 'classes');
     const source = user.role === 'teacher' ? query(ref, where('teacherId', '==', user.id)) : ref;
     return onSnapshot(source, (snap) => next(sortClassesSmartly(snap.docs.map((d) => ({ ...d.data(), id: d.id }))
@@ -47,7 +47,7 @@ export class ClassroomRealtimeService extends BaseModuleService {
   static subscribeSessionWithHistoryMerge(classId, expectedSessionId, sessionMeta, next, error) {
     if (!classId || !expectedSessionId) {
       next(null);
-      return () => {};
+      return () => { };
     }
     const targetStart = Number(sessionMeta?.start || sessionMeta?.sessionStart || 0) || null;
     const targetDateKey = normalizeSessionDateKey(sessionMeta?.date || targetStart);
@@ -134,9 +134,21 @@ export class ClassroomRealtimeService extends BaseModuleService {
 
   static async loadRoster(cls) {
     return Promise.all([...new Set(cls.studentIds || [])].map(async (id) => {
-      const snapshot = await getDoc(doc(db, 'users', id));
-      if (!snapshot.exists()) return { id, name: id, avatar: '', missingProfile: true, phone: '', parentPhone: '' };
-      const data = snapshot.data();
+      let data = null;
+      try {
+        const snapshot = await getDoc(doc(db, 'users', id));
+        if (snapshot.exists()) data = snapshot.data();
+      } catch {
+        // Guard (BG-20261213-01): Student / lesson_planner bị firestore.rules chặn đọc users/{otherId} (chống lộ SĐT/PII).
+        // Fallback sang staff_directory (chỉ chứa tên hiển thị, 0 PII) để không làm gãy roster và màn hình Evaluation của Học viên.
+        try {
+          const dirSnap = await getDoc(doc(db, 'staff_directory', id));
+          if (dirSnap.exists()) data = dirSnap.data();
+        } catch {
+          data = null;
+        }
+      }
+      if (!data) return { id, name: id, avatar: '', englishName: '', missingProfile: true, phone: '', parentPhone: '', parentName: '' };
       return {
         id,
         name: data.name || data.englishName || id,
@@ -171,9 +183,11 @@ export class ClassroomRealtimeService extends BaseModuleService {
       const old = previous.exists() ? previous.data() : {};
       const studentSnapshots = await Promise.all((cls.studentIds || []).map((id) => transaction.get(doc(db, 'users', id))));
       const attendance = buildAttendance(cls, old, changes, user, now);
-      const roster = (cls.studentIds || []).map((id, index) => ({ ...(old.roster || []).find((s) => s.id === id), id,
+      const roster = (cls.studentIds || []).map((id, index) => ({
+        ...(old.roster || []).find((s) => s.id === id), id,
         name: studentSnapshots[index].data()?.name || (old.roster || []).find((s) => s.id === id)?.name || id,
-        present: attendance.presence[id] === 'UNMARKED' ? null : attendance.presence[id] === 'ONLINE' }));
+        present: attendance.presence[id] === 'UNMARKED' ? null : attendance.presence[id] === 'ONLINE'
+      }));
       transaction.set(sessionRef, {
         ...old,
         ...attendance,
@@ -341,10 +355,11 @@ export class ClassroomRealtimeService extends BaseModuleService {
       if (!isTeacher && !isAcademicOrAdmin) throw new Error('EVALUATION_FORBIDDEN');
 
       const now = Date.now();
-      const session = findClassSession(cls, now, { allowRecentEnded: true });
       const sessionRef = doc(db, 'session_evaluations', expectedSessionId);
-      const previous = await transaction.get(sessionRef);
+      const liveRef = doc(db, 'classroom_live', classId);
+      const [previous, liveSnap] = await Promise.all([transaction.get(sessionRef), transaction.get(liveRef)]);
       const old = previous.exists() ? previous.data() : {};
+      const existingLive = liveSnap.exists() ? liveSnap.data() : null;
 
       const updatedRecord = buildStudentEvaluation(cls, old, studentId, { ...evalData, sessionId: expectedSessionId }, user, now);
       transaction.set(sessionRef, {
@@ -357,11 +372,20 @@ export class ClassroomRealtimeService extends BaseModuleService {
         updatedAt: updatedRecord.updatedAt,
       }, { merge: true });
 
-      transaction.set(doc(db, 'classroom_live', classId), {
-        ...(old || {}),
-        ...updatedRecord,
-        teacherId: cls.teacherId,
-      }, { merge: true });
+      // Guard (BG-20261213-01): Chỉ đồng bộ classroom_live khi lưu buổi mới nhất hoặc cùng buổi,
+      // cấm ghi đè ngược classroom_live khi giáo viên lưu đánh giá bù cho buổi cũ trong quá khứ.
+      const existingLiveStart = Number(existingLive?.sessionStart || 0);
+      const targetStart = Number(updatedRecord.sessionStart || 0);
+      const shouldUpdateLive = !existingLive
+        || existingLive.sessionId === expectedSessionId
+        || (targetStart > 0 && targetStart >= existingLiveStart);
+      if (shouldUpdateLive) {
+        transaction.set(liveRef, {
+          ...(old || {}),
+          ...updatedRecord,
+          teacherId: cls.teacherId,
+        }, { merge: true });
+      }
 
       return updatedRecord;
     });
@@ -383,8 +407,10 @@ export class ClassroomRealtimeService extends BaseModuleService {
 
       const now = Date.now();
       const sessionRef = doc(db, 'session_evaluations', expectedSessionId);
-      const previous = await transaction.get(sessionRef);
+      const liveRef = doc(db, 'classroom_live', classId);
+      const [previous, liveSnap] = await Promise.all([transaction.get(sessionRef), transaction.get(liveRef)]);
       const old = previous.exists() ? previous.data() : {};
+      const existingLive = liveSnap.exists() ? liveSnap.data() : null;
 
       let currentRecord = { ...old };
       for (const [studentId, evalData] of Object.entries(evaluationsMap || {})) {
@@ -401,11 +427,19 @@ export class ClassroomRealtimeService extends BaseModuleService {
         updatedAt: currentRecord.updatedAt,
       }, { merge: true });
 
-      transaction.set(doc(db, 'classroom_live', classId), {
-        ...(old || {}),
-        ...currentRecord,
-        teacherId: cls.teacherId,
-      }, { merge: true });
+      // Guard (BG-20261213-01): Bảo vệ classroom_live không bị ghi đè ngược khi lưu bù buổi cũ.
+      const existingLiveStart = Number(existingLive?.sessionStart || 0);
+      const targetStart = Number(currentRecord.sessionStart || 0);
+      const shouldUpdateLive = !existingLive
+        || existingLive.sessionId === expectedSessionId
+        || (targetStart > 0 && targetStart >= existingLiveStart);
+      if (shouldUpdateLive) {
+        transaction.set(liveRef, {
+          ...(old || {}),
+          ...currentRecord,
+          teacherId: cls.teacherId,
+        }, { merge: true });
+      }
 
       return currentRecord;
     });
@@ -601,7 +635,7 @@ export class ClassroomRealtimeService extends BaseModuleService {
       if (!isTeacher && !isAcademicOrAdmin) throw new Error('FORBIDDEN');
       const previous = cls.lessonPlans?.[sessionIndex] || null;
       if (Object.prototype.hasOwnProperty.call(planData, 'expectedUpdatedAt') &&
-          (previous?.updatedAt || null) !== planData.expectedUpdatedAt) {
+        (previous?.updatedAt || null) !== planData.expectedUpdatedAt) {
         throw new Error('Giáo án đã được người khác cập nhật. Vui lòng sao chép nội dung đang nhập và mở lại giáo án.');
       }
       // A version timestamp must advance even if two saves land in the same millisecond.
@@ -665,7 +699,7 @@ export class ClassroomRealtimeService extends BaseModuleService {
         createdBy: user.id,
         createdByName: user.englishName || user.name || user.id,
         createdByRole: 'teacher',
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return savedPlan;

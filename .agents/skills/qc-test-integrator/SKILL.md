@@ -51,6 +51,11 @@ In an active development session, define and keep a standing `qc-test-integrator
        --source "<spec_or_feedback_source>"
      ```
    - Add executable Playwright assertions into `scripts/qc_master_pre_post_deploy_suite.py` for every registered ID (`run_master_deploy_gate.mjs` enforces 1-to-1 parity between `MASTER_DEPLOY_TEST_CASES.md` and `qc_master_pre_post_deploy_suite.py`).
+   - **Tách riêng 1-to-1 từng Test ID:** Cấm gộp nhiều bug hoặc nhiều pha audit lớn dưới 1 ID đại diện; mỗi ID đã đăng ký bắt buộc có hàm kiểm tra và thông báo `[PASS] <ID>` riêng trong `qc_master_pre_post_deploy_suite.py` ở chế độ `--readonly` an toàn cho cả DEV lẫn PROD.
+   - **Kiểm thử 3 lớp không phụ thuộc Cloud (`tests/full_flow/`):**
+     1. **Unit Model (`node --test`):** Chỉ import trực tiếp `models/*.js` & pure utils (tránh import Service dính Vite/extensionless `firebase` hoặc `dayjs/plugin/...` gây `ERR_MODULE_NOT_FOUND` trong Node thuần).
+     2. **Emulator Rules (`firebase emulators:exec --config firebase.rules-test.json --only auth,firestore`):** Bắt buộc seed đủ `security_profiles/{auth_uid}`, `staff_directory/{user_code}` (không lộ `familyId`) và `users/{user_code}`, dùng REST `:runQuery` để xác thực luật `list` có bộ lọc `where`.
+     3. **Browser E2E đa vai trò (`qc_master_pre_post_deploy_suite.py`):** Kiểm tra URL clean `?sso_uid=`, phân quyền giao diện 7 Roles, `0` residue `[TEST:` và `Zero Overflow-X` trên `1366px`, `768px`, `390px`.
    - Follow strict headless rules (`headless=True`, `--headless=new`, `wait_until='domcontentloaded'`, Zero Test-Data Residue in `finally`).
 5. **Execute Full Cumulative Gate & Certify Stamp:**
    ```bash

@@ -839,6 +839,7 @@ export const LessonPlanEditorModal = ({
             cls={cls}
             sessionIndex={selectedSessionVal}
             currentUser={currentUser}
+            privateMaterials={privateMaterials}
             isEnglish={isEnglish}
             onCancel={() => setVaultPickerOpen(false)}
             onSelectForEditor={handleApplyVaultTemplate}

@@ -7,24 +7,31 @@ import {
   Empty,
   InputNumber,
   Modal,
+  Popconfirm,
   Row,
   Segmented,
   Select,
   Space,
   Switch,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
-import { RocketOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, RocketOutlined, ShareAltOutlined, StarOutlined } from '@ant-design/icons';
 import { LESSON_PLAN_STATUS } from '../models/classroom.model';
 import { generateClassSessionDates } from '../utils/classSessionUtils';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { LessonPlanVaultService } from './LessonPlanVaultService';
+import { LessonPlanTemplateFormModal } from './LessonPlanTemplateFormModal';
 import {
   buildBulkApplyMapping,
+  canEditOrDeleteTemplate,
+  canShareOrPromoteTemplate,
   filterTemplatesByCriteria,
   normalizeVaultLevelCode,
+  sortTemplatesPedagogically,
+  TEMPLATE_SCOPES,
   VAULT_LEVEL_OPTIONS,
 } from './lessonPlanVault.model';
 
@@ -39,9 +46,11 @@ export function BulkApplyLessonVaultModal({
   open,
   cls = null,
   currentUser = null,
+  privateMaterials = [],
   isEnglish = true,
   onCancel,
   onBulkApplied,
+  onTemplatesChanged,
 }) {
   const isMobile = useIsMobile();
   const [allTemplates, setAllTemplates] = useState([]);
@@ -52,6 +61,10 @@ export function BulkApplyLessonVaultModal({
   const [targetStatus, setTargetStatus] = useState(LESSON_PLAN_STATUS.READY);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [deletingTemplateId, setDeletingTemplateId] = useState(null);
+  const [sharingTemplateId, setSharingTemplateId] = useState(null);
 
   const userInteractedRef = useRef(false);
   const latestContextRef = useRef({ cls, currentUser });
@@ -137,6 +150,96 @@ export function BulkApplyLessonVaultModal({
     [mappingRows]
   );
 
+  const handleSaveTemplateEdit = async (formValues) => {
+    if (!editingTemplate?.id) return;
+    setSavingTemplate(true);
+    try {
+      const saved = await LessonPlanVaultService.saveTemplate(
+        {
+          ...editingTemplate,
+          ...formValues,
+          id: editingTemplate.id,
+        },
+        currentUser
+      );
+      setAllTemplates((prev) =>
+        sortTemplatesPedagogically(prev.map((x) => (x.id === saved.id ? saved : x)))
+      );
+      setEditingTemplate(null);
+      message.success(
+        isEnglish
+          ? `Updated lesson plan template "${saved.code}"`
+          : `Đã cập nhật giáo án mẫu "${saved.code}"`
+      );
+      onTemplatesChanged?.({ action: 'update', template: saved });
+    } catch (err) {
+      message.error(
+        err?.message ||
+          (isEnglish ? 'Unable to update template' : 'Không thể cập nhật giáo án mẫu')
+      );
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const handleShareOrPromoteTemplate = async (tpl, actionKind) => {
+    if (!tpl?.id || !actionKind) return;
+    setSharingTemplateId(tpl.id);
+    try {
+      const updated =
+        actionKind === 'PROMOTE_OFFICIAL'
+          ? await LessonPlanVaultService.promoteTemplateToOfficial(tpl.id, currentUser)
+          : await LessonPlanVaultService.shareTemplateToLevel(tpl.id, currentUser);
+      setAllTemplates((prev) =>
+        sortTemplatesPedagogically(prev.map((x) => (x.id === updated.id ? updated : x)))
+      );
+      message.success(
+        actionKind === 'PROMOTE_OFFICIAL'
+          ? isEnglish
+            ? `Promoted "${updated.code}" to Official Center Template!`
+            : `Đã chuyển "${updated.code}" thành Mẫu Chuẩn Trung Tâm!`
+          : isEnglish
+          ? `Shared "${updated.code}" with all teachers at this level!`
+          : `Đã chia sẻ "${updated.code}" dùng chung cho các cô dạy cùng cấp độ!`
+      );
+      onTemplatesChanged?.({ action: 'update', template: updated });
+    } catch (err) {
+      message.error(
+        err?.message ||
+          (isEnglish ? 'Unable to share template' : 'Không thể chia sẻ giáo án mẫu')
+      );
+    } finally {
+      setSharingTemplateId(null);
+    }
+  };
+
+  const handleDeleteTemplate = async (tpl) => {
+    if (!tpl?.id) return;
+    const prevTemplates = allTemplates;
+    const prevSelected = selectedIds;
+    setDeletingTemplateId(tpl.id);
+    setAllTemplates((prev) => prev.filter((x) => x.id !== tpl.id));
+    setSelectedIds((prev) => prev.filter((id) => id !== tpl.id));
+    try {
+      await LessonPlanVaultService.softDeleteTemplate(tpl.id, currentUser);
+      message.success(
+        isEnglish
+          ? `Deleted template "${tpl.code}" from Vault`
+          : `Đã xóa giáo án mẫu "${tpl.code}" khỏi Kho`
+      );
+      onTemplatesChanged?.({ action: 'delete', templateId: tpl.id });
+    } catch (err) {
+      setAllTemplates(prevTemplates);
+      setSelectedIds(prevSelected);
+      message.error(
+        err?.message ||
+          (isEnglish ? 'Unable to delete template' : 'Không thể xóa giáo án mẫu')
+      );
+    } finally {
+      setDeletingTemplateId(null);
+    }
+  };
+
   const handleApplyAll = async () => {
     if (!cls?.id || chosenTemplates.length === 0) return;
     setApplying(true);
@@ -167,6 +270,7 @@ export function BulkApplyLessonVaultModal({
   };
 
   return (
+    <>
     <Modal
       open={open}
       onCancel={onCancel}
@@ -340,44 +444,207 @@ export function BulkApplyLessonVaultModal({
             >
               {filteredTemplates.map((tpl) => {
                 const checked = selectedIds.includes(tpl.id);
+                const isPersonal = tpl.templateScope === TEMPLATE_SCOPES.PERSONAL;
+                const isShared = tpl.templateScope === TEMPLATE_SCOPES.SHARED;
+                const canMutate = canEditOrDeleteTemplate(tpl, currentUser);
+                const shareAction = canShareOrPromoteTemplate(tpl, currentUser);
+                const toggleSelect = () => {
+                  setSelectedIds((prev) =>
+                    prev.includes(tpl.id)
+                      ? prev.filter((x) => x !== tpl.id)
+                      : [...prev, tpl.id]
+                  );
+                };
                 return (
-                  <label
+                  <div
                     key={tpl.id}
+                    data-testid={`bulk-template-item-${tpl.id}`}
                     style={{
                       display: 'flex',
                       alignItems: 'flex-start',
                       gap: 8,
-                      padding: '6px 8px',
-                      borderRadius: 6,
-                      cursor: 'pointer',
+                      padding: '8px 10px',
+                      borderRadius: 8,
                       backgroundColor: checked ? '#eff6ff' : '#ffffff',
-                      border: `1px solid ${checked ? '#93c5fd' : '#f1f5f9'}`,
+                      border: `1px solid ${checked ? '#93c5fd' : '#e2e8f0'}`,
                     }}
                   >
-                    <Checkbox
-                      checked={checked}
-                      onChange={(e) => {
-                        setSelectedIds((prev) =>
-                          e.target.checked
-                            ? [...prev, tpl.id]
-                            : prev.filter((x) => x !== tpl.id)
-                        );
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={toggleSelect}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleSelect();
+                        }
                       }}
-                    />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <Space size={4} wrap>
-                        <Tag color="blue" style={{ margin: 0, fontSize: 10, fontWeight: 700 }}>
-                          {tpl.code}
-                        </Tag>
-                        <Text type="secondary" style={{ fontSize: 11 }}>
-                          {tpl.unitWeek}
-                        </Text>
-                      </Space>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: '#0f172a' }}>
-                        {tpl.lessonTitle}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                        minWidth: 0,
+                        flex: 1,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Checkbox
+                        checked={checked}
+                        style={{ marginTop: 2 }}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          setSelectedIds((prev) =>
+                            e.target.checked
+                              ? prev.includes(tpl.id)
+                                ? prev
+                                : [...prev, tpl.id]
+                              : prev.filter((x) => x !== tpl.id)
+                          );
+                        }}
+                      />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <Space size={4} wrap>
+                          <Tag color="blue" style={{ margin: 0, fontSize: 10, fontWeight: 700 }}>
+                            {tpl.code}
+                          </Tag>
+                          <Tag
+                            color={isPersonal ? 'purple' : isShared ? 'cyan' : 'green'}
+                            style={{ margin: 0, fontSize: 10, whiteSpace: 'nowrap' }}
+                          >
+                            {isPersonal
+                              ? isEnglish
+                                ? '👤 Personal'
+                                : '👤 Cá nhân'
+                              : isShared
+                              ? isEnglish
+                                ? '🌐 Shared'
+                                : '🌐 Dùng chung'
+                              : isEnglish
+                              ? '🏛️ Official'
+                              : '🏛️ Chuẩn'}
+                          </Tag>
+                          {tpl.unitWeek && (
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              {tpl.unitWeek}
+                            </Text>
+                          )}
+                        </Space>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: '#0f172a', marginTop: 2 }}>
+                          {tpl.lessonTitle}
+                        </div>
                       </div>
                     </div>
-                  </label>
+
+                    {(canMutate || shareAction) && (
+                      <Space
+                        size={2}
+                        style={{ flexShrink: 0 }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {shareAction && (
+                          <Tooltip
+                            title={
+                              shareAction === 'PROMOTE_OFFICIAL'
+                                ? isEnglish
+                                  ? 'Promote to Official (All classes)'
+                                  : 'Chuyển thành Mẫu Chuẩn dùng chung toàn trung tâm'
+                                : isEnglish
+                                ? 'Share with other teachers at this level'
+                                : 'Chia sẻ dùng chung cho các cô dạy cùng cấp độ'
+                            }
+                          >
+                            <Button
+                              size="small"
+                              type="text"
+                              loading={sharingTemplateId === tpl.id}
+                              icon={shareAction === 'PROMOTE_OFFICIAL' ? <StarOutlined /> : <ShareAltOutlined />}
+                              aria-label={
+                                shareAction === 'PROMOTE_OFFICIAL'
+                                  ? `Promote ${tpl.code}`
+                                  : `Share ${tpl.code}`
+                              }
+                              data-testid={
+                                shareAction === 'PROMOTE_OFFICIAL'
+                                  ? `btn-bulk-promote-template-${tpl.id}`
+                                  : `btn-bulk-share-template-${tpl.id}`
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleShareOrPromoteTemplate(tpl, shareAction);
+                              }}
+                              style={{
+                                minWidth: isMobile ? 40 : 30,
+                                minHeight: isMobile ? 40 : 30,
+                                borderRadius: 6,
+                                color: shareAction === 'PROMOTE_OFFICIAL' ? '#d97706' : '#0891b2',
+                              }}
+                            />
+                          </Tooltip>
+                        )}
+                        {canMutate && (
+                          <>
+                            <Tooltip title={isEnglish ? 'Edit template' : 'Chỉnh sửa giáo án mẫu'}>
+                              <Button
+                                size="small"
+                                type="text"
+                                icon={<EditOutlined />}
+                                aria-label={isEnglish ? `Edit ${tpl.code}` : `Sửa ${tpl.code}`}
+                                data-testid={`btn-bulk-edit-template-${tpl.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingTemplate(tpl);
+                                }}
+                                style={{
+                                  minWidth: isMobile ? 40 : 30,
+                                  minHeight: isMobile ? 40 : 30,
+                                  borderRadius: 6,
+                                  color: '#2563eb',
+                                }}
+                              />
+                            </Tooltip>
+                            <Popconfirm
+                              zIndex={1200}
+                              title={
+                                isEnglish
+                                  ? `Delete "${tpl.code}" from Vault?`
+                                  : `Xóa giáo án mẫu "${tpl.code}" khỏi Kho?`
+                              }
+                              description={
+                                isEnglish
+                                  ? 'Existing lesson plans already applied to classes will NOT be affected.'
+                                  : 'Các giáo án đã áp vào buổi học của lớp trước đó sẽ KHÔNG bị ảnh hưởng.'
+                              }
+                              okText={isEnglish ? 'Delete' : 'Xóa'}
+                              cancelText={isEnglish ? 'Cancel' : 'Hủy'}
+                              okButtonProps={{ danger: true, 'data-testid': `btn-confirm-delete-bulk-template-${tpl.id}` }}
+                              onConfirm={(e) => {
+                                e?.stopPropagation?.();
+                                handleDeleteTemplate(tpl);
+                              }}
+                              onCancel={(e) => e?.stopPropagation?.()}
+                            >
+                              <Button
+                                size="small"
+                                type="text"
+                                danger
+                                loading={deletingTemplateId === tpl.id}
+                                icon={<DeleteOutlined />}
+                                title={isEnglish ? 'Delete template' : 'Xóa giáo án mẫu'}
+                                aria-label={isEnglish ? `Delete ${tpl.code}` : `Xóa ${tpl.code}`}
+                                data-testid={`btn-bulk-delete-template-${tpl.id}`}
+                                onClick={(e) => e.stopPropagation()}
+                                style={{
+                                  minWidth: isMobile ? 40 : 30,
+                                  minHeight: isMobile ? 40 : 30,
+                                  borderRadius: 6,
+                                }}
+                              />
+                            </Popconfirm>
+                          </>
+                        )}
+                      </Space>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -460,5 +727,19 @@ export function BulkApplyLessonVaultModal({
         </Row>
       )}
     </Modal>
+
+    <LessonPlanTemplateFormModal
+      open={Boolean(editingTemplate)}
+      initialTemplate={editingTemplate}
+      privateMaterials={privateMaterials}
+      existingTemplates={allTemplates}
+      currentUser={currentUser}
+      isEnglish={isEnglish}
+      saving={savingTemplate}
+      zIndex={1200}
+      onCancel={() => setEditingTemplate(null)}
+      onSubmit={handleSaveTemplateEdit}
+    />
+    </>
   );
 }

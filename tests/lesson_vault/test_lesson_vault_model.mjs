@@ -4,7 +4,10 @@ import {
   buildBulkApplyMapping,
   buildPlanPayloadFromTemplate,
   buildTemplateRecord,
+  canEditOrDeleteTemplate,
+  canShareOrPromoteTemplate,
   filterTemplatesForActor,
+  findDuplicateCodeTemplates,
   normalizeVaultLevelCode,
   parseUnitWeekLessonNumbers,
   sanitizeTemplateMaterials,
@@ -190,4 +193,96 @@ test('buildBulkApplyMapping protects existing planned sessions when onlyUnplanne
   assert.equal(rowsSafe[0].action, 'APPLY_NEW');
   assert.equal(rowsSafe[1].action, 'SKIP_EXISTING');
   assert.equal(rowsSafe[2].action, 'APPLY_NEW');
+});
+
+test('canEditOrDeleteTemplate enforces 7-role RBAC matching firestore.rules (FB-20261213-01)', () => {
+  const officialTpl = {
+    id: 'TPL_OFF_1',
+    templateScope: TEMPLATE_SCOPES.OFFICIAL,
+    ownerTeacherId: '',
+  };
+  const gv952PersonalTpl = {
+    id: 'TPL_PER_952',
+    templateScope: TEMPLATE_SCOPES.PERSONAL,
+    ownerTeacherId: 'GV952',
+  };
+
+  for (const role of ['admin', 'director', 'academic', 'lesson_planner']) {
+    assert.equal(canEditOrDeleteTemplate(officialTpl, { id: 'U1', role }), true);
+    assert.equal(canEditOrDeleteTemplate(gv952PersonalTpl, { id: 'U1', role }), true);
+  }
+
+  // Teacher owns PERSONAL -> allowed; OFFICIAL or other teacher's PERSONAL -> denied
+  assert.equal(canEditOrDeleteTemplate(officialTpl, { id: 'GV952', role: 'teacher' }), false);
+  assert.equal(canEditOrDeleteTemplate(gv952PersonalTpl, { id: 'GV952', role: 'teacher' }), true);
+  assert.equal(canEditOrDeleteTemplate(gv952PersonalTpl, { id: 'GV830', role: 'teacher' }), false);
+
+  // Student & Accountant -> always denied
+  assert.equal(canEditOrDeleteTemplate(officialTpl, { id: 'HV801', role: 'student' }), false);
+  assert.equal(canEditOrDeleteTemplate(gv952PersonalTpl, { id: 'HV801', role: 'student' }), false);
+  assert.equal(canEditOrDeleteTemplate(officialTpl, { id: 'ACC330', role: 'accountant' }), false);
+});
+
+test('findDuplicateCodeTemplates detects same level + code while excluding self and deleted records', () => {
+  const list = [
+    { id: 'T1', curriculumLevel: 'WONDERS-G5', code: 'G5-U1W1-L1', isDeleted: false },
+    { id: 'T2', curriculumLevel: 'WONDERS-G5', code: 'g5-u1w1-l1', isDeleted: false },
+    { id: 'T3', curriculumLevel: 'WONDERS-G5', code: 'G5-U1W1-L1', isDeleted: true },
+    { id: 'T4', curriculumLevel: 'WONDERS-G4', code: 'G5-U1W1-L1', isDeleted: false },
+  ];
+
+  const dupAll = findDuplicateCodeTemplates(list, { curriculumLevel: 'WONDERS-G5', code: 'G5-U1W1-L1' });
+  assert.deepEqual(dupAll.map((x) => x.id), ['T1', 'T2']);
+
+  const dupExcludeSelf = findDuplicateCodeTemplates(list, {
+    curriculumLevel: 'WONDERS-G5',
+    code: 'G5-U1W1-L1',
+    excludeId: 'T1',
+  });
+  assert.deepEqual(dupExcludeSelf.map((x) => x.id), ['T2']);
+
+  const noDup = findDuplicateCodeTemplates(list, { curriculumLevel: 'WONDERS-G5', code: 'G5-U1W1-L9' });
+  assert.equal(noDup.length, 0);
+});
+
+test('SHARED scope (Option A): teacher shares to same-level peers while keeping owner-only edit/delete', () => {
+  const sharedByMaj = buildTemplateRecord(
+    {
+      curriculumLevel: 'WONDERS-G5',
+      templateScope: TEMPLATE_SCOPES.SHARED,
+      code: 'G5-U1W1-L2',
+      lessonTitle: 'Shared by Ms. Maj for G5',
+    },
+    { id: 'GV952', name: 'Teacher Maj', role: 'teacher' }
+  );
+  assert.equal(sharedByMaj.templateScope, TEMPLATE_SCOPES.SHARED);
+  assert.equal(sharedByMaj.ownerTeacherId, 'GV952');
+
+  // Ms. Aira (GV830, teaching G5) CAN see & apply Ms. Maj's SHARED G5 template
+  const visibleToAira = filterTemplatesForActor(
+    [sharedByMaj],
+    { id: 'GV830', role: 'teacher' },
+    new Set(['WONDERS-G5'])
+  );
+  assert.equal(visibleToAira.length, 1);
+
+  // Teacher teaching G1 CANNOT see G5 SHARED template
+  const visibleToG1 = filterTemplatesForActor(
+    [sharedByMaj],
+    { id: 'GV791', role: 'teacher' },
+    new Set(['WONDERS-G1'])
+  );
+  assert.equal(visibleToG1.length, 0);
+
+  // Edit/Delete: owner GV952 & Academic YES; peer GV830 NO
+  assert.equal(canEditOrDeleteTemplate(sharedByMaj, { id: 'GV952', role: 'teacher' }), true);
+  assert.equal(canEditOrDeleteTemplate(sharedByMaj, { id: 'ACA545', role: 'academic' }), true);
+  assert.equal(canEditOrDeleteTemplate(sharedByMaj, { id: 'GV830', role: 'teacher' }), false);
+
+  // Share/Promote actions
+  const personalByMaj = { ...sharedByMaj, templateScope: TEMPLATE_SCOPES.PERSONAL };
+  assert.equal(canShareOrPromoteTemplate(personalByMaj, { id: 'GV952', role: 'teacher' }), 'SHARE_LEVEL');
+  assert.equal(canShareOrPromoteTemplate(sharedByMaj, { id: 'GV952', role: 'teacher' }), null);
+  assert.equal(canShareOrPromoteTemplate(sharedByMaj, { id: 'ACA545', role: 'academic' }), 'PROMOTE_OFFICIAL');
+  assert.equal(canShareOrPromoteTemplate(personalByMaj, { id: 'GV830', role: 'teacher' }), null);
 });

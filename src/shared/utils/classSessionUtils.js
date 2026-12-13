@@ -121,6 +121,10 @@ export const mergeSessionEvaluationDocs = (existingDoc = null, incomingDoc = nul
     ? (nextUnlock || prevUnlock)
     : prevUnlock;
 
+  const existingRoster = Array.isArray(existingDoc.roster) && existingDoc.roster.length > 0 ? existingDoc.roster : null;
+  const incomingRoster = Array.isArray(incomingDoc.roster) && incomingDoc.roster.length > 0 ? incomingDoc.roster : null;
+  const mergedRoster = incomingRoster || existingRoster;
+
   return {
     ...existingDoc,
     ...incomingDoc,
@@ -128,6 +132,7 @@ export const mergeSessionEvaluationDocs = (existingDoc = null, incomingDoc = nul
     quickNotes: mergedQuickNotes,
     attentionFlags: mergedAttentionFlags,
     studentEvaluations: mergedEvals,
+    ...(mergedRoster ? { roster: mergedRoster } : {}),
     ...(mergedUnlockState ? { unlockState: mergedUnlockState } : {}),
     updatedAt: nextUpdated >= prevUpdated ? (incomingDoc.updatedAt || existingDoc.updatedAt) : existingDoc.updatedAt,
   };
@@ -135,20 +140,38 @@ export const mergeSessionEvaluationDocs = (existingDoc = null, incomingDoc = nul
 
 /**
  * Đánh giá mức độ hoàn tất nhận xét buổi học:
- * Bắt buộc 100% học sinh có mặt (không vắng mặt OFFLINE) trong danh sách lớp có lời nhận xét thực tế (không rỗng).
+ * Bắt buộc 100% học sinh có mặt (không vắng mặt OFFLINE) trong danh sách buổi học có lời nhận xét thực tế (không rỗng).
+ * Khi buổi học đã có snapshot điểm danh/sĩ số thực tế (`roster` hoặc `presence`), ưu tiên tập học viên tại thời điểm diễn ra buổi đó
+ * để học viên mới ghi danh giữa khóa không làm các buổi cũ bị báo thiếu oan (BG-20261213-01).
  */
 export const evaluateSessionFeedbackCompleteness = (sessionDoc = null, rosterIds = []) => {
   const uniqueRoster = [...new Set((Array.isArray(rosterIds) ? rosterIds : []).filter(Boolean))];
   const presence = sessionDoc?.presence || {};
   const evals = sessionDoc?.studentEvaluations || {};
-  const baseIds = uniqueRoster.length > 0
-    ? uniqueRoster
-    : [...new Set([...Object.keys(presence), ...Object.keys(evals)].filter(Boolean))];
+  const sessionRosterEntries = Array.isArray(sessionDoc?.roster) ? sessionDoc.roster : [];
+  const sessionRosterIds = sessionRosterEntries.map((r) => (typeof r === 'string' ? r : r?.id)).filter(Boolean);
+  const presenceIds = Object.keys(presence).filter(Boolean);
+  const evalIds = Object.keys(evals).filter(Boolean);
+  const nonEmptyEvalIds = evalIds.filter((sid) => stripFeedbackHtml(evals[sid]?.comment).length > 0);
+
+  const hasHistoricalAttendanceSnapshot = sessionRosterIds.length > 0 || presenceIds.length > 0;
+  const baseIds = hasHistoricalAttendanceSnapshot
+    ? [...new Set([...sessionRosterIds, ...presenceIds, ...nonEmptyEvalIds])]
+    : uniqueRoster.length > 0
+      ? uniqueRoster
+      : [...new Set([...presenceIds, ...evalIds])];
+
+  const rosterEntryMap = new Map(
+    sessionRosterEntries
+      .filter((r) => r && typeof r === 'object' && r.id)
+      .map((r) => [r.id, r])
+  );
 
   const isStudentAbsent = (sid) =>
     presence[sid] === 'OFFLINE'
     || evals[sid]?.presence === 'OFFLINE'
-    || evals[sid]?.attendanceStatus === 'OFFLINE';
+    || evals[sid]?.attendanceStatus === 'OFFLINE'
+    || (presence[sid] === undefined && rosterEntryMap.get(sid)?.present === false);
 
   const requiredStudentIds = baseIds.filter((sid) => !isStudentAbsent(sid));
   const hasExplicitAllAbsent = baseIds.length > 0 && requiredStudentIds.length === 0 && baseIds.every((sid) => isStudentAbsent(sid));

@@ -21,6 +21,7 @@ export function LessonPlanCardPreview({ template, isEnglish = true, compact = fa
 
   const levelMeta = getVaultLevelMeta(template.curriculumLevel, isEnglish);
   const isPersonal = template.templateScope === TEMPLATE_SCOPES.PERSONAL;
+  const isShared = template.templateScope === TEMPLATE_SCOPES.SHARED;
   const attachedMaterials = Array.isArray(template.attachedMaterials) ? template.attachedMaterials : [];
   const attachedHub = Array.isArray(template.attachedHubActivities) ? template.attachedHubActivities : [];
 
@@ -70,11 +71,15 @@ export function LessonPlanCardPreview({ template, isEnglish = true, compact = fa
         </div>
 
         <Space size={6} wrap>
-          <Tag color={isPersonal ? 'purple' : 'geekblue'} style={{ margin: 0, whiteSpace: 'nowrap' }}>
+          <Tag color={isPersonal ? 'purple' : isShared ? 'cyan' : 'geekblue'} style={{ margin: 0, whiteSpace: 'nowrap' }}>
             {isPersonal
               ? isEnglish
                 ? '👤 My Template'
                 : '👤 Mẫu Cá Nhân'
+              : isShared
+              ? isEnglish
+                ? '🌐 Shared (Level)'
+                : '🌐 Dùng Chung Cấp Độ'
               : isEnglish
               ? '🏛️ Official'
               : '🏛️ Mẫu Chuẩn'}
