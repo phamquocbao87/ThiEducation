@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-13T04:22:01.856Z",
+  "updatedAt": "2026-12-14T16:00:06.674Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -743,6 +743,16 @@
       "title": "Inline Edit & Delete Lesson Plan Templates in Bulk Apply Pack & Vault Picker + CEL-Safe Rules",
       "assertionSummary": "BulkApplyLessonVaultModal and LessonPlanVaultPickerModal display Official/Personal badges and Edit/Delete actions strictly matching 7-role RBAC (Teacher own PERSONAL only, Manager/LP all), preserve checkbox state, zIndex=1200 form, 0ms preview update, F5 persistence, Mobile 390px Zero Overflow-X, and CEL-safe firestore.rules",
       "addedAt": "2026-12-13"
+    },
+    {
+      "id": "FB-20261214-01",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "Incremental Task",
+      "role": "teacher,academic,admin,director",
+      "route": "/classroom/:classId?tab=evaluation",
+      "title": "Cảnh báo rõ học viên còn thiếu nhận xét khi bấm Save & Complete và chuyển ngay trạng thái Completed khi đủ 100% trong cửa sổ mở khóa 18h",
+      "assertionSummary": "Partial Save & Complete warns with exact missing count & student names; 100% feedback switches unlocked dropdown, pill & banner immediately to Completed; Zero Overflow-X 1366px/390px",
+      "addedAt": "2026-12-14"
     }
   ]
 }

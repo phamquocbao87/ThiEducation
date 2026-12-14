@@ -69,3 +69,24 @@ Toàn bộ dữ liệu file và các bản Backup/Archive của dự án nằm g
   ```
 - Tự động kiểm tra 10 kịch bản giả lập runtime, assert mapping `.firebaserc` và scripts trong `package.json`.
 - Bất kỳ sai lệch cấu hình nào giữa 3 môi trường sẽ kích hoạt dừng khẩn cấp (Fail-Closed, Exit code 1) ngay tại bước 1, ngăn chặn triệt để mọi rủi ro deploy nhầm.
+
+---
+
+## 4. Kỷ Luật Tiết Kiệm Quota Firestore & Kiến Trúc Cache 3 Tầng (`Zero Quota Exhaustion`)
+
+> **Bài học vận hành thực tế (`BG-20261214-HUB-QUOTA`):** Một truy vấn `collection.get()` không cache trên tập dữ liệu `3,057` bản ghi (`activities_public`) chỉ cần ~16 lượt gọi/ngày đã đốt sạch hạn mức miễn phí `50,000 reads/ngày`, gây lỗi `8 RESOURCE_EXHAUSTED: Quota exceeded.` trên toàn hệ thống.
+
+### 1. Cấm Tuyệt Đối Quét Toàn Bảng Không Giới Hạn (`Zero Unbounded Collection Scan`):
+- **Cấm** gọi `.get()` toàn collection không có `where(...)` + `limit(...)` trên mọi collection lớn hoặc tăng trưởng theo thời gian (`activities_public`, `notifications`, `zoom_audit_logs`, `user_audit_logs`, `lesson_reading_logs`, `exercise_attempts`, `session_evaluations`).
+- Mọi danh sách lịch sử / nhật ký bắt buộc lọc theo phạm vi (`classId`, `userId`, khoảng thời gian) kết hợp `limit(...)` hoặc phân trang.
+
+### 2. Kiến Trúc Cache 3 Tầng Cho Dữ Liệu Danh Mục / Đọc Nhiều (`Read-Heavy Catalog Pattern`):
+Đối với các endpoint API / Cloud Functions (`hosting-store/functions`) phục vụ dữ liệu danh mục ít thay đổi:
+1. **Tầng 1 — CDN & Browser Cache:** Bắt buộc gắn header `Cache-Control: public, max-age=600, s-maxage=3600, stale-while-revalidate=86400` để Fastly / Firebase Hosting CDN phục vụ trực tiếp (`x-cache: HIT`, **0** lượt chạy Function, **0** lượt đọc Firestore).
+2. **Tầng 2 — In-Memory RAM Cache có TTL:** Cache trong RAM của Cloud Function (`30 phút` cho danh mục catalog; `15 phút` cho nội dung bài tập/game dùng chung cả lớp như `loadActivityBundleCached`) để tránh đọc lặp Firestore cho cùng 1 tài nguyên.
+3. **Tầng 3 — Static Snapshot JSON + Graceful Fallback:** Với danh mục tĩnh lớn (VD: `lak_hub_catalog_snapshot.json`, chỉ chứa metadata `0%` đáp án bí mật), phục vụ ưu tiên từ snapshot tĩnh (`0 reads`) và bắt lỗi `8 RESOURCE_EXHAUSTED` để fallback tự động thay vì trả `HTTP 500`. *(Mỗi khi đồng bộ bài tập/game mới lên Production Hub theo `AGENTS.md` §7.3, bắt buộc tái tạo lại file snapshot JSON này và build/deploy cùng `hosting-store/functions`.)*
+
+### 3. Kỷ Luật Kiểm Soát Lượt Đọc Trên App ERP & Cloud Functions (Áp Dụng Khi Rà Soát Toàn App):
+- **Đo lường minh bạch:** Các API đọc nhiều dữ liệu phải gắn header chẩn đoán `X-LAK-Catalog-Source` / `X-LAK-Firestore-Reads` (hoặc log ước lượng số read) để QC/Dev đo thực tế trước & sau tối ưu.
+- **Realtime Listener tiết kiệm (`onSnapshot`):** Chỉ mở listener ở các màn hình thật sự cần realtime (phòng học đang diễn ra, chuông thông báo `limit(20)`); các màn hình danh mục tĩnh (`courses`, `classes`, `staff_directory`, `lesson_plan_templates`) ưu tiên `getDocs` + cache theo phiên (`in-memory TTL`) và tự ngắt listener khi tab ẩn quá 5 phút.
+- **Tài khoản Blaze dự phòng:** Các Firebase project phục vụ Production có lưu lượng học viên lớn nên bật gói Blaze (vẫn miễn phí `50,000 reads/ngày` đầu tiên) kết hợp lớp Cache 3 tầng ở trên để vừa giữ chi phí gần `0đ`, vừa không bao giờ bị cắt cứng `RESOURCE_EXHAUSTED`.

@@ -412,7 +412,38 @@ export const SessionEvaluationPanel = ({
       });
       await onSaveAllEvaluations?.(payloadToSave);
       localEditsRef.current = {};
-      message.success(t('classroom.allEvaluationsSaved') || 'Đã lưu toàn bộ đánh giá buổi học!');
+
+      // FB-20261214-01: Cảnh báo rõ số học viên có mặt còn thiếu nhận xét thay vì báo xanh chung chung
+      const postSaveCompleteness = evaluateSessionFeedbackCompleteness(
+        {
+          presence: attendance?.presence,
+          roster: attendance?.roster,
+          studentEvaluations: payloadToSave,
+        },
+        rosterIds
+      );
+      if (postSaveCompleteness.missingCount > 0) {
+        const rosterNameMap = new Map(
+          (roster || []).map((r) => [r.id, r.englishName || r.name || r.id])
+        );
+        const missingNames = postSaveCompleteness.missingStudentIds.map(
+          (sid) => rosterNameMap.get(sid) || sid
+        );
+        const previewNames = missingNames.slice(0, 4).join(', ');
+        const extraSuffix = missingNames.length > 4 ? ` (+${missingNames.length - 4})` : '';
+        message.warning({
+          content: isEnglish
+            ? `Saved ${postSaveCompleteness.completedCount}/${postSaveCompleteness.requiredCount} present students — still missing feedback for ${postSaveCompleteness.missingCount} student(s): ${previewNames}${extraSuffix}`
+            : `Đã lưu tạm ${postSaveCompleteness.completedCount}/${postSaveCompleteness.requiredCount} HS có mặt — vẫn còn thiếu nhận xét của ${postSaveCompleteness.missingCount} HS: ${previewNames}${extraSuffix}`,
+          duration: 6,
+        });
+      } else {
+        message.success(
+          isEnglish
+            ? `Session completed! Saved feedback for all ${postSaveCompleteness.completedCount}/${postSaveCompleteness.requiredCount} present students.`
+            : `Đã hoàn tất đánh giá buổi học! Đã lưu đủ nhận xét cho ${postSaveCompleteness.completedCount}/${postSaveCompleteness.requiredCount} HS có mặt.`
+        );
+      }
     } catch (err) {
       message.error(err.message || 'Lỗi lưu đánh giá');
     }
@@ -486,9 +517,16 @@ export const SessionEvaluationPanel = ({
             : `🟢 Đang diễn ra (0/${status.requiredCount} HS)`);
       } else if (status.isTemporarilyUnlocked) {
         const ucd = formatFeedbackCountdown(status.unlockRemainingMs, isEnglish);
-        statusTag = isEnglish
-          ? `🔓 Unlocked (${ucd} left • ${status.completedCount}/${status.requiredCount})`
-          : `🔓 Đã mở khóa (còn ${ucd} • ${status.completedCount}/${status.requiredCount} HS)`;
+        // FB-20261214-01: Khi đã đủ 100% nhận xét trong thời gian mở khóa 18h, chuyển ngay sang trạng thái ✅ Completed
+        if (status.isComplete) {
+          statusTag = isEnglish
+            ? `✅ Completed (${status.completedCount}/${status.requiredCount}${status.avgStars ? ` • ${status.avgStars}⭐` : ''} • 🔓 ${ucd} left)`
+            : `✅ Đã hoàn tất (${status.completedCount}/${status.requiredCount} HS${status.avgStars ? ` • ${status.avgStars}⭐` : ''} • 🔓 còn ${ucd})`;
+        } else {
+          statusTag = isEnglish
+            ? `🔓 Unlocked (${ucd} left • Missing ${status.missingCount}/${status.requiredCount})`
+            : `🔓 Đã mở khóa (còn ${ucd} • Thiếu ${status.missingCount}/${status.requiredCount} HS)`;
+        }
       } else if (status.isUnlockRequested) {
         statusTag = isEnglish
           ? `📨 Unlock Requested (${status.completedCount}/${status.requiredCount})`
@@ -1201,12 +1239,18 @@ Cảm ơn Quý Phụ Huynh đã đồng hành cùng con!`;
             value={session?.start || scheduleSessions[0]?.dateMs}
             onChange={handleSelectSession}
             options={sessionOptions}
-            style={{ width: isMobile ? '100%' : 470, maxWidth: '100%', height: isMobile ? 40 : 38 }}
+            style={{
+              flex: isMobile ? undefined : '1 1 300px',
+              width: isMobile ? '100%' : undefined,
+              minWidth: 0,
+              maxWidth: isMobile ? '100%' : 470,
+              height: isMobile ? 40 : 38,
+            }}
             data-testid="select-retroactive-session"
           />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, justifyContent: isMobile ? 'space-between' : 'flex-end' }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', flexShrink: 0, gap: 8, justifyContent: isMobile ? 'space-between' : 'flex-end' }}>
           <Space size={6} wrap>
             <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }} data-testid="session-feedback-progress-text">
               {isEnglish
@@ -1218,6 +1262,18 @@ Cảm ơn Quý Phụ Huynh đã đồng hành cùng con!`;
                 {isEnglish
                   ? `Missing ${liveSessionCompleteness.missingCount}/${liveSessionCompleteness.requiredCount}`
                   : `Thiếu ${liveSessionCompleteness.missingCount}/${liveSessionCompleteness.requiredCount} HS`}
+              </Tag>
+            )}
+            {liveSessionCompleteness.isComplete && liveSessionCompleteness.requiredCount > 0 && !isStudent && (
+              <Tag
+                color="success"
+                icon={<CheckCircleOutlined />}
+                style={{ margin: 0, fontWeight: 600, whiteSpace: 'nowrap' }}
+                data-testid="session-feedback-completed-tag"
+              >
+                {isEnglish
+                  ? `Completed ${liveSessionCompleteness.completedCount}/${liveSessionCompleteness.requiredCount}`
+                  : `Đã hoàn tất ${liveSessionCompleteness.completedCount}/${liveSessionCompleteness.requiredCount} HS`}
               </Tag>
             )}
           </Space>
@@ -1283,12 +1339,16 @@ Cảm ơn Quý Phụ Huynh đã đồng hành cùng con!`;
         <Alert
           type="success"
           showIcon
-          icon={<UnlockOutlined style={{ color: '#52c41a' }} />}
+          icon={currentSessionEvalStatus.isComplete ? <CheckCircleOutlined style={{ color: '#52c41a' }} /> : <UnlockOutlined style={{ color: '#52c41a' }} />}
           title={
             <span style={{ fontWeight: 700 }}>
-              {isEnglish
-                ? `Unlocked for Re-Evaluation (18h) — ${formatFeedbackCountdown(currentSessionEvalStatus.unlockRemainingMs, true)} remaining`
-                : `Đã Mở Khóa Đánh Giá Lại (18 Tiếng) — Còn ${formatFeedbackCountdown(currentSessionEvalStatus.unlockRemainingMs, false)}`}
+              {currentSessionEvalStatus.isComplete
+                ? (isEnglish
+                  ? `Evaluation Completed (${currentSessionEvalStatus.completedCount}/${currentSessionEvalStatus.requiredCount}) — Unlocked window (${formatFeedbackCountdown(currentSessionEvalStatus.unlockRemainingMs, true)} left)`
+                  : `Đã Hoàn Tất Đánh Giá (${currentSessionEvalStatus.completedCount}/${currentSessionEvalStatus.requiredCount} HS) — Còn ${formatFeedbackCountdown(currentSessionEvalStatus.unlockRemainingMs, false)} để chỉnh sửa nếu cần`)
+                : (isEnglish
+                  ? `Unlocked for Re-Evaluation (18h) — ${formatFeedbackCountdown(currentSessionEvalStatus.unlockRemainingMs, true)} remaining`
+                  : `Đã Mở Khóa Đánh Giá Lại (18 Tiếng) — Còn ${formatFeedbackCountdown(currentSessionEvalStatus.unlockRemainingMs, false)}`)}
             </span>
           }
           description={
