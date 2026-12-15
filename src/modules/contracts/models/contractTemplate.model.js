@@ -254,7 +254,13 @@ export function generateNextOfficialContractNo(existingContracts = [], yearInput
   return formatContractSeqNumber(maxSeq + 1, year);
 }
 
-export function resolveWithholdingTaxRate(hasBir2303, birForm2303No = '') {
+export function resolveWithholdingTaxRate(hasBir2303, birForm2303No = '', customTaxRate = null) {
+  if (customTaxRate !== null && customTaxRate !== undefined && customTaxRate !== '') {
+    const num = Number(customTaxRate);
+    if (Number.isFinite(num)) {
+      return Math.max(0, Math.min(100, Math.round(num * 100) / 100));
+    }
+  }
   const cleanNo = String(birForm2303No || '').trim();
   const hasValidBir =
     Boolean(hasBir2303) ||
@@ -383,7 +389,7 @@ export function prefillContractFormFromTeacher(
     ),
     hasBir2303,
     birForm2303No: hasBir2303 ? rawBirNo : '',
-    withholdingTaxRate: resolveWithholdingTaxRate(hasBir2303, rawBirNo),
+    withholdingTaxRate: resolveWithholdingTaxRate(hasBir2303, rawBirNo, previousContract?.withholdingTaxRate),
     residentialAddress: joinedAddress,
     teachingCertificate: sanitizeXmlSafeText(
       teacherUser?.certificate || previousContract?.teachingCertificate || 'TESOL 120h'
@@ -570,6 +576,8 @@ export function buildBilingualContractMergeContext(contract = {}) {
     passport_issue_date_en: formatDateEnLong(contract.passportIssueDate) || '—',
     bir_2303_no_vi: hasBir ? rawBir : 'Không có',
     bir_2303_no_en: hasBir ? rawBir : 'N/A',
+    withholding_tax_rate: String(resolveWithholdingTaxRate(hasBir, rawBir, contract.withholdingTaxRate)),
+    net_payout_rate: String(Math.max(0, 100 - resolveWithholdingTaxRate(hasBir, rawBir, contract.withholdingTaxRate))),
     residential_address: sanitizeXmlSafeText(contract.residentialAddress || ''),
     teaching_certificate: sanitizeXmlSafeText(contract.teachingCertificate || 'TESOL'),
     bank_account_holder: sanitizeXmlSafeText(contract.bankAccountHolder || signUpperName),
@@ -674,7 +682,10 @@ export function buildCanonicalContractIntegrityString(contract = {}) {
     passportIssueDate: contract.passportIssueDate || '',
     hasBir2303: Boolean(contract.hasBir2303),
     birForm2303No: contract.birForm2303No || '',
-    withholdingTaxRate: Number(contract.withholdingTaxRate || 20),
+    withholdingTaxRate:
+      contract.withholdingTaxRate !== undefined && contract.withholdingTaxRate !== null
+        ? Number(contract.withholdingTaxRate)
+        : 20,
     residentialAddress: contract.residentialAddress || '',
     bankAccountHolder: contract.bankAccountHolder || '',
     bankAccountNo: contract.bankAccountNo || '',

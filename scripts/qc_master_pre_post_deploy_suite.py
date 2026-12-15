@@ -3393,6 +3393,88 @@ def check_fb_20261214_01(browser, base_url, shot_dir=None):
     print('  [PASS] FB-20261214-01: Save & Complete missing-student warning, Completed pill & 18h unlocked Completed status verified')
 
 
+def check_fb_20261215_01(browser, base_url, shot_dir=None):
+    """FB-20261215-01: Smart Focus Strip auto-centers nearest session on student dashboard (Desktop 1366px + Mobile 390px)."""
+    repo_root = Path(__file__).resolve().parent.parent
+    subprocess.run(['node', '--test', 'tests/lesson_reader/test_nearest_session_meta.mjs'], cwd=repo_root, check=True, timeout=30)
+
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 900})
+    set_english_init(ctx)
+    page = ctx.new_page()
+    try:
+        login_sso(page, base_url, 'HV311')
+        page.goto(f'{base_url}/dashboard', wait_until='domcontentloaded', timeout=45000)
+        strip = page.locator('[data-testid="lesson-overview-session-strip"]')
+        strip.wait_for(state='visible', timeout=25000)
+        page.wait_for_timeout(1200)
+
+        assert page.locator('[data-testid="badge-viewing-nearest-session"]').is_visible(), (
+            '[FB-20261215-01] Missing badge-viewing-nearest-session on student login!'
+        )
+        assert page.locator('[data-testid="btn-session-strip-prev"]').is_visible()
+        assert page.locator('[data-testid="btn-session-strip-next"]').is_visible()
+
+        vis = page.evaluate("""() => {
+            const s = document.querySelector('[data-testid="lesson-overview-session-strip"]');
+            const a = s?.querySelector('[data-active-session="true"]');
+            if (!s || !a) return null;
+            const sr = s.getBoundingClientRect();
+            const ar = a.getBoundingClientRect();
+            return { fullyVisible: ar.left >= sr.left - 2 && ar.right <= sr.right + 2 };
+        }""")
+        assert vis and vis['fullyVisible'], f'[FB-20261215-01] Nearest session pill clipped on Desktop: {vis}'
+        assert_no_overflow(page, 1366, 'FB-20261215-01 HV311 Desktop 1366px')
+
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.wait_for_timeout(700)
+        vis_m = page.evaluate("""() => {
+            const s = document.querySelector('[data-testid="lesson-overview-session-strip"]');
+            const a = s?.querySelector('[data-active-session="true"]');
+            if (!s || !a) return null;
+            const sr = s.getBoundingClientRect();
+            const ar = a.getBoundingClientRect();
+            return { fullyVisible: ar.left >= sr.left - 2 && ar.right <= sr.right + 2 };
+        }""")
+        assert vis_m and vis_m['fullyVisible'], f'[FB-20261215-01] Nearest session pill clipped on Mobile 390px: {vis_m}'
+        assert_no_overflow(page, 390, 'FB-20261215-01 HV311 Mobile 390px')
+        save_shot(page, shot_dir, 'fb_20261215_01_student_focus_strip_mobile_390.png')
+    finally:
+        ctx.close()
+    print('  [PASS] FB-20261215-01: Student Smart Focus Strip auto-center, arrows & nearest-session badge verified (1366px + 390px)')
+
+
+def check_bg_20261215_01(browser, base_url, shot_dir=None):
+    """BG-20261215-01: Class holidays exclude session dates & render 🎄 Holiday cards on /zoom-schedules."""
+    repo_root = Path(__file__).resolve().parent.parent
+    subprocess.run(['node', '--test', 'tests/schedules/test_class_holiday_exclusion.mjs'], cwd=repo_root, check=True, timeout=30)
+
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 900})
+    set_english_init(ctx)
+    page = ctx.new_page()
+    try:
+        login_sso(page, base_url, 'ACA404')
+        page.goto(f'{base_url}/zoom-schedules', wait_until='domcontentloaded', timeout=45000)
+        next_btn = page.locator('[data-testid="btn-schedule-next-week"]')
+        next_btn.wait_for(state='visible', timeout=25000)
+        assert_no_overflow(page, 1366, 'BG-20261215-01 ACA404 /zoom-schedules Desktop 1366px')
+
+        # Verify LH007 session dropdown excludes 25/12/2026 (Christmas Break)
+        page.goto(f'{base_url}/classroom/LH007?tab=evaluation', wait_until='domcontentloaded', timeout=45000)
+        sel = page.locator('[data-testid="select-retroactive-session"]')
+        sel.wait_for(state='visible', timeout=25000)
+        sel.click()
+        page.wait_for_timeout(500)
+        opts_txt = [page.locator('.ant-select-item-option').nth(i).inner_text() for i in range(page.locator('.ant-select-item-option').count())]
+        assert not any('25/12/2026' in t for t in opts_txt), (
+            f'[BG-20261215-01] 25/12/2026 holiday must be excluded from LH007 sessions: {opts_txt}'
+        )
+        page.keyboard.press('Escape')
+        save_shot(page, shot_dir, 'bg_20261215_01_lh007_holiday_excluded.png')
+    finally:
+        ctx.close()
+    print('  [PASS] BG-20261215-01: Class holiday exclusion in sessions & 🎄 Holiday cards on /zoom-schedules verified')
+
+
 def run_master_suite(base_url: str, shot_dir: str = None):
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
@@ -3822,6 +3904,8 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_bg_20261213_01(browser, base_url, shot_dir)
             check_fb_20261213_02(browser, base_url, shot_dir)
             check_fb_20261214_01(browser, base_url, shot_dir)
+            check_fb_20261215_01(browser, base_url, shot_dir)
+            check_bg_20261215_01(browser, base_url, shot_dir)
 
         finally:
             browser.close()

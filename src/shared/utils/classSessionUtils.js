@@ -298,6 +298,121 @@ const minutes = (value) => {
   return match && +match[1] < 24 && +match[2] < 60 ? +match[1] * 60 + +match[2] : null;
 };
 
+const EN_MONTH_MAP = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+const isDayInAnnualRange = (month, day, startM, startD, endM, endD) => {
+  const cur = month * 100 + day;
+  const s = startM * 100 + startD;
+  const e = endM * 100 + endD;
+  if (s <= e) return cur >= s && cur <= e;
+  // Cross-year range (e.g., Dec 30 - Jan 2)
+  return cur >= s || cur <= e;
+};
+
+const doesHolidayLabelMatchDate = (rawLabel = '', year, month, day) => {
+  const text = String(rawLabel || '').trim();
+  if (!text) return false;
+
+  // 1. Exact full-date range: DD/MM/YYYY - DD/MM/YYYY or YYYY-MM-DD - YYYY-MM-DD
+  const fullRangeDmy = text.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*(?:[-–~]|to|đến)\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})/i);
+  if (fullRangeDmy) {
+    const startUtc = Date.UTC(+fullRangeDmy[3], +fullRangeDmy[2] - 1, +fullRangeDmy[1]);
+    const endUtc = Date.UTC(+fullRangeDmy[6], +fullRangeDmy[5] - 1, +fullRangeDmy[4]);
+    const curUtc = Date.UTC(year, month - 1, day);
+    return curUtc >= startUtc && curUtc <= endUtc;
+  }
+
+  // 2. Single exact full date: DD/MM/YYYY or YYYY-MM-DD
+  const singleDmy = text.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
+  if (singleDmy) {
+    return +singleDmy[3] === year && +singleDmy[2] === month && +singleDmy[1] === day;
+  }
+  const singleYmd = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+  if (singleYmd) {
+    return +singleYmd[1] === year && +singleYmd[2] === month && +singleYmd[3] === day;
+  }
+
+  // 3. English month range: "Dec 24 - 25", "Dec 24 - Dec 25", "Dec 24–26"
+  const enRangeSameMonth = text.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})\s*(?:[-–~]|to|đến)\s*(?:(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+)?(\d{1,2})\b/i);
+  if (enRangeSameMonth) {
+    const m1 = EN_MONTH_MAP[enRangeSameMonth[1].toLowerCase()];
+    const d1 = +enRangeSameMonth[2];
+    const m2 = enRangeSameMonth[3] ? EN_MONTH_MAP[enRangeSameMonth[3].toLowerCase()] : m1;
+    const d2 = +enRangeSameMonth[4];
+    if (m1 && m2) return isDayInAnnualRange(month, day, m1, d1, m2, d2);
+  }
+
+  // 4. Single English month+day: "Dec 25", "Jan 1"
+  const enSingle = text.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})\b/i);
+  if (enSingle) {
+    const m1 = EN_MONTH_MAP[enSingle[1].toLowerCase()];
+    const d1 = +enSingle[2];
+    if (m1) return month === m1 && day === d1;
+  }
+
+  // 5. Annual numeric range: "30/4 - 01/5", "24/12 - 25/12"
+  const annualRange = text.match(/(\d{1,2})\/(\d{1,2})\s*(?:[-–~]|to|đến)\s*(\d{1,2})\/(\d{1,2})/i);
+  if (annualRange) {
+    return isDayInAnnualRange(month, day, +annualRange[2], +annualRange[1], +annualRange[4], +annualRange[3]);
+  }
+
+  // 6. Single annual numeric date: "(01/01)", "(02/09)", "(25/12)"
+  const annualSingle = text.match(/(?<!\d)(\d{1,2})\/(\d{1,2})(?!\/\d{4})/);
+  if (annualSingle) {
+    return month === +annualSingle[2] && day === +annualSingle[1];
+  }
+
+  // 7. Keyword fallback for Christmas without explicit digits
+  if (/\b(?:christmas|noel)\b|giáng\s*sinh/i.test(text)) {
+    return month === 12 && (day === 24 || day === 25);
+  }
+
+  return false;
+};
+
+/**
+ * BG-20261215-01: Kiểm tra xem một ngày dương lịch cụ thể có rơi vào lịch nghỉ lễ đã cấu hình của lớp hay không.
+ * Đọc hợp nhất `cls.holidays` & `cls.scheduleData.holidays`, tương thích 100% chuỗi preset trên PROD.
+ */
+export const getClassHolidayMatch = (clsOrSlot, dayInput) => {
+  if (!clsOrSlot || dayInput == null) return null;
+  const rawList = [
+    ...(Array.isArray(clsOrSlot.holidays) ? clsOrSlot.holidays : []),
+    ...(Array.isArray(clsOrSlot.scheduleData?.holidays) ? clsOrSlot.scheduleData.holidays : []),
+  ];
+  const uniqueHolidays = [...new Set(rawList.map((h) => String(h || '').trim()).filter(Boolean))];
+  if (uniqueHolidays.length === 0) return null;
+
+  const dayMs = dateKey(dayInput);
+  if (dayMs === null) return null;
+  const dt = new Date(dayMs);
+  const year = dt.getUTCFullYear();
+  const month = dt.getUTCMonth() + 1;
+  const day = dt.getUTCDate();
+
+  for (const label of uniqueHolidays) {
+    if (doesHolidayLabelMatchDate(label, year, month, day)) {
+      return { isHoliday: true, label };
+    }
+  }
+  return null;
+};
+
+export const isClassHolidayDate = (clsOrSlot, dayInput) => Boolean(getClassHolidayMatch(clsOrSlot, dayInput));
+
 /** Resolve an actual session from configured weekly schedules, in their stored timezone. */
 export const findClassSession = (cls, now = Date.now(), options = {}) => {
   if (!cls || cls.isDeleted || ['Deleted', 'Đã xóa', 'Completed', 'Đã hoàn thành', 'Cancelled', 'Tạm hoãn'].includes(cls.status)
@@ -323,9 +438,10 @@ export const findClassSession = (cls, now = Date.now(), options = {}) => {
     const from = Math.max(classStart ?? -Infinity, dateKey(period.effectiveFrom) ?? -Infinity);
     const to = Math.min(classEnd ?? Infinity, dateKey(period.effectiveTo) ?? Infinity);
     const first = Math.max(today - lookbackMs, from);
-    // At most one week of candidates per period, including lookback window for overnight/18h post-session grace.
-    for (let day = first; day <= Math.min(first + 8 * DAY + lookbackMs, to); day += DAY) {
+    // At most two weeks of candidates per period (handles multi-day holidays like Christmas/Tet), including lookback window for overnight/18h post-session grace.
+    for (let day = first; day <= Math.min(first + 15 * DAY + lookbackMs, to); day += DAY) {
       if (!days.includes(new Date(day).getUTCDay())) continue;
+      if (isClassHolidayDate(cls, day)) continue;
       const start = day + startMinutes * 60000 - offset * 3600000;
       const end = day + (endMinutes + (endMinutes < startMinutes ? 1440 : 0)) * 60000 - offset * 3600000;
       if (end > now) {
@@ -394,7 +510,7 @@ export const generateClassSessionDates = (cls, totalCount = null, isEnglish = fa
   while (result.length < effectiveTotal && currentDay <= maxDay && currentDay <= classEnd) {
     const checkDate = new Date(currentDay);
     const dayOfWeek = checkDate.getUTCDay();
-    if (activeDays.includes(dayOfWeek)) {
+    if (activeDays.includes(dayOfWeek) && !isClassHolidayDate(cls, currentDay)) {
       const startMs = currentDay + startMinutes * 60000 - offset * 3600000;
       const endMs = currentDay + endMinutes * 60000 - offset * 3600000;
       const dayStr = String(checkDate.getUTCDate()).padStart(2, '0');

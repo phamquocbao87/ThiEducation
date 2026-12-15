@@ -784,6 +784,7 @@ export const StudentPortalPanel = ({ portalData = {} }) => {
               availablePlans={availableLessonPlans}
               onSelectSession={setSelectedPrepSession}
               readingLog={activeReadingLog}
+              readingLogsMap={readingLogsMap}
               studentUser={currentUser}
               onLogUpdated={handleReadingLogUpdated}
               isStudentRole={true}

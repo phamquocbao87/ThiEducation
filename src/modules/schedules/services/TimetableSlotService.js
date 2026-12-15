@@ -45,6 +45,10 @@ export class TimetableSlotService extends BaseModuleService {
         .map((d) => (typeof d === 'number' ? dayNumToVi[d] : d))
         .filter(Boolean);
 
+      const holidays = Array.isArray(cls.holidays) && cls.holidays.length > 0
+        ? cls.holidays
+        : (Array.isArray(parsedSched.holidays) ? parsedSched.holidays : []);
+
       daysToUse.forEach((day, dIdx) => {
         slots.push({
           id: `T-${cls.id || index + 1}-${dIdx + 1}`,
@@ -62,6 +66,8 @@ export class TimetableSlotService extends BaseModuleService {
           teacherId: cls.teacherId,
           teacherName: cls.teacherName || 'Chưa phân công',
           studentIds: Array.isArray(cls.studentIds) ? cls.studentIds : [],
+          holidays,
+          startDate: cls.startDate || '',
           platform: cls.platform || 'Zoom Meeting',
           meetingLink: cls.zoomStudentLink || cls.meetingLink || 'https://zoom.us/j/888999111',
           status: SESSION_STATUS.UPCOMING,

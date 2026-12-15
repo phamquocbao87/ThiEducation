@@ -220,10 +220,10 @@ export const ContractReviewSignDrawer = ({
             >
               {isEnglish ? statusMeta.textEn : statusMeta.textVi}
             </Tag>
-            <Tag color={contract.withholdingTaxRate === 5 ? 'green' : 'orange'}>
+            <Tag color={Number(contract.withholdingTaxRate ?? 20) <= 5 ? 'green' : 'orange'}>
               {isEnglish
-                ? `PIT ${contract.withholdingTaxRate || 20}%`
-                : `Thuế TNCN ${contract.withholdingTaxRate || 20}%`}
+                ? `PIT ${contract.withholdingTaxRate ?? 20}%`
+                : `Thuế TNCN ${contract.withholdingTaxRate ?? 20}%`}
             </Tag>
           </Space>
         </div>

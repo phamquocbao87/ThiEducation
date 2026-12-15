@@ -142,6 +142,12 @@ export const ContractFormModal = ({
         passportNo: editingContract.passportNo || '',
         passportIssueDate: editingContract.passportIssueDate || '',
         hasBir2303: Boolean(editingContract.hasBir2303),
+        withholdingTaxRate:
+          editingContract.withholdingTaxRate !== undefined && editingContract.withholdingTaxRate !== null
+            ? Number(editingContract.withholdingTaxRate)
+            : editingContract.hasBir2303
+              ? 5
+              : 20,
         birForm2303No: editingContract.birForm2303No || '',
         residentialAddress: editingContract.residentialAddress || '',
         teachingCertificate: editingContract.teachingCertificate || 'TESOL 120h',
@@ -641,12 +647,20 @@ export const ContractFormModal = ({
                       : 'Hồ Sơ Thuế TNCN (BIR Form 2303) & Tài Khoản Ngân Hàng Quốc Tế SWIFT'}
                   </Text>
                   <Row gutter={[12, 0]} align="middle">
-                    <Col xs={24} md={14}>
+                    <Col xs={24} md={10}>
                       <Form.Item
                         name="hasBir2303"
                         label={isEnglish ? 'BIR Form 2303 Tax Status' : 'Trạng Thái BIR Form 2303'}
                       >
-                        <Radio.Group data-testid="radio-has-bir2303">
+                        <Radio.Group
+                          data-testid="radio-has-bir2303"
+                          onChange={(e) => {
+                            const hasBir = Boolean(e.target.value);
+                            form.setFieldsValue({
+                              withholdingTaxRate: hasBir ? 5 : 20,
+                            });
+                          }}
+                        >
                           <Radio value={false}>
                             {isEnglish ? 'No BIR 2303 (20% PIT)' : 'Không có BIR 2303 (Thuế 20%)'}
                           </Radio>
@@ -656,7 +670,29 @@ export const ContractFormModal = ({
                         </Radio.Group>
                       </Form.Item>
                     </Col>
-                    <Col xs={24} md={10}>
+                    <Col xs={24} sm={12} md={6}>
+                      <Form.Item
+                        name="withholdingTaxRate"
+                        label={isEnglish ? 'Custom Tax Rate (%)' : 'Thuế Suất Tự Điền (%)'}
+                        rules={[
+                          {
+                            required: true,
+                            message: isEnglish ? 'Enter tax rate (0 - 100%)' : 'Nhập % thuế (0 - 100%)',
+                          },
+                        ]}
+                      >
+                        <InputNumber
+                          min={0}
+                          max={100}
+                          precision={0}
+                          suffix="%"
+                          placeholder="0, 5, 20..."
+                          data-testid="input-withholding-tax-rate"
+                          style={{ width: '100%', height: 40, borderRadius: 8 }}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={12} md={8}>
                       <Form.Item
                         name="birForm2303No"
                         label={isEnglish ? 'BIR Form 2303 No.' : 'Mã Số BIR Form 2303'}

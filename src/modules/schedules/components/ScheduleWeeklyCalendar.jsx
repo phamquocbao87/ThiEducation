@@ -16,7 +16,8 @@ import { SESSION_STATUS } from '../models/schedules.model';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useAuth } from '../../../core/context/AuthContext';
 import { detectMeetingPlatform } from '../../../shared/utils/meetingPlatformUtils';
-import { formatTimeRange12h } from '../../../shared/utils/scheduleUtils';
+import { formatTimeRange12h, translateHolidayLabel } from '../../../shared/utils/scheduleUtils';
+import { getClassHolidayMatch } from '../../../shared/utils/classSessionUtils';
 import { TimetableSlotService } from '../services/TimetableSlotService';
 import { useZoomSyncJobs } from '../../../shared/hooks/useZoomSyncJobs';
 import { ZoomRoomLiveSection } from '../../../shared/components/ZoomRoomLiveSection';
@@ -269,7 +270,26 @@ export const ScheduleWeeklyCalendar = ({
                   </div>
 
                   <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 1 }}>
-                    {sessions.length} {isEnglish ? 'sessions' : 'ca học'}
+                    {(() => {
+                      const holidayCount = sessions.filter((s) => Boolean(getClassHolidayMatch(s, day.isoDate))).length;
+                      const activeCount = sessions.length - holidayCount;
+                      if (holidayCount > 0 && activeCount === 0) {
+                        return (
+                          <span style={{ color: '#d46b08', fontWeight: 600 }}>
+                            🎄 {isEnglish ? `${holidayCount} holiday` : `${holidayCount} nghỉ lễ`}
+                          </span>
+                        );
+                      }
+                      if (holidayCount > 0) {
+                        return (
+                          <>
+                            {activeCount} {isEnglish ? 'sessions' : 'ca học'} •{' '}
+                            <span style={{ color: '#d46b08', fontWeight: 600 }}>🎄 {holidayCount}</span>
+                          </>
+                        );
+                      }
+                      return `${sessions.length} ${isEnglish ? 'sessions' : 'ca học'}`;
+                    })()}
                   </div>
                 </div>
 
@@ -281,6 +301,100 @@ export const ScheduleWeeklyCalendar = ({
                     </div>
                   ) : (
                     sessions.map((item) => {
+                      const holidayMatch = getClassHolidayMatch(item, day.isoDate);
+                      if (holidayMatch) {
+                        const displayHoliday = translateHolidayLabel(holidayMatch.label, isEnglish);
+                        return (
+                          <Card
+                            key={`${item.id}-holiday`}
+                            size="small"
+                            data-testid={`schedule-holiday-card-${item.classId}-${day.isoDate}`}
+                            style={{
+                              borderRadius: 10,
+                              borderColor: '#ffd591',
+                              backgroundColor: '#fff7e6',
+                              boxShadow: '0 1px 3px rgba(250, 140, 22, 0.08)',
+                            }}
+                            styles={{ body: { padding: '10px 8px' } }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                marginBottom: 6,
+                                gap: 4,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <Tag
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  margin: 0,
+                                  padding: '1px 6px',
+                                  borderRadius: 4,
+                                  border: '1px solid #ffd591',
+                                  background: '#ffffff',
+                                  color: '#ad4e00',
+                                }}
+                              >
+                                📅 {day.dateFormatted}
+                              </Tag>
+                              <Tag
+                                color="orange"
+                                style={{
+                                  fontSize: 10,
+                                  margin: 0,
+                                  padding: '0 6px',
+                                  fontWeight: 700,
+                                  borderRadius: 4,
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                🎄 {isEnglish ? 'Holiday' : 'Nghỉ lễ'}
+                              </Tag>
+                            </div>
+
+                            <div
+                              style={{
+                                fontSize: 12.5,
+                                fontWeight: 700,
+                                color: '#873800',
+                                lineHeight: 1.35,
+                                marginBottom: 4,
+                                wordBreak: 'break-word',
+                              }}
+                            >
+                              {item.className}
+                            </div>
+
+                            <div style={{ fontSize: 11, color: '#ad6800', marginBottom: 6 }}>
+                              <UserOutlined style={{ marginRight: 4 }} />
+                              {item.teacherName}
+                            </div>
+
+                            <div
+                              style={{
+                                background: '#ffffff',
+                                border: '1px dashed #ffa940',
+                                borderRadius: 6,
+                                padding: '6px 8px',
+                                fontSize: 11,
+                                color: '#d46b08',
+                                fontWeight: 600,
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              🎄 {displayHoliday}
+                              <div style={{ fontSize: 10.5, fontWeight: 400, color: '#8c8c8c', marginTop: 2 }}>
+                                {isEnglish ? 'No live class — session shifted automatically' : 'Nghỉ lễ — Không có ca học (tự động đẩy buổi)'}
+                              </div>
+                            </div>
+                          </Card>
+                        );
+                      }
+
                       const timeState = TimetableSlotService.getSessionTimingState(
                         day.dateObj,
                         item.startTime,

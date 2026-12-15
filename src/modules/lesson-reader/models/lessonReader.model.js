@@ -547,3 +547,80 @@ export function mergeReadingLogRecords(base, incoming) {
     ),
   };
 }
+
+/**
+ * FB-20261215-01: Phân loại trạng thái ngày (today / upcoming / past) cho danh sách giáo án READY
+ * và xác định buổi học gần nhất (`nearestSessionIndex`) theo múi giờ Việt Nam (GMT+7).
+ */
+export function formatShortPlanDate(rawDate = '') {
+  const ds = String(rawDate || '').trim();
+  if (!ds) return '';
+  const dmy = ds.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}`;
+  const ymd = ds.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (ymd) return `${ymd[3].padStart(2, '0')}/${ymd[2].padStart(2, '0')}`;
+  return ds;
+}
+
+function parsePlanIsoDateVn(plan = {}) {
+  const ds = String(plan?.date || '').trim();
+  const dmy = ds.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  const ymd = ds.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (ymd) {
+    return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+  }
+  const startMs = Number(plan?.sessionStartMs) || 0;
+  if (startMs > 0) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(startMs);
+  }
+  return '';
+}
+
+export function resolveNearestSessionMeta(availablePlans = [], nowMs = Date.now()) {
+  const list = Array.isArray(availablePlans) ? availablePlans.filter(Boolean) : [];
+  if (list.length === 0) {
+    return {
+      nearestSessionIndex: null,
+      nearestDateShort: '',
+      nearestState: 'past',
+      stateBySessionIndex: {},
+    };
+  }
+
+  const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(nowMs);
+  const stateBySessionIndex = {};
+  const todayCandidates = [];
+  const upcomingCandidates = [];
+  const pastCandidates = [];
+
+  list.forEach((p) => {
+    const idx = Number(p.sessionIndex);
+    const iso = parsePlanIsoDateVn(p);
+    let state = 'past';
+    if (iso) {
+      if (iso === todayIso) state = 'today';
+      else if (iso > todayIso) state = 'upcoming';
+      else state = 'past';
+    }
+    stateBySessionIndex[idx] = state;
+    const item = { plan: p, idx, iso };
+    if (state === 'today') todayCandidates.push(item);
+    else if (state === 'upcoming') upcomingCandidates.push(item);
+    else pastCandidates.push(item);
+  });
+
+  todayCandidates.sort((a, b) => a.idx - b.idx);
+  upcomingCandidates.sort((a, b) => (a.iso !== b.iso ? a.iso.localeCompare(b.iso) : a.idx - b.idx));
+  pastCandidates.sort((a, b) => (b.iso !== a.iso ? b.iso.localeCompare(a.iso) : b.idx - a.idx));
+
+  const picked = todayCandidates[0] || upcomingCandidates[0] || pastCandidates[0];
+  return {
+    nearestSessionIndex: picked ? picked.idx : null,
+    nearestDateShort: picked ? formatShortPlanDate(picked.plan.date) : '',
+    nearestState: picked ? stateBySessionIndex[picked.idx] : 'past',
+    stateBySessionIndex,
+  };
+}

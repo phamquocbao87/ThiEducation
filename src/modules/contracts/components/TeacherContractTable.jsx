@@ -330,9 +330,9 @@ export const TeacherContractTable = ({
             <Text strong style={{ whiteSpace: 'nowrap', display: 'block' }}>
               {record.contractNo || record.id}
             </Text>
-            {record.withholdingTaxRate && (
+            {record.withholdingTaxRate !== undefined && record.withholdingTaxRate !== null && (
               <Tag
-                color={record.withholdingTaxRate === 5 ? 'green' : 'orange'}
+                color={Number(record.withholdingTaxRate) <= 5 ? 'green' : 'orange'}
                 className="lak-nowrap-btn"
                 style={{ margin: '2px 0 0 0', fontSize: 11 }}
               >
@@ -508,9 +508,9 @@ export const TeacherContractTable = ({
                   }}
                 >
                   <Space size={4} wrap>
-                    {record.withholdingTaxRate && (
+                    {record.withholdingTaxRate !== undefined && record.withholdingTaxRate !== null && (
                       <Tag
-                        color={record.withholdingTaxRate === 5 ? 'green' : 'orange'}
+                        color={Number(record.withholdingTaxRate) <= 5 ? 'green' : 'orange'}
                         className="lak-nowrap-btn"
                         style={{ margin: 0 }}
                       >

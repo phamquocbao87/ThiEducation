@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-14T16:00:06.674Z",
+  "updatedAt": "2026-12-15T13:30:56.131Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -753,6 +753,26 @@
       "title": "Cảnh báo rõ học viên còn thiếu nhận xét khi bấm Save & Complete và chuyển ngay trạng thái Completed khi đủ 100% trong cửa sổ mở khóa 18h",
       "assertionSummary": "Partial Save & Complete warns with exact missing count & student names; 100% feedback switches unlocked dropdown, pill & banner immediately to Completed; Zero Overflow-X 1366px/390px",
       "addedAt": "2026-12-14"
+    },
+    {
+      "id": "FB-20261215-01",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "Incremental Task",
+      "role": "student",
+      "route": "/dashboard",
+      "title": "Smart Focus Strip tự động cuộn căn giữa buổi học gần nhất khi học sinh đăng nhập (kèm nút ‹ ›, nhãn Hôm nay/Sắp tới và nút Về buổi gần nhất)",
+      "assertionSummary": "Nearest session pill auto-centers inside strip viewport on login (Desktop 1366px & Mobile 390px); prev/next arrows & 1-click jump-back button work; 4/4 unit tests PASS; Zero Overflow-X",
+      "addedAt": "2026-12-15"
+    },
+    {
+      "id": "BG-20261215-01",
+      "category": "BUG_FIX",
+      "sourceRef": "Incremental Task",
+      "role": "academic,teacher,student",
+      "route": "/zoom-schedules",
+      "title": "Loại trừ ngày nghỉ lễ (holidays) khỏi tính buổi học (generateClassSessionDates/findClassSession) và hiển thị thẻ 🎄 Nghỉ lễ trên Live Class Schedules",
+      "assertionSummary": "getClassHolidayMatch parses Christmas Break (Dec 24 - 25), annual DD/MM & exact dates; generateClassSessionDates & findClassSession skip holiday dates and shift sessions; /zoom-schedules renders 🎄 Holiday cards with 0 join buttons",
+      "addedAt": "2026-12-15"
     }
   ]
 }

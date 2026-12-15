@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Tag, Button, Space, Typography, Progress, Empty } from 'antd';
 import {
   BookOutlined,
@@ -7,6 +7,8 @@ import {
   GlobalOutlined,
   ExpandOutlined,
   EyeOutlined,
+  LeftOutlined,
+  RightOutlined,
 } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
@@ -18,9 +20,11 @@ import {
   computeMinRequiredSeconds,
   evaluatePrepStatus,
   formatHumanDuration,
+  formatShortPlanDate,
   getPrepStatusMeta,
   isObjectiveSectionHeading,
   PREP_STATUS,
+  resolveNearestSessionMeta,
   summarizeMaterialsProgress,
 } from '../models/lessonReader.model';
 
@@ -38,6 +42,7 @@ export const LessonOverviewCompactCard = ({
   availablePlans = [],
   onSelectSession = null,
   readingLog = null,
+  readingLogsMap = null,
   studentUser = null,
   onLogUpdated = null,
   isStudentRole = true,
@@ -46,6 +51,55 @@ export const LessonOverviewCompactCard = ({
   const { isEnglish } = useLanguage();
   const isMobile = useIsMobile();
   const [previewMaterial, setPreviewMaterial] = useState(null);
+  const stripRef = useRef(null);
+  const activeSessionBtnRef = useRef(null);
+
+  const nearestMeta = useMemo(
+    () => resolveNearestSessionMeta(availablePlans),
+    [availablePlans]
+  );
+
+  // FB-20261215-01: Tự động cuộn ngang thanh chọn buổi đưa buổi gần nhất / đang chọn vào chính giữa tầm nhìn
+  useEffect(() => {
+    const stripEl = stripRef.current;
+    if (!stripEl) return undefined;
+    const scrollToActive = () => {
+      const activeEl = stripEl.querySelector('[data-active-session="true"]');
+      if (!activeEl) return;
+      const stripRect = stripEl.getBoundingClientRect();
+      const activeRect = activeEl.getBoundingClientRect();
+      if (!stripRect.width || !activeRect.width) return;
+      const centerDelta = (activeRect.left + activeRect.width / 2) - (stripRect.left + stripRect.width / 2);
+      stripEl.scrollLeft = Math.max(0, stripEl.scrollLeft + centerDelta);
+    };
+    const rafId = window.requestAnimationFrame(scrollToActive);
+    const timerId = window.setTimeout(scrollToActive, 200);
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(scrollToActive);
+      ro.observe(stripEl);
+    }
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+      if (ro) ro.disconnect();
+    };
+  }, [lessonPrep?.sessionIndex, activePrepClass?.id, availablePlans?.length, readingLogsMap, isEnglish, isMobile]);
+
+  const handleScrollStrip = (delta) => {
+    if (stripRef.current) {
+      stripRef.current.scrollBy({ left: delta, behavior: 'smooth' });
+    }
+  };
+
+  const isSessionRead = (sessionIdx) => {
+    if (!readingLogsMap || !activePrepClass || !studentUser) return false;
+    const cId = activePrepClass?.id || activePrepClass?.code;
+    const sId = studentUser?.id || studentUser?.code;
+    if (!cId || !sId) return false;
+    const log = readingLogsMap[`READ_${cId}_S${sessionIdx}_${sId}`];
+    return Boolean(log && (Number(log.preClassActiveSeconds) > 0 || Number(log.totalActiveSeconds) > 0));
+  };
 
   const maxVisibleRows = isMobile ? COMPACT_PREVIEW_ROWS.MOBILE : COMPACT_PREVIEW_ROWS.DESKTOP;
   const objectives = Array.isArray(lessonPrep?.objectives) ? lessonPrep.objectives : [];
@@ -62,19 +116,19 @@ export const LessonOverviewCompactCard = ({
     : null;
   const prepStatus = readingLog
     ? evaluatePrepStatus({
-        preClassActiveSeconds: preSeconds,
-        postClassActiveSeconds: postSeconds,
-        maxScrollPercent: maxScrollPct,
-        minRequiredSeconds: readingLog?.minRequiredSeconds || minRequiredSeconds,
-        materialsTotalCount:
-          readingLog?.materialsTotalCount ?? liveMatSummary?.materialsTotalCount ?? 0,
-        materialsCompletedCount:
-          readingLog?.materialsCompletedCount ?? liveMatSummary?.materialsCompletedCount ?? 0,
-        materialActiveSeconds:
-          readingLog?.materialActiveSeconds ?? liveMatSummary?.materialActiveSeconds ?? 0,
-        materialRatio:
-          Number(readingLog?.materialsTotalCount) > 0 ? undefined : liveMatSummary?.materialRatio,
-      }).prepStatus
+      preClassActiveSeconds: preSeconds,
+      postClassActiveSeconds: postSeconds,
+      maxScrollPercent: maxScrollPct,
+      minRequiredSeconds: readingLog?.minRequiredSeconds || minRequiredSeconds,
+      materialsTotalCount:
+        readingLog?.materialsTotalCount ?? liveMatSummary?.materialsTotalCount ?? 0,
+      materialsCompletedCount:
+        readingLog?.materialsCompletedCount ?? liveMatSummary?.materialsCompletedCount ?? 0,
+      materialActiveSeconds:
+        readingLog?.materialActiveSeconds ?? liveMatSummary?.materialActiveSeconds ?? 0,
+      materialRatio:
+        Number(readingLog?.materialsTotalCount) > 0 ? undefined : liveMatSummary?.materialRatio,
+    }).prepStatus
     : PREP_STATUS.NOT_STARTED;
   const statusMeta = getPrepStatusMeta(prepStatus, isEnglish);
   const showTotalBasis = postSeconds > 0 && preSeconds < minRequiredSeconds;
@@ -146,64 +200,213 @@ export const LessonOverviewCompactCard = ({
             {activePrepClass?.scheduleData || activePrepClass?.schedule
               ? formatScheduleForViewer(activePrepClass.scheduleData || activePrepClass.schedule, isEnglish, studentUser)
               : isEnglish
-              ? 'Schedule'
-              : 'Lịch học'}
+                ? 'Schedule'
+                : 'Lịch học'}
           </span>
         </div>
       </div>
 
-      {/* Dải chọn nhanh buổi học khi lớp có >= 2 giáo án READY */}
+      {/* Dải chọn nhanh buổi học thông minh (FB-20261215-01: Smart Focus Strip + Auto-Center buổi gần nhất) */}
       {Array.isArray(availablePlans) && availablePlans.length > 1 && typeof onSelectSession === 'function' && (
         <div
           data-testid="lesson-overview-session-switcher"
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
             marginBottom: 10,
-            overflowX: 'auto',
-            paddingBottom: 2,
-            scrollbarWidth: 'none',
           }}
         >
-          <Text strong style={{ fontSize: 11, color: '#6b21a8', whiteSpace: 'nowrap', flexShrink: 0 }}>
-            📚 {isEnglish ? 'Sessions:' : 'Chọn buổi:'}
-          </Text>
-          {availablePlans.map((p) => {
-            const isActive = Number(p.sessionIndex) === Number(lessonPrep?.sessionIndex);
-            return (
-              <Button
-                key={p.sessionIndex}
-                size="small"
-                type={isActive ? 'primary' : 'default'}
-                data-testid={`btn-overview-session-${p.sessionIndex}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectSession(p.sessionIndex);
-                }}
-                style={{
-                  borderRadius: 6,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  flexShrink: 0,
-                  backgroundColor: isActive ? '#7e22ce' : '#ffffff',
-                  borderColor: isActive ? '#7e22ce' : '#d8b4fe',
-                  color: isActive ? '#ffffff' : '#6b21a8',
-                }}
-              >
-                {isEnglish ? `Session ${p.sessionIndex}` : `Buổi ${p.sessionIndex}`}
-                {(() => {
-                  const ds = String(p.date || '').trim();
-                  if (!ds) return '';
-                  const dmy = ds.match(/^(\d{1,2})\/(\d{1,2})\/\d{4}$/);
-                  if (dmy) return ` (${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')})`;
-                  const ymd = ds.match(/^\d{4}-(\d{1,2})-(\d{1,2})/);
-                  if (ymd) return ` (${ymd[2].padStart(2, '0')}/${ymd[1].padStart(2, '0')})`;
-                  return ` (${ds})`;
-                })()}
-              </Button>
-            );
-          })}
+          {/* Hàng tiêu đề + Nút nhảy nhanh 1 chạm về buổi gần nhất */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 6,
+              marginBottom: 6,
+            }}
+          >
+            <Text strong style={{ fontSize: 11.5, color: '#6b21a8', whiteSpace: 'nowrap' }}>
+              📚 {isEnglish ? 'Sessions:' : 'Lịch buổi học:'}
+            </Text>
+            {nearestMeta.nearestSessionIndex != null && (
+              Number(lessonPrep?.sessionIndex) !== Number(nearestMeta.nearestSessionIndex) ? (
+                <button
+                  type="button"
+                  data-testid="btn-jump-nearest-session"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectSession(nearestMeta.nearestSessionIndex);
+                  }}
+                  style={{
+                    backgroundColor: '#fef3c7',
+                    color: '#b45309',
+                    border: '1px solid #fcd34d',
+                    borderRadius: 999,
+                    padding: '2px 10px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    lineHeight: '18px',
+                  }}
+                >
+                  ⚡{' '}
+                  {isEnglish
+                    ? `Nearest: Session ${nearestMeta.nearestSessionIndex}${nearestMeta.nearestDateShort ? ` (${nearestMeta.nearestDateShort})` : ''}`
+                    : `Về buổi gần nhất (Buổi ${nearestMeta.nearestSessionIndex}${nearestMeta.nearestDateShort ? ` • ${nearestMeta.nearestDateShort}` : ''})`}
+                </button>
+              ) : (
+                <span
+                  data-testid="badge-viewing-nearest-session"
+                  style={{
+                    backgroundColor: '#dcfce7',
+                    color: '#15803d',
+                    border: '1px solid #86efac',
+                    borderRadius: 999,
+                    padding: '2px 9px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    lineHeight: '18px',
+                  }}
+                >
+                  ✓ {isEnglish ? 'Viewing nearest session' : 'Đang xem buổi gần nhất'}
+                </span>
+              )
+            )}
+          </div>
+
+          {/* Thanh cuộn ngang có nút ‹ › 2 đầu & tự động căn giữa buổi đang chọn */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <Button
+              size="small"
+              icon={<LeftOutlined style={{ fontSize: 10 }} />}
+              aria-label={isEnglish ? 'Scroll sessions left' : 'Cuộn danh sách buổi sang trái'}
+              data-testid="btn-session-strip-prev"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleScrollStrip(-220);
+              }}
+              style={{
+                flexShrink: 0,
+                width: isMobile ? 30 : 28,
+                height: isMobile ? 34 : 30,
+                padding: 0,
+                borderRadius: 8,
+                borderColor: '#d8b4fe',
+                color: '#7e22ce',
+                backgroundColor: '#ffffff',
+              }}
+            />
+
+            <div
+              ref={stripRef}
+              data-testid="lesson-overview-session-strip"
+              style={{
+                position: 'relative',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flex: 1,
+                minWidth: 0,
+                overflowX: 'auto',
+                paddingBottom: 2,
+                scrollbarWidth: 'none',
+              }}
+            >
+              {availablePlans.map((p) => {
+                const sIdx = Number(p.sessionIndex);
+                const isActive = sIdx === Number(lessonPrep?.sessionIndex);
+                const isNearest = sIdx === Number(nearestMeta.nearestSessionIndex);
+                const sState = nearestMeta.stateBySessionIndex[sIdx] || 'past';
+                const isToday = sState === 'today';
+                const isPast = sState === 'past';
+                const readDone = isPast && isSessionRead(sIdx);
+                const shortDate = formatShortPlanDate(p.date);
+
+                const bgColor = isActive
+                  ? '#7e22ce'
+                  : isNearest
+                    ? '#f3e8ff'
+                    : isPast
+                      ? '#ffffff'
+                      : '#ffffff';
+                const borderColor = isActive
+                  ? '#7e22ce'
+                  : isNearest
+                    ? '#9333ea'
+                    : isPast
+                      ? '#e2e8f0'
+                      : '#d8b4fe';
+                const textColor = isActive
+                  ? '#ffffff'
+                  : isNearest
+                    ? '#581c87'
+                    : isPast
+                      ? '#64748b'
+                      : '#6b21a8';
+
+                const prefix = isToday ? '🔥 ' : (isNearest && sState === 'upcoming' ? '⏰ ' : (readDone ? '✓ ' : ''));
+                const suffix = isToday
+                  ? (isEnglish ? ' • Today' : ' • Hôm nay')
+                  : (isNearest && sState === 'upcoming' ? (isEnglish ? ' • Next' : ' • Sắp tới') : '');
+
+                return (
+                  <Button
+                    key={sIdx}
+                    size="small"
+                    type={isActive ? 'primary' : 'default'}
+                    data-testid={`btn-overview-session-${sIdx}`}
+                    data-active-session={isActive ? 'true' : 'false'}
+                    data-session-state={sState}
+                    data-nearest-session={isNearest ? 'true' : 'false'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectSession(sIdx);
+                    }}
+                    style={{
+                      borderRadius: 8,
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      height: isMobile ? 34 : 30,
+                      paddingInline: 10,
+                      flexShrink: 0,
+                      whiteSpace: 'nowrap',
+                      backgroundColor: bgColor,
+                      borderColor,
+                      color: textColor,
+                    }}
+                  >
+                    {prefix}
+                    {isEnglish ? `Session ${sIdx}` : `Buổi ${sIdx}`}
+                    {shortDate ? ` (${shortDate})` : ''}
+                    {suffix}
+                  </Button>
+                );
+              })}
+            </div>
+
+            <Button
+              size="small"
+              icon={<RightOutlined style={{ fontSize: 10 }} />}
+              aria-label={isEnglish ? 'Scroll sessions right' : 'Cuộn danh sách buổi sang phải'}
+              data-testid="btn-session-strip-next"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleScrollStrip(220);
+              }}
+              style={{
+                flexShrink: 0,
+                width: isMobile ? 30 : 28,
+                height: isMobile ? 34 : 30,
+                padding: 0,
+                borderRadius: 8,
+                borderColor: '#d8b4fe',
+                color: '#7e22ce',
+                backgroundColor: '#ffffff',
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -313,8 +516,8 @@ export const LessonOverviewCompactCard = ({
                     ? `Reading progress (post-class): ${formatHumanDuration(totalSeconds, true)} / ${formatHumanDuration(minRequiredSeconds, true)}`
                     : `Tiến độ đọc bài (sau giờ): ${formatHumanDuration(totalSeconds, false)} / ${formatHumanDuration(minRequiredSeconds, false)}`
                   : isEnglish
-                  ? `Pre-class reading goal: ${formatHumanDuration(preSeconds, true)} / ${formatHumanDuration(minRequiredSeconds, true)}`
-                  : `Tiến độ đọc bài trước giờ: ${formatHumanDuration(preSeconds, false)} / ${formatHumanDuration(minRequiredSeconds, false)}`}
+                    ? `Pre-class reading goal: ${formatHumanDuration(preSeconds, true)} / ${formatHumanDuration(minRequiredSeconds, true)}`
+                    : `Tiến độ đọc bài trước giờ: ${formatHumanDuration(preSeconds, false)} / ${formatHumanDuration(minRequiredSeconds, false)}`}
               </Text>
               <div style={{ flex: 1, minWidth: 90 }}>
                 <Progress
@@ -542,54 +745,54 @@ export const LessonOverviewCompactCard = ({
               : [];
             if (visibleMats.length === 0) return null;
             return (
-            <div
-              data-testid="lesson-overview-attached-materials"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 6,
-                marginBottom: 10,
-                padding: '6px 10px',
-                borderRadius: 8,
-                backgroundColor: '#f5f3ff',
-                border: '1px solid #ddd6fe',
-              }}
-            >
-              <Text strong style={{ fontSize: 11, color: '#6b21a8' }}>
-                📎 {isEnglish ? 'Session Materials:' : 'Tài liệu buổi học:'}
-              </Text>
-              {visibleMats.slice(0, 3).map((mat, idx) => {
-                const matLog = readingLog?.materialLogs?.[String(mat.id)] || null;
-                const matSec = Number(matLog?.activeSeconds) || 0;
-                const matDone = Boolean(matLog?.completed);
-                return (
-                  <Tag
-                    key={`${mat.id || idx}_${idx}`}
-                    color={matDone ? 'success' : 'purple'}
-                    icon={<EyeOutlined />}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPreviewMaterial({
-                        ...mat,
-                        courseName: activePrepClass?.name || activePrepClass?.courseName || '',
-                      });
-                    }}
-                    data-testid={`btn-overview-preview-material-${mat.id || idx}`}
-                    style={{ margin: 0, fontSize: 11, fontWeight: 600, maxWidth: '100%', whiteSpace: 'normal', cursor: 'pointer' }}
-                  >
-                    {mat.title}
-                    {mat.pageLocation ? ` (📍 ${mat.pageLocation})` : ''}
-                    {isStudentRole && matSec > 0 ? ` • ${matDone ? '✅' : '⏱'} ${formatHumanDuration(matSec, isEnglish)}` : ''}
+              <div
+                data-testid="lesson-overview-attached-materials"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                  marginBottom: 10,
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  backgroundColor: '#f5f3ff',
+                  border: '1px solid #ddd6fe',
+                }}
+              >
+                <Text strong style={{ fontSize: 11, color: '#6b21a8' }}>
+                  📎 {isEnglish ? 'Session Materials:' : 'Tài liệu buổi học:'}
+                </Text>
+                {visibleMats.slice(0, 3).map((mat, idx) => {
+                  const matLog = readingLog?.materialLogs?.[String(mat.id)] || null;
+                  const matSec = Number(matLog?.activeSeconds) || 0;
+                  const matDone = Boolean(matLog?.completed);
+                  return (
+                    <Tag
+                      key={`${mat.id || idx}_${idx}`}
+                      color={matDone ? 'success' : 'purple'}
+                      icon={<EyeOutlined />}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPreviewMaterial({
+                          ...mat,
+                          courseName: activePrepClass?.name || activePrepClass?.courseName || '',
+                        });
+                      }}
+                      data-testid={`btn-overview-preview-material-${mat.id || idx}`}
+                      style={{ margin: 0, fontSize: 11, fontWeight: 600, maxWidth: '100%', whiteSpace: 'normal', cursor: 'pointer' }}
+                    >
+                      {mat.title}
+                      {mat.pageLocation ? ` (📍 ${mat.pageLocation})` : ''}
+                      {isStudentRole && matSec > 0 ? ` • ${matDone ? '✅' : '⏱'} ${formatHumanDuration(matSec, isEnglish)}` : ''}
+                    </Tag>
+                  );
+                })}
+                {visibleMats.length > 3 && (
+                  <Tag color="geekblue" style={{ margin: 0, fontSize: 11 }}>
+                    +{visibleMats.length - 3}
                   </Tag>
-                );
-              })}
-              {visibleMats.length > 3 && (
-                <Tag color="geekblue" style={{ margin: 0, fontSize: 11 }}>
-                  +{visibleMats.length - 3}
-                </Tag>
-              )}
-            </div>
+                )}
+              </div>
             );
           })()}
 
@@ -629,8 +832,8 @@ export const LessonOverviewCompactCard = ({
                   ? `Open Book Reader${hiddenCount > 0 ? ` (+${hiddenCount} more items)` : ' (Full View)'}`
                   : `Mở Chế Độ Đọc Sách Toàn Màn Hình${hiddenCount > 0 ? ` (+${hiddenCount} mục)` : ''}`
                 : isEnglish
-                ? `View Full Lesson Overview (${objectives.length} items)`
-                : `Xem Đầy Đủ Tổng Quan Bài Học (${objectives.length} mục)`}
+                  ? `View Full Lesson Overview (${objectives.length} items)`
+                  : `Xem Đầy Đủ Tổng Quan Bài Học (${objectives.length} mục)`}
             </Button>
 
             {lessonPrep.slideLink && (
@@ -657,13 +860,13 @@ export const LessonOverviewCompactCard = ({
         trackingContext={
           isStudentRole && previewMaterial && studentUser
             ? {
-                enabled: true,
-                classItem: activePrepClass,
-                lessonPrep,
-                studentUser,
-                initialMaterialLog: readingLog?.materialLogs?.[String(previewMaterial.id)] || null,
-                onLogUpdated,
-              }
+              enabled: true,
+              classItem: activePrepClass,
+              lessonPrep,
+              studentUser,
+              initialMaterialLog: readingLog?.materialLogs?.[String(previewMaterial.id)] || null,
+              onLogUpdated,
+            }
             : null
         }
       />

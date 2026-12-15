@@ -353,7 +353,7 @@ export class TeacherContractService extends BaseModuleService {
     const birForm2303No = hasBir2303
       ? sanitizeXmlSafeText(formValues.birForm2303No || '')
       : '';
-    const withholdingTaxRate = resolveWithholdingTaxRate(hasBir2303, birForm2303No);
+    const withholdingTaxRate = resolveWithholdingTaxRate(hasBir2303, birForm2303No, formValues?.withholdingTaxRate);
 
     const legalFullName = sanitizeXmlSafeText(
       formValues.teacherFullName ||
