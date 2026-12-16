@@ -35,6 +35,8 @@ import {
 } from '../models/contracts.model';
 import {
   computeContractEndDate,
+  CONTRACT_FEE_BASIS,
+  CONTRACT_TAX_OPTIONS,
   convertUsdToVnd,
   convertVndToUsd,
   DEFAULT_OFFICIAL_CONTRACT_TEMPLATE,
@@ -42,8 +44,11 @@ import {
   DEFAULT_USD_EXCHANGE_RATE,
   formatNumberWithCommas,
   generateNextOfficialContractNo,
+  LEGACY_V1_CONTRACT_TEMPLATE,
   mapNationalityBilingual,
   prefillContractFormFromTeacher,
+  resolveFeeBasisFromContract,
+  resolveTaxOptionFromContract,
   toUpperAsciiName,
 } from '../models/contractTemplate.model';
 import { ContractBilingualPreviewPane } from './ContractBilingualPreviewPane';
@@ -126,6 +131,9 @@ export const ContractFormModal = ({
         new Date().toISOString().slice(0, 10);
       const tMonths = Number(editingContract.termMonths || 12);
 
+      const resolvedTaxOpt = resolveTaxOptionFromContract(editingContract);
+      const resolvedFeeBasis = resolveFeeBasisFromContract(editingContract);
+
       form.setFieldsValue({
         templateId: editingContract.templateId || DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id,
         contractNo: editingContract.contractNo || editingContract.id,
@@ -136,18 +144,30 @@ export const ContractFormModal = ({
         endDate: computeContractEndDate(sDate, tMonths),
         teacherId: editingContract.teacherId,
         teacherName: editingContract.teacherName,
+        teacherEnglishName: editingContract.teacherEnglishName || editingContract.teacherName,
+        teacherEmail: editingContract.teacherEmail || '',
+        teacherPhone: editingContract.teacherPhone || '',
         teacherFullName: editingContract.teacherFullName || editingContract.teacherName,
         nationalityVi: editingContract.nationalityVi || 'Philippines',
-        nationalityEn: editingContract.nationalityEn || 'Philippines',
+        nationalityEn: editingContract.nationalityEn || 'Filipino',
         passportNo: editingContract.passportNo || '',
         passportIssueDate: editingContract.passportIssueDate || '',
-        hasBir2303: Boolean(editingContract.hasBir2303),
+        passportExpiryDate: editingContract.passportExpiryDate || '',
+        feeBasis: resolvedFeeBasis,
+        taxOption: resolvedTaxOpt,
+        taxReviewConfirmed: Boolean(editingContract.taxReviewConfirmed),
+        corReferenceNo: editingContract.corReferenceNo || '',
+        hasBir2303:
+          resolvedTaxOpt === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5 ||
+          Boolean(editingContract.hasBir2303),
         withholdingTaxRate:
           editingContract.withholdingTaxRate !== undefined && editingContract.withholdingTaxRate !== null
             ? Number(editingContract.withholdingTaxRate)
-            : editingContract.hasBir2303
-              ? 5
-              : 20,
+            : resolvedTaxOpt === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0
+              ? 0
+              : resolvedTaxOpt === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5
+                ? 5
+                : 20,
         birForm2303No: editingContract.birForm2303No || '',
         residentialAddress: editingContract.residentialAddress || '',
         teachingCertificate: editingContract.teachingCertificate || 'TESOL 120h',
@@ -585,7 +605,7 @@ export const ContractFormModal = ({
                   </Row>
 
                   <Row gutter={[12, 0]}>
-                    <Col xs={12} md={6}>
+                    <Col xs={24} sm={8}>
                       <Form.Item
                         name="passportNo"
                         label={isEnglish ? 'Passport No.' : 'Số Hộ Chiếu'}
@@ -598,7 +618,7 @@ export const ContractFormModal = ({
                         />
                       </Form.Item>
                     </Col>
-                    <Col xs={12} md={6}>
+                    <Col xs={12} sm={8}>
                       <Form.Item
                         name="passportIssueDate"
                         label={isEnglish ? 'Passport Issue Date' : 'Ngày Cấp Hộ Chiếu'}
@@ -611,10 +631,80 @@ export const ContractFormModal = ({
                         />
                       </Form.Item>
                     </Col>
-                    <Col xs={24} md={12}>
+                    <Col xs={12} sm={8}>
+                      <Form.Item
+                        name="passportExpiryDate"
+                        label={isEnglish ? 'Passport Expiry Date' : 'Ngày Hết Hạn Hộ Chiếu'}
+                        rules={[
+                          {
+                            required:
+                              (watchedValues.templateId || DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id) !==
+                              LEGACY_V1_CONTRACT_TEMPLATE.id,
+                            message: isEnglish
+                              ? 'Enter Passport Expiry Date'
+                              : 'Nhập ngày hết hạn Hộ chiếu',
+                          },
+                        ]}
+                      >
+                        <Input
+                          type="date"
+                          data-testid="input-passport-expiry-date"
+                          style={{ height: 40, borderRadius: 8 }}
+                        />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+
+                  <Row gutter={[12, 0]}>
+                    <Col xs={24} sm={10}>
+                      <Form.Item
+                        name="teacherEmail"
+                        label={
+                          isEnglish
+                            ? 'Official E-Sign Email (Article 6.1)'
+                            : 'Email Chính Thức Giao Kết Điện Tử (Điều 6.1)'
+                        }
+                        rules={[
+                          {
+                            required: true,
+                            type: 'email',
+                            message: isEnglish
+                              ? 'Enter valid official teacher email'
+                              : 'Nhập email chính thức hợp lệ của giáo viên',
+                          },
+                        ]}
+                      >
+                        <Input
+                          data-testid="input-teacher-email"
+                          placeholder="teacher@gmail.com"
+                          style={{ height: 40, borderRadius: 8 }}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={6}>
+                      <Form.Item
+                        name="teacherPhone"
+                        label={isEnglish ? 'International Phone' : 'Điện Thoại Quốc Tế'}
+                        rules={[
+                          {
+                            required:
+                              (watchedValues.templateId || DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id) !==
+                              LEGACY_V1_CONTRACT_TEMPLATE.id,
+                            message: isEnglish ? 'Enter phone number' : 'Nhập số điện thoại',
+                          },
+                        ]}
+                      >
+                        <Input
+                          data-testid="input-teacher-phone"
+                          placeholder="+63 949 494 4754"
+                          style={{ height: 40, borderRadius: 8 }}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={8}>
                       <Form.Item
                         name="teachingCertificate"
-                        label={isEnglish ? 'Teaching Certificate' : 'Chứng Chỉ Giảng Dạy (TESOL/TEFL)'}
+                        label={isEnglish ? 'Teaching Certificate' : 'Chứng Chỉ Giảng Dạy'}
                         rules={[{ required: true }]}
                       >
                         <Input
@@ -640,44 +730,80 @@ export const ContractFormModal = ({
 
                   <Divider style={{ margin: '4px 0 12px' }} />
 
-                  {/* CỤM 3: THUẾ TNCN (BIR FORM 2303) & NGÂN HÀNG QUỐC TẾ SWIFT */}
+                  {/* CỤM 3: XÁC ĐỊNH NGHĨA VỤ THUẾ TNCN (DẤU TICK A/B/C) & NGÂN HÀNG QUỐC TẾ SWIFT */}
                   <Text strong style={{ display: 'block', marginBottom: 8, color: '#0958d9' }}>
                     {isEnglish
-                      ? 'Withholding Tax (BIR Form 2303) & International SWIFT Bank Account'
-                      : 'Hồ Sơ Thuế TNCN (BIR Form 2303) & Tài Khoản Ngân Hàng Quốc Tế SWIFT'}
+                      ? 'Article 3.1 — Legal PIT Determination (A: 0% Out-of-Scope/DTA • B: 5% Business Service • C: 20% Remuneration) & SWIFT'
+                      : 'Điều 3.1 — Xác Định Nghĩa Vụ Thuế TNCN Đã Thẩm Định (A: 0% Ngoài Phạm Vi/DTA • B: 5% KD Dịch Vụ • C: 20% Tiền Công) & SWIFT'}
                   </Text>
-                  <Row gutter={[12, 0]} align="middle">
-                    <Col xs={24} md={10}>
+                  <Form.Item name="hasBir2303" hidden>
+                    <Input />
+                  </Form.Item>
+                  <Row gutter={[12, 0]} align="top">
+                    <Col xs={24} md={14}>
                       <Form.Item
-                        name="hasBir2303"
-                        label={isEnglish ? 'BIR Form 2303 Tax Status' : 'Trạng Thái BIR Form 2303'}
+                        name="taxOption"
+                        initialValue={CONTRACT_TAX_OPTIONS.OPTION_C_PIT_20}
+                        label={
+                          isEnglish
+                            ? 'Determined PIT Classification at Signing (BIR/TIN is supporting evidence only — NOT an automatic switch)'
+                            : 'Phương Án Nghĩa Vụ Thuế Đã Thẩm Định Theo Bản Chất & Nguồn Thu Nhập (BIR/TIN chỉ là chứng cứ hỗ trợ, không tự động áp thuế)'
+                        }
+                        rules={[{ required: true }]}
                       >
                         <Radio.Group
-                          data-testid="radio-has-bir2303"
+                          data-testid="radio-tax-option"
                           onChange={(e) => {
-                            const hasBir = Boolean(e.target.value);
+                            const nextOpt = e.target.value;
+                            const nextRate =
+                              nextOpt === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0
+                                ? 0
+                                : nextOpt === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5
+                                  ? 5
+                                  : 20;
                             form.setFieldsValue({
-                              withholdingTaxRate: hasBir ? 5 : 20,
+                              hasBir2303: nextOpt === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5,
+                              withholdingTaxRate: nextRate,
                             });
                           }}
                         >
-                          <Radio value={false}>
-                            {isEnglish ? 'No BIR 2303 (20% PIT)' : 'Không có BIR 2303 (Thuế 20%)'}
-                          </Radio>
-                          <Radio value={true}>
-                            {isEnglish ? 'Valid BIR 2303 (5% PIT)' : 'Có BIR 2303 (Thuế 5%)'}
-                          </Radio>
+                          <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                            <Radio
+                              value={CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0}
+                              data-testid="radio-tax-opt-a"
+                            >
+                              {isEnglish
+                                ? 'Option A — 0% Withholding (Determined out of domestic PIT scope or exempt under Art. 14 DTA)'
+                                : 'Phương án A — Không khấu trừ 0% (Ngoài phạm vi chịu thuế nội địa hoặc đủ điều kiện miễn theo Điều 14 DTA)'}
+                            </Radio>
+                            <Radio
+                              value={CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5}
+                              data-testid="radio-tax-opt-b"
+                            >
+                              {isEnglish
+                                ? 'Option B — 5% Business Service PIT (Determined non-resident business service income under Art. 20 Law 109/2025)'
+                                : 'Phương án B — Thuế 5% KD Dịch Vụ (Đã xác định là thu nhập kinh doanh dịch vụ không cư trú — Đ.20 Luật 109/2025)'}
+                            </Radio>
+                            <Radio
+                              value={CONTRACT_TAX_OPTIONS.OPTION_C_PIT_20}
+                              data-testid="radio-tax-opt-c"
+                            >
+                              {isEnglish
+                                ? 'Option C — 20% Remuneration PIT (Determined Vietnam-taxable remuneration under Art. 21 Law 109/2025)'
+                                : 'Phương án C — Thuế 20% Tiền Công (Đã xác định thuộc diện tiền công/thù lao chịu thuế tại VN — Đ.21 Luật 109/2025)'}
+                            </Radio>
+                          </Space>
                         </Radio.Group>
                       </Form.Item>
                     </Col>
-                    <Col xs={24} sm={12} md={6}>
+                    <Col xs={24} sm={8} md={4}>
                       <Form.Item
                         name="withholdingTaxRate"
-                        label={isEnglish ? 'Custom Tax Rate (%)' : 'Thuế Suất Tự Điền (%)'}
+                        label={isEnglish ? 'PIT at Signing (%)' : 'Thuế Ngày Ký (%)'}
                         rules={[
                           {
                             required: true,
-                            message: isEnglish ? 'Enter tax rate (0 - 100%)' : 'Nhập % thuế (0 - 100%)',
+                            message: isEnglish ? '0, 5, or 20%' : 'Nhập % thuế',
                           },
                         ]}
                       >
@@ -685,43 +811,98 @@ export const ContractFormModal = ({
                           min={0}
                           max={100}
                           precision={0}
+                          disabled
                           suffix="%"
-                          placeholder="0, 5, 20..."
                           data-testid="input-withholding-tax-rate"
                           style={{ width: '100%', height: 40, borderRadius: 8 }}
                         />
                       </Form.Item>
                     </Col>
-                    <Col xs={24} sm={12} md={8}>
-                      <Form.Item
-                        name="birForm2303No"
-                        label={isEnglish ? 'BIR Form 2303 No.' : 'Mã Số BIR Form 2303'}
-                        rules={[
-                          {
-                            required: Boolean(watchedValues.hasBir2303),
-                            message: isEnglish
-                              ? 'Enter BIR Form 2303 registration number'
-                              : 'Nhập mã số BIR Form 2303',
-                          },
-                        ]}
-                      >
-                        <Input
-                          disabled={!watchedValues.hasBir2303}
-                          data-testid="input-bir-2303-no"
-                          placeholder={
-                            watchedValues.hasBir2303
-                              ? isEnglish
-                                ? 'e.g. 2303-PH-8849201'
-                                : 'VD: 2303-PH-8849201'
-                              : isEnglish
-                                ? 'Auto-fills N/A'
-                                : 'Tự điền: Không có / N/A'
+                    <Col xs={24} sm={16} md={6}>
+                      {watchedValues.taxOption === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0 ? (
+                        <Form.Item
+                          name="corReferenceNo"
+                          label={
+                            isEnglish
+                              ? 'Supporting COR / DTA Ref.'
+                              : 'Chứng Cứ Hỗ Trợ COR / DTA'
                           }
-                          style={{ height: 40, borderRadius: 8 }}
-                        />
-                      </Form.Item>
+                          rules={[
+                            {
+                              required: true,
+                              message: isEnglish
+                                ? 'Enter Certificate of Residency / DTA basis ref.'
+                                : 'Nhập mã tham chiếu COR / căn cứ DTA',
+                            },
+                          ]}
+                        >
+                          <Input
+                            data-testid="input-cor-reference-no"
+                            placeholder={isEnglish ? 'e.g. BIR-COR-2026-0091' : 'VD: BIR-COR-2026-0091'}
+                            style={{ height: 40, borderRadius: 8 }}
+                          />
+                        </Form.Item>
+                      ) : (
+                        <Form.Item
+                          name="birForm2303No"
+                          label={
+                            isEnglish
+                              ? 'Supporting BIR 2303 / TIN'
+                              : 'Chứng Cứ Hỗ Trợ BIR 2303 / TIN'
+                          }
+                          rules={[
+                            {
+                              required:
+                                watchedValues.taxOption === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5 ||
+                                Boolean(watchedValues.hasBir2303),
+                              message: isEnglish
+                                ? 'Enter supporting BIR Form 2303 / TIN number'
+                                : 'Nhập mã chứng cứ BIR Form 2303 / TIN',
+                            },
+                          ]}
+                        >
+                          <Input
+                            data-testid="input-bir-2303-no"
+                            placeholder={
+                              isEnglish
+                                ? 'Supporting TIN / BIR 2303 (if any)'
+                                : 'Mã TIN / BIR 2303 đính kèm (nếu có)'
+                            }
+                            style={{ height: 40, borderRadius: 8 }}
+                          />
+                        </Form.Item>
+                      )}
                     </Col>
                   </Row>
+                  <Form.Item
+                    name="taxReviewConfirmed"
+                    valuePropName="checked"
+                    initialValue={false}
+                    style={{ marginTop: -4, marginBottom: 10 }}
+                    rules={[
+                      {
+                        validator: (_, val) => {
+                          const isV1 =
+                            (watchedValues.templateId || DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id) ===
+                            LEGACY_V1_CONTRACT_TEMPLATE.id;
+                          if (isV1 || val === true) return Promise.resolve();
+                          return Promise.reject(
+                            new Error(
+                              isEnglish
+                                ? 'Accounting/Legal review confirmation is required before submitting to Director (Save Draft is allowed while pending review).'
+                                : 'Bắt buộc tích xác nhận Kế toán/Pháp chế đã thẩm định phương án thuế trước khi gửi Giám đốc duyệt (có thể bấm Lưu Nháp nếu đang chờ thẩm định).'
+                            )
+                          );
+                        },
+                      },
+                    ]}
+                  >
+                    <Checkbox data-testid="chk-tax-review-confirmed">
+                      {isEnglish
+                        ? 'Accounting / Legal Confirmed: Income nature, source & supporting tax records have been verified (BIR/TIN is supporting evidence, not an automatic switch).'
+                        : 'Xác nhận thẩm định Thuế/Pháp chế: Đã đối chiếu bản chất công việc, nguồn thu nhập và hồ sơ chứng cứ (BIR/TIN chỉ là chứng cứ hỗ trợ, không tự động áp thuế).'}
+                    </Checkbox>
+                  </Form.Item>
 
                   <Row gutter={[12, 0]}>
                     <Col xs={24} sm={12} md={6}>
@@ -806,12 +987,35 @@ export const ContractFormModal = ({
 
                   <Divider style={{ margin: '4px 0 12px' }} />
 
-                  {/* CỤM 4: ĐƠN GIÁ GIỜ DẠY GROSS & QUY ĐỔI BUỔI DẠY */}
+                  {/* CỤM 4: ĐƠN GIÁ GIỜ DẠY, CHỌN DẤU TICK GROSS/NET & QUY ĐỔI BUỔI DẠY */}
                   <Text strong style={{ display: 'block', marginBottom: 8, color: '#0958d9' }}>
                     {isEnglish
-                      ? 'Article 2.1 — Gross Hourly Service Fee (Dual Display: VND & Equivalent USD)'
-                      : 'Điều 2.1 — Đơn Giá Thù Lao Giờ Dạy Gross (Hiển Thị Song Song VNĐ & USD Tương Đương)'}
+                      ? 'Article 2.1 — Hourly Service Fee & Checkbox Basis (GROSS vs NET)'
+                      : 'Điều 2.1 — Đơn Giá Thù Lao Giờ Dạy & Chọn Dấu Tick Cơ Chế (GROSS / NET)'}
                   </Text>
+                  <Form.Item
+                    name="feeBasis"
+                    initialValue={CONTRACT_FEE_BASIS.GROSS}
+                    label={
+                      isEnglish
+                        ? 'Fee Tax Basis Checkbox (Auto-checks ☑ in Word Article 2.1)'
+                        : 'Chọn Dấu Tick Cơ Chế Đơn Giá Điều 2.1 (Tự động đánh dấu ☑ trong file Word)'
+                    }
+                    style={{ marginBottom: 10 }}
+                  >
+                    <Radio.Group data-testid="radio-fee-basis">
+                      <Radio value={CONTRACT_FEE_BASIS.GROSS} data-testid="radio-fee-gross">
+                        {isEnglish
+                          ? 'GROSS (Inclusive of Vietnamese PIT — withheld from fee)'
+                          : 'Đơn giá GROSS (Đã bao gồm thuế TNCN — khấu trừ từ thù lao GV)'}
+                      </Radio>
+                      <Radio value={CONTRACT_FEE_BASIS.NET} data-testid="radio-fee-net">
+                        {isEnglish
+                          ? 'NET (Exclusive of PIT — LAK grosses up & bears tax)'
+                          : 'Đơn giá NET (GV nhận đủ 100% — LAK tự quy đổi Gross-up & nộp thay)'}
+                      </Radio>
+                    </Radio.Group>
+                  </Form.Item>
                   <Row gutter={[12, 0]}>
                     <Col xs={12} sm={6}>
                       <Form.Item
@@ -883,46 +1087,90 @@ export const ContractFormModal = ({
                   <div
                     data-testid="clause-2-1-dual-currency-callout"
                     style={{
-                      padding: '8px 12px',
-                      background: '#f0f9ff',
-                      border: '1px solid #bae6fd',
-                      borderRadius: 8,
-                      fontSize: 12,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
                       marginBottom: 10,
                     }}
                   >
-                    <div>
-                      <Tag color="blue">VI</Tag>
-                      2.1. Đơn giá thù lao (Mức Gross trước thuế):{' '}
-                      <strong>
-                        {formatNumberWithCommas(watchedValues.hourlyRateVnd || 0, 0)} VNĐ (tương
-                        đương {formatNumberWithCommas(watchedValues.hourlyRateUsd || 0, 2)} USD)
-                      </strong>{' '}
-                      / giờ dạy thực tế hoàn thành.
-                    </div>
-                    <div style={{ marginTop: 4 }}>
-                      <Tag color="geekblue">EN</Tag>
-                      2.1. Service Fee Rate (Gross before tax):{' '}
-                      <strong>
-                        {formatNumberWithCommas(watchedValues.hourlyRateVnd || 0, 0)} VND
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        background: '#f0fdf4',
+                        border: '1px solid #bbf7d0',
+                        borderRadius: 8,
+                        fontSize: 12,
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, color: '#166534', marginBottom: 2 }}>
+                        {isEnglish
+                          ? '1) EXACT CONTRACT CLAUSE 2.1 OUTPUT IN WORD (.docx) — VND ONLY:'
+                          : '1) NỘI DUNG XUẤT VÀO ĐIỀU 2.1 FILE WORD (.docx) — CHỈ ĐỊNH GIÁ BẰNG VNĐ:'}
+                      </div>
+                      <div>
+                        <Tag color="green">VI</Tag>
+                        2.1. Đơn giá thù lao ({watchedValues.feeBasis === 'NET' ? 'NET' : 'GROSS'}):{' '}
+                        <strong>
+                          {formatNumberWithCommas(watchedValues.hourlyRateVnd || 0, 0)} VNĐ / giờ dạy
+                          thực tế hoàn thành
+                        </strong>{' '}
+                        (tương đương{' '}
+                        <strong>
+                          {formatNumberWithCommas(
+                            Math.round(
+                              Number(watchedValues.hourlyRateVnd || 0) *
+                                Number(watchedValues.sessionHours || DEFAULT_SESSION_HOURS)
+                            ),
+                            0
+                          )}{' '}
+                          VNĐ / buổi {watchedValues.sessionHours || DEFAULT_SESSION_HOURS} giờ
+                        </strong>
+                        ).
+                      </div>
+                      <div style={{ marginTop: 3 }}>
+                        <Tag color="cyan">EN</Tag>
+                        2.1. Service Fee Rate ({watchedValues.feeBasis === 'NET' ? 'NET' : 'GROSS'}):{' '}
+                        <strong>
+                          {formatNumberWithCommas(watchedValues.hourlyRateVnd || 0, 0)} VND per
+                          completed teaching hour
+                        </strong>{' '}
                         (equivalent to{' '}
-                        {formatNumberWithCommas(watchedValues.hourlyRateUsd || 0, 2)} USD)
-                      </strong>{' '}
-                      per completed teaching hour.
+                        <strong>
+                          {formatNumberWithCommas(
+                            Math.round(
+                              Number(watchedValues.hourlyRateVnd || 0) *
+                                Number(watchedValues.sessionHours || DEFAULT_SESSION_HOURS)
+                            ),
+                            0
+                          )}{' '}
+                          VND per {watchedValues.sessionHours || DEFAULT_SESSION_HOURS}-hour session
+                        </strong>
+                        ).
+                      </div>
                     </div>
-                    <div style={{ marginTop: 4, color: '#475569' }}>
-                      {isEnglish ? 'Synced ERP Payroll Session Rate:' : 'Đơn giá tính Bảng lương 1 buổi lớp:'}{' '}
+
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        background: '#f8fafc',
+                        border: '1px dashed #cbd5e1',
+                        borderRadius: 8,
+                        fontSize: 12,
+                        color: '#475569',
+                      }}
+                    >
                       <strong>
-                        {formatNumberWithCommas(
-                          Math.round(
-                            Number(watchedValues.hourlyRateVnd || 0) *
-                              Number(watchedValues.sessionHours || DEFAULT_SESSION_HOURS)
-                          ),
-                          0
-                        )}{' '}
-                        {isEnglish ? 'VND / session' : 'VNĐ / buổi'}
+                        {isEnglish
+                          ? '2) INTERNAL ERP BUDGET ESTIMATE ONLY (Not printed in Word Art. 2.1 • Not used as SWIFT settlement FX):'
+                          : '2) THAM CHIẾU DỰ TOÁN NGÂN SÁCH NỘI BỘ ERP (Không xuất vào Điều 2.1 file Word • Không dùng làm tỷ giá thanh toán SWIFT):'}
                       </strong>{' '}
-                      ({watchedValues.sessionHours || DEFAULT_SESSION_HOURS}h)
+                      {formatNumberWithCommas(watchedValues.hourlyRateVnd || 0, 0)} VNĐ (equivalent
+                      to {formatNumberWithCommas(watchedValues.hourlyRateUsd || 0, 2)} USD @{' '}
+                      {formatNumberWithCommas(
+                        watchedValues.usdExchangeRate || DEFAULT_USD_EXCHANGE_RATE,
+                        0
+                      )}{' '}
+                      VNĐ/USD).
                     </div>
                   </div>
 

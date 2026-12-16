@@ -66,6 +66,7 @@ export const ContractReviewSignDrawer = ({
   const [teacherSigUrl, setTeacherSigUrl] = useState('');
   const [teacherSignerName, setTeacherSignerName] = useState('');
   const [teacherAgreed, setTeacherAgreed] = useState(false);
+  const [showSensitiveBank, setShowSensitiveBank] = useState(false);
 
   useEffect(() => {
     if (!open || !contract) return;
@@ -78,6 +79,7 @@ export const ContractReviewSignDrawer = ({
       toUpperAsciiName(contract.teacherFullName || contract.teacherName || '')
     );
     setTeacherAgreed(false);
+    setShowSensitiveBank(false);
   }, [open, contract]);
 
   if (!contract) return null;
@@ -220,10 +222,13 @@ export const ContractReviewSignDrawer = ({
             >
               {isEnglish ? statusMeta.textEn : statusMeta.textVi}
             </Tag>
+            <Tag color="geekblue">
+              {String(contract.feeBasis || 'GROSS').toUpperCase()}
+            </Tag>
             <Tag color={Number(contract.withholdingTaxRate ?? 20) <= 5 ? 'green' : 'orange'}>
               {isEnglish
-                ? `PIT ${contract.withholdingTaxRate ?? 20}%`
-                : `Thuế TNCN ${contract.withholdingTaxRate ?? 20}%`}
+                ? `PIT at Signing: ${contract.withholdingTaxRate ?? 20}%`
+                : `Thuế ngày ký: ${contract.withholdingTaxRate ?? 20}%`}
             </Tag>
           </Space>
         </div>
@@ -335,19 +340,41 @@ export const ContractReviewSignDrawer = ({
                 SWIFT/BIC: <Tag color="blue" style={{ margin: 0 }}>{contract.bankSwiftCode || '—'}</Tag>
               </span>
               <span>
-                {isEnglish ? 'Account:' : 'Số TK:'} <strong>{contract.bankAccountNo || '—'}</strong> (
-                {contract.bankAccountHolder || '—'})
+                {isEnglish ? 'Account:' : 'Số TK:'}{' '}
+                <strong>
+                  {showSensitiveBank || !contract.bankAccountNo
+                    ? contract.bankAccountNo || '—'
+                    : `${'*'.repeat(Math.max(4, String(contract.bankAccountNo).length - 4))}${String(contract.bankAccountNo).slice(-4)}`}
+                </strong>{' '}
+                ({contract.bankAccountHolder || '—'})
               </span>
               <span>
-                BIR 2303:{' '}
+                {isEnglish ? 'Supporting Tax Ref.:' : 'Chứng cứ thuế:'}{' '}
                 <strong>
-                  {contract.hasBir2303 && contract.birForm2303No
-                    ? `${contract.birForm2303No} (5% PIT)`
-                    : isEnglish
-                      ? 'N/A (20% PIT)'
-                      : 'Không có (Thuế 20%)'}
+                  {contract.corReferenceNo
+                    ? (showSensitiveBank ? contract.corReferenceNo : `***${String(contract.corReferenceNo).slice(-4)}`)
+                    : contract.birForm2303No
+                      ? (showSensitiveBank ? contract.birForm2303No : `***${String(contract.birForm2303No).slice(-4)}`)
+                      : isEnglish
+                        ? 'None attached'
+                        : 'Chưa đính kèm'}
                 </strong>
               </span>
+              <Button
+                type="link"
+                size="small"
+                data-testid="btn-toggle-mask-bank"
+                onClick={() => setShowSensitiveBank((prev) => !prev)}
+                style={{ padding: 0, height: 'auto' }}
+              >
+                {showSensitiveBank
+                  ? isEnglish
+                    ? 'Mask'
+                    : 'Ẩn bớt'
+                  : isEnglish
+                    ? 'Reveal'
+                    : 'Hiện đủ'}
+              </Button>
             </Space>
           </div>
         )}
@@ -368,12 +395,18 @@ export const ContractReviewSignDrawer = ({
               <div style={{ fontSize: 12 }}>
                 <div>
                   {isEnglish
-                    ? 'Both Party A (Director) and Party B (Teacher) have digitally signed this agreement. All terms, rates, and banking records are permanently locked against modification.'
-                    : 'Cả Đại diện Bên A (Giám đốc) và Bên B (Giáo viên) đã ký xác nhận. Toàn bộ điều khoản, đơn giá và chữ ký đã được khóa vĩnh viễn ở cấp cơ sở dữ liệu, không ai được phép sửa lại.'}
+                    ? 'Both Party A (Director) and Party B (Teacher) have electronically executed this agreement via LAK ERP (Law on Electronic Transactions 20/2023/QH15). All snapshot terms, rates, and banking records are permanently locked at the database security rules layer.'
+                    : 'Cả Đại diện Bên A (Giám đốc) và Bên B (Giáo viên) đã giao kết điện tử qua Hệ thống ERP định danh LAK (Luật GDĐT 20/2023/QH15). Toàn bộ bản chụp điều khoản, đơn giá và chữ ký đã bị khóa cứng vĩnh viễn ở tầng Firestore Security Rules.'}
                 </div>
                 {contract.contractContentHash && (
                   <div style={{ marginTop: 4, fontFamily: 'monospace', wordBreak: 'break-all' }}>
-                    <SafetyCertificateOutlined /> SHA-256: {contract.contractContentHash}
+                    <SafetyCertificateOutlined /> Snapshot SHA-256: {contract.contractContentHash}
+                  </div>
+                )}
+                {contract?.finalDocxMeta?.fileSha256 && (
+                  <div style={{ marginTop: 2, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                    <SafetyCertificateOutlined /> Issued DOCX Binary SHA-256:{' '}
+                    {contract.finalDocxMeta.fileSha256}
                   </div>
                 )}
               </div>

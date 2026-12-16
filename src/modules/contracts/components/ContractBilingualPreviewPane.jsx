@@ -1,12 +1,14 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Alert, Segmented, Tag, Typography } from 'antd';
+import { Alert, Divider, Segmented, Tag, Typography } from 'antd';
 import { FileWordOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useLanguage } from '../../../core/context/LanguageContext';
 import { useIsMobile } from '../../../shared/hooks/useIsMobile';
 import {
   buildBilingualContractMergeContext,
+  BUILT_IN_CONTRACT_TEMPLATES,
   DEFAULT_OFFICIAL_CONTRACT_TEMPLATE,
   DEFAULT_PARTY_A_LEGAL_INFO,
+  LEGACY_V1_CONTRACT_TEMPLATE,
 } from '../models/contractTemplate.model';
 
 const { Text } = Typography;
@@ -22,9 +24,13 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
 
   const ctx = useMemo(() => buildBilingualContractMergeContext(contract), [contract]);
 
-  const isCustomTemplate = Boolean(
-    contract?.templateId && contract.templateId !== DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id
+  const activeTemplateId = contract?.templateId || DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id;
+  const isLegacyV1 = activeTemplateId === LEGACY_V1_CONTRACT_TEMPLATE.id;
+  const builtInIds = useMemo(
+    () => new Set(BUILT_IN_CONTRACT_TEMPLATES.map((item) => item.id)),
+    []
   );
+  const isCustomTemplate = Boolean(activeTemplateId && !builtInIds.has(activeTemplateId));
   const customEntries = Object.entries(contract?.customMergeValues || {}).filter(
     ([, v]) => String(v ?? '').trim() !== ''
   );
@@ -32,33 +38,42 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
   const showVi = !isMobile || mobileLangCol === 'BOTH' || mobileLangCol === 'VI';
   const showEn = !isMobile || mobileLangCol === 'BOTH' || mobileLangCol === 'EN';
 
-  const rows = [
+  const v22Rows = [
     {
       key: 'legal-basis',
       vi: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>CĂN CỨ PHÁP LÝ &amp; NGÀY KÝ</div>
+          <div style={{ fontWeight: 700, color: '#0f2b5b', marginBottom: 4 }}>
+            CĂN CỨ PHÁP LÝ &amp; NGÀY KÝ
+          </div>
           <div>
             Hôm nay, ngày <strong>{ctx.sign_day}</strong> tháng <strong>{ctx.sign_month}</strong> năm{' '}
             <strong>{ctx.sign_year}</strong>, tại TP. Hồ Chí Minh, Việt Nam, chúng tôi gồm:
           </div>
-          <div>- Căn cứ Bộ luật Dân sự 2015;</div>
-          <div>
-            - Căn cứ Luật Thuế Thu nhập cá nhân số 109/2025/QH15 và Nghị định 253/2026/NĐ-CP.
-          </div>
+          <div>- Căn cứ Bộ luật Dân sự 91/2015/QH13, Luật Thương mại 36/2005/QH11 &amp; Luật Trọng tài thương mại 54/2010/QH12;</div>
+          <div>- Căn cứ Luật Giao dịch điện tử 20/2023/QH15 &amp; Nghị định 23/2025/NĐ-CP;</div>
+          <div>- Căn cứ Luật Thuế TNCN 109/2025/QH15 (sửa đổi bởi Luật 09/2026/QH16), NĐ 253/2026/NĐ-CP, Luật QL Thuế 108/2025/QH15, TT 89/2026/TT-BTC &amp; TT 95/2026/TT-BTC;</div>
+          <div>- Căn cứ Luật Thuế GTGT 48/2024/QH15, NĐ 181/2025/NĐ-CP &amp; TT 103/2014/TT-BTC;</div>
+          <div>- Căn cứ Pháp lệnh Ngoại hối 2005 (sửa đổi 2013) &amp; TT 32/2013/TT-NHNN;</div>
+          <div>- Căn cứ Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, NĐ 356/2025/NĐ-CP &amp; NĐ 219/2025/NĐ-CP;</div>
+          <div>- Căn cứ Hiệp định DTA Việt Nam – Philippines và các văn bản sửa đổi, bổ sung, thay thế có hiệu lực tại thời điểm thực hiện.</div>
         </div>
       ),
       en: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>LEGAL BASIS &amp; EXECUTION DATE</div>
+          <div style={{ fontWeight: 700, color: '#0f2b5b', marginBottom: 4 }}>
+            LEGAL BASIS &amp; EXECUTION DATE
+          </div>
           <div>
             Today, on <strong>{ctx.sign_date_en}</strong>, in Ho Chi Minh City, Vietnam, we are:
           </div>
-          <div>- Pursuant to the Civil Code 2015 of Vietnam;</div>
-          <div>
-            - Pursuant to the Law on Personal Income Tax No. 109/2025/QH15 and Decree
-            253/2026/ND-CP.
-          </div>
+          <div>- Pursuant to Civil Code 91/2015/QH13, Commercial Law 36/2005/QH11 &amp; Commercial Arbitration Law 54/2010/QH12;</div>
+          <div>- Pursuant to Law on Electronic Transactions 20/2023/QH15 &amp; Decree 23/2025/ND-CP;</div>
+          <div>- Pursuant to PIT Law 109/2025/QH15 (amended by Law 09/2026/QH16), Decree 253/2026/ND-CP, Tax Administration Law 108/2025/QH15, Circulars 89 &amp; 95/2026/TT-BTC;</div>
+          <div>- Pursuant to VAT Law 48/2024/QH15, Decree 181/2025/ND-CP &amp; Circular 103/2014/TT-BTC;</div>
+          <div>- Pursuant to Ordinance on Foreign Exchange 2005 (amended 2013) &amp; Circular 32/2013/TT-NHNN;</div>
+          <div>- Pursuant to Personal Data Protection Law 91/2025/QH15, Decree 356/2025/ND-CP &amp; Decree 219/2025/ND-CP;</div>
+          <div>- Pursuant to the Vietnam–Philippines DTA and all amending or replacing legislation in force at performance.</div>
         </div>
       ),
     },
@@ -69,22 +84,11 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
           <div style={{ fontWeight: 700, color: '#0958d9', marginBottom: 4 }}>
             BÊN A: BÊN SỬ DỤNG DỊCH VỤ (CÔNG TY)
           </div>
-          <div>
-            <strong>Tên Công ty:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.companyNameVi}
-          </div>
-          <div>
-            <strong>Mã số thuế:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.taxCode}
-          </div>
-          <div>
-            <strong>Địa chỉ trụ sở:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.addressVi}
-          </div>
-          <div>
-            <strong>Đại diện bởi:</strong> {ctx.party_a_rep_vi} • <strong>Chức vụ:</strong> Giám đốc
-          </div>
-          <div>
-            <strong>Email:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.email} • <strong>Điện thoại:</strong>{' '}
-            {DEFAULT_PARTY_A_LEGAL_INFO.phone}
-          </div>
+          <div><strong>Tên Công ty:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.companyNameVi}</div>
+          <div><strong>Mã số thuế:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.taxCode}</div>
+          <div><strong>Địa chỉ trụ sở:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.addressVi}</div>
+          <div><strong>Đại diện bởi:</strong> {ctx.party_a_rep_vi} — <strong>Chức vụ:</strong> Giám đốc</div>
+          <div><strong>Email chính thức:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.email} • <strong>Điện thoại:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.phone}</div>
         </div>
       ),
       en: (
@@ -92,22 +96,11 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
           <div style={{ fontWeight: 700, color: '#0958d9', marginBottom: 4 }}>
             PARTY A: THE CLIENT (COMPANY)
           </div>
-          <div>
-            <strong>Company Name:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.companyNameEn}
-          </div>
-          <div>
-            <strong>Tax Code:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.taxCode}
-          </div>
-          <div>
-            <strong>Head Office:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.addressEn}
-          </div>
-          <div>
-            <strong>Represented by:</strong> {ctx.party_a_rep_en} • <strong>Title:</strong> Director
-          </div>
-          <div>
-            <strong>Email:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.email} • <strong>Phone:</strong>{' '}
-            {DEFAULT_PARTY_A_LEGAL_INFO.phone}
-          </div>
+          <div><strong>Company Name:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.companyNameEn}</div>
+          <div><strong>Tax Code:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.taxCode}</div>
+          <div><strong>Head Office:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.addressEn}</div>
+          <div><strong>Represented by:</strong> {ctx.party_a_rep_en} — <strong>Title:</strong> Director</div>
+          <div><strong>Official Email:</strong> {DEFAULT_PARTY_A_LEGAL_INFO.email} • <strong>Phone:</strong> +84 961 557 696</div>
         </div>
       ),
     },
@@ -119,36 +112,19 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
             BÊN B: BÊN CUNG CẤP DỊCH VỤ (GIÁO VIÊN)
           </div>
           <div>
-            <strong>Họ và tên:</strong> {ctx.teacher_full_name || '—'}
+            <strong>Họ và tên pháp lý:</strong> {ctx.teacher_full_name || '—'} (Tên giảng dạy: {ctx.teacher_teaching_name} — Mã: {ctx.teacher_code})
           </div>
+          <div><strong>Quốc tịch:</strong> {ctx.nationality_vi || '—'}</div>
           <div>
-            <strong>Quốc tịch:</strong> {ctx.nationality_vi || '—'}
+            <strong>Số Hộ chiếu:</strong> {ctx.passport_no || '—'} • <strong>Ngày cấp:</strong> {ctx.passport_issue_date_vi} • <strong>Hết hạn:</strong> {ctx.passport_expiry_date_vi}
           </div>
-          <div>
-            <strong>Số Hộ chiếu:</strong> {ctx.passport_no || '—'} • <strong>Ngày cấp:</strong>{' '}
-            {ctx.passport_issue_date_vi}
-          </div>
-          <div>
-            <strong>Mã số thuế / Đăng ký hành nghề (BIR Form 2303 - nếu có):</strong>{' '}
-            {ctx.bir_2303_no_vi}
-          </div>
-          <div>
-            <strong>Địa chỉ cư trú tại:</strong> {ctx.residential_address || '—'}
-          </div>
-          <div>
-            <strong>Chứng chỉ giảng dạy (TESOL/TEFL):</strong> {ctx.teaching_certificate || '—'}
-          </div>
-          <div style={{ marginTop: 4, fontWeight: 600 }}>Tài khoản ngân hàng nhận thù lao:</div>
-          <div>
-            - Chủ tài khoản: <strong>{ctx.bank_account_holder || '—'}</strong>
-          </div>
-          <div>
-            - Số tài khoản: <strong>{ctx.bank_account_no || '—'}</strong>
-          </div>
-          <div>- Tên Ngân hàng: {ctx.bank_name || '—'}</div>
-          <div>
-            - Mã SWIFT/BIC: <strong>{ctx.bank_swift_code || '—'}</strong>
-          </div>
+          <div><strong>Mã số thuế (TIN) / BIR Form 2303:</strong> {ctx.bir_2303_no_vi}</div>
+          <div><strong>Địa chỉ cư trú nước sở tại:</strong> {ctx.residential_address || '—'}</div>
+          <div><strong>Chứng chỉ giảng dạy:</strong> {ctx.teaching_certificate || '—'}</div>
+          <div><strong>Email chính thức:</strong> {ctx.teacher_email} • <strong>Điện thoại:</strong> {ctx.teacher_phone}</div>
+          <div style={{ marginTop: 4, fontWeight: 600 }}>Tài khoản ngân hàng nhận thù lao (SWIFT):</div>
+          <div>- Chủ TK: <strong>{ctx.bank_account_holder || '—'}</strong> • Số TK: <strong>{ctx.bank_account_no || '—'}</strong></div>
+          <div>- Ngân hàng &amp; Chi nhánh: {ctx.bank_name || '—'} • SWIFT/BIC: <strong>{ctx.bank_swift_code || '—'}</strong></div>
         </div>
       ),
       en: (
@@ -157,36 +133,19 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
             PARTY B: THE SERVICE PROVIDER (TEACHER)
           </div>
           <div>
-            <strong>Full Name:</strong> {ctx.teacher_full_name || '—'}
+            <strong>Legal Full Name:</strong> {ctx.teacher_full_name || '—'} (Teaching Name: {ctx.teacher_teaching_name} — ID: {ctx.teacher_code})
           </div>
+          <div><strong>Nationality:</strong> {ctx.nationality_en || '—'}</div>
           <div>
-            <strong>Nationality:</strong> {ctx.nationality_en || '—'}
+            <strong>Passport No.:</strong> {ctx.passport_no || '—'} • <strong>Issue Date:</strong> {ctx.passport_issue_date_en} • <strong>Expiry:</strong> {ctx.passport_expiry_date_en}
           </div>
-          <div>
-            <strong>Passport No.:</strong> {ctx.passport_no || '—'} • <strong>Issue Date:</strong>{' '}
-            {ctx.passport_issue_date_en}
-          </div>
-          <div>
-            <strong>Tax ID / Registration No. (BIR Form 2303 - if any):</strong>{' '}
-            {ctx.bir_2303_no_en}
-          </div>
-          <div>
-            <strong>Residential Address:</strong> {ctx.residential_address || '—'}
-          </div>
-          <div>
-            <strong>Teaching Certificate (TESOL/TEFL):</strong> {ctx.teaching_certificate || '—'}
-          </div>
-          <div style={{ marginTop: 4, fontWeight: 600 }}>Bank Account for Fee Payment:</div>
-          <div>
-            - Account Holder: <strong>{ctx.bank_account_holder || '—'}</strong>
-          </div>
-          <div>
-            - Account Number: <strong>{ctx.bank_account_no || '—'}</strong>
-          </div>
-          <div>- Bank Name: {ctx.bank_name || '—'}</div>
-          <div>
-            - SWIFT/BIC Code: <strong>{ctx.bank_swift_code || '—'}</strong>
-          </div>
+          <div><strong>Tax ID (TIN) / BIR Form 2303:</strong> {ctx.bir_2303_no_en}</div>
+          <div><strong>Residential Address Abroad:</strong> {ctx.residential_address || '—'}</div>
+          <div><strong>Teaching Certificate:</strong> {ctx.teaching_certificate || '—'}</div>
+          <div><strong>Official Email:</strong> {ctx.teacher_email} • <strong>Phone:</strong> {ctx.teacher_phone}</div>
+          <div style={{ marginTop: 4, fontWeight: 600 }}>Bank Account for Fee Payment (SWIFT):</div>
+          <div>- Holder: <strong>{ctx.bank_account_holder || '—'}</strong> • Account No.: <strong>{ctx.bank_account_no || '—'}</strong></div>
+          <div>- Bank &amp; Branch: {ctx.bank_name || '—'} • SWIFT/BIC: <strong>{ctx.bank_swift_code || '—'}</strong></div>
         </div>
       ),
     },
@@ -194,38 +153,18 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
       key: 'art-1',
       vi: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>ĐIỀU 1. PHẠM VI DỊCH VỤ GIẢNG DẠY</div>
-          <div>
-            1.1. Bên B đồng ý cung cấp dịch vụ giảng dạy kỹ năng giao tiếp tiếng Anh trực tuyến (qua
-            nền tảng Zoom) cho học viên trẻ em của Bên A.
-          </div>
-          <div>
-            1.2. Địa điểm thực hiện: Bên B làm việc hoàn toàn từ xa, không nhập cảnh và không làm
-            việc trực tiếp tại Việt Nam.
-          </div>
-          <div>
-            1.3. Quan hệ giữa hai bên là quan hệ hợp tác cung cấp dịch vụ độc lập, không phải quan hệ
-            lao động.
-          </div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>ĐIỀU 1. PHẠM VI DỊCH VỤ &amp; BẢN CHẤT PHÁP LÝ</div>
+          <div>1.1. Giảng dạy tiếng Anh trực tuyến tương tác theo chương trình giáo dục qua Zoom &amp; ERP (không bao gồm tư vấn kinh doanh, bản quyền phần mềm hay cung ứng nhân sự).</div>
+          <div>1.2. Thực hiện 100% từ xa ở nước ngoài, không nhập cảnh VN — <strong>không thuộc phạm vi điều chỉnh của quy định cấp giấy phép lao động tại Việt Nam</strong> (BLLĐ 2019 &amp; NĐ 219/2025/NĐ-CP).</div>
+          <div>1.3. Quan hệ dịch vụ độc lập (3 bảo chứng: tự do nhận/từ chối lớp mới; không độc quyền; tự trang bị máy tính/Internet &amp; tự lo an sinh xã hội nước cư trú).</div>
         </div>
       ),
       en: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ARTICLE 1. SCOPE OF TEACHING SERVICES
-          </div>
-          <div>
-            1.1. Party B agrees to provide online English communication skill teaching services (via
-            Zoom platform) for Party A&apos;s young learners.
-          </div>
-          <div>
-            1.2. Place of performance: Party B works entirely remotely, without entering or
-            physically working in Vietnam.
-          </div>
-          <div>
-            1.3. The relationship between the Parties is an independent service contractor
-            relationship, not an employment relationship.
-          </div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>ARTICLE 1. SCOPE OF SERVICES &amp; LEGAL NATURE</div>
+          <div>1.1. Interactive curriculum-based online English teaching via Zoom &amp; LMS (excludes business consultancy, software licensing, or manpower supply).</div>
+          <div>1.2. Performed 100% remotely abroad without entering Vietnam — <strong>falls outside Vietnam&apos;s work permit scope</strong> (Labor Code 2019 &amp; Decree 219/2025/ND-CP).</div>
+          <div>1.3. Independent service contractor relationship (3 safeguards: free to accept/decline new classes; non-exclusive; own equipment/Internet &amp; foreign social security).</div>
         </div>
       ),
     },
@@ -233,50 +172,38 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
       key: 'art-2',
       vi: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ĐIỀU 2. THÙ LAO VÀ PHƯƠNG THỨC THANH TOÁN
-          </div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>ĐIỀU 2. THÙ LAO, CƠ CHẾ GROSS/NET &amp; THANH TOÁN SWIFT</div>
           <div>
-            2.1. Đơn giá thù lao (Mức Gross trước thuế):{' '}
+            2.1. Đơn giá thù lao:{' '}
             <strong style={{ color: '#0958d9' }}>
-              {ctx.hourly_rate_vnd} VNĐ (tương đương {ctx.hourly_rate_usd} USD)
+              {ctx.hourly_rate_vnd} VNĐ / giờ dạy thực tế hoàn thành
             </strong>{' '}
-            / giờ dạy thực tế hoàn thành.
+            (tương đương <strong>{ctx.session_rate_vnd} VNĐ</strong> / buổi {ctx.session_hours} giờ).
           </div>
-          <div>
-            2.2. Căn cứ tính tiền: Dựa trên dữ liệu lịch sử lớp học trên hệ thống Zoom (Zoom Meeting
-            Report) được Bên A xác nhận vào cuối mỗi tháng.
+          <div style={{ margin: '4px 0', padding: '6px 8px', background: '#f8fafc', borderRadius: 6 }} data-testid="preview-fee-basis-checkboxes">
+            <div><strong>{ctx.chk_fee_gross} Đơn giá GROSS:</strong> Đã bao gồm thuế TNCN tại VN (khấu trừ trực tiếp từ đơn giá).</div>
+            <div><strong>{ctx.chk_fee_net} Đơn giá NET:</strong> Không bao gồm thuế TNCN tại VN (Bên A tự quy đổi Gross-up &amp; nộp thay).</div>
           </div>
-          <div>
-            2.3. Thời hạn thanh toán: Từ ngày 05 đến ngày 10 của tháng kế tiếp, bằng hình thức chuyển
-            khoản quốc tế (SWIFT) từ tài khoản ngân hàng của Bên A sang tài khoản của Bên B. Phí
-            chuyển tiền ngân hàng tại Việt Nam do Bên A chịu; phí ngân hàng trung gian và ngân hàng
-            nhận tại nước ngoài (nếu có) do Bên B chịu.
-          </div>
+          <div>2.2. Nghiệm thu cuối tháng từ Zoom Meeting Report + ERP kèm Invoice đối chiếu trong 03 ngày làm việc.</div>
+          <div>2.3. Thanh toán ngày 05–10 tháng kế tiếp qua SWIFT bằng USD theo tỷ giá bán chuyển khoản thực tế của ngân hàng Bên A tại ngày giao dịch; phí SHA (Đ.6–7 Pháp lệnh Ngoại hối &amp; Đ.3 TT 32/2013/TT-NHNN).</div>
         </div>
       ),
       en: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ARTICLE 2. SERVICE FEE AND PAYMENT METHOD
-          </div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>ARTICLE 2. SERVICE FEE, GROSS/NET BASIS &amp; SWIFT PAYMENT</div>
           <div>
-            2.1. Service Fee Rate (Gross before tax):{' '}
+            2.1. Service Fee Rate:{' '}
             <strong style={{ color: '#0958d9' }}>
-              {ctx.hourly_rate_vnd} VND (equivalent to {ctx.hourly_rate_usd} USD)
+              {ctx.hourly_rate_vnd} VND per completed teaching hour
             </strong>{' '}
-            per completed teaching hour.
+            (equivalent to <strong>{ctx.session_rate_vnd} VND</strong> per {ctx.session_hours}-hour session).
           </div>
-          <div>
-            2.2. Calculation basis: Based on actual teaching hours recorded in the Zoom Meeting
-            Report confirmed by Party A at the end of each month.
+          <div style={{ margin: '4px 0', padding: '6px 8px', background: '#f8fafc', borderRadius: 6 }}>
+            <div><strong>{ctx.chk_fee_gross} GROSS Rate:</strong> Inclusive of Vietnamese PIT (withheld from fee).</div>
+            <div><strong>{ctx.chk_fee_net} NET Rate:</strong> Exclusive of Vietnamese PIT (Party A grosses up &amp; bears tax).</div>
           </div>
-          <div>
-            2.3. Payment schedule: Between the 5th and 10th day of the following month via
-            international wire transfer (SWIFT) from Party A&apos;s corporate bank account to Party
-            B&apos;s bank account. Remitting bank fees in Vietnam shall be borne by Party A;
-            intermediary and beneficiary bank fees abroad (if any) shall be borne by Party B.
-          </div>
+          <div>2.2. Month-end acceptance via Zoom Meeting Reports + ERP &amp; Invoice within 03 working days.</div>
+          <div>2.3. Remitted on the 5th–10th of next month via SWIFT in USD at Party A&apos;s remitting bank TT selling rate on transaction date; SHA bank fees.</div>
         </div>
       ),
     },
@@ -284,132 +211,105 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
       key: 'art-3',
       vi: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ĐIỀU 3. NGHĨA VỤ KHẤU TRỪ THUẾ TẠI NGUỒN
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>ĐIỀU 3. XÁC ĐỊNH NGHĨA VỤ THUẾ TNCN (DẤU TICK), DTA &amp; THUẾ GTGT</div>
+          <div style={{ padding: '6px 8px', background: '#f0f9ff', borderRadius: 6, marginBottom: 4 }} data-testid="preview-tax-option-checkboxes">
+            <div><strong>{ctx.chk_tax_opt_a} PHƯƠNG ÁN A — Không phát sinh khấu trừ TNCN (0% — Ngoài phạm vi nội địa hoặc Miễn theo Điều 14 DTA VN–Philippines):</strong> Đã xác minh nguồn thu nhập / Certificate of Residency nộp cùng hồ sơ khai thuế lần đầu (Luật QL Thuế 108/2025, TT 89 &amp; 95/2026/TT-BTC).</div>
+            <div style={{ marginTop: 3 }}><strong>{ctx.chk_tax_opt_b} PHƯƠNG ÁN B — Thu nhập KD dịch vụ không cư trú (Thuế 5% — Đ.20 Luật 109/2025 &amp; Luật 09/2026):</strong> Đã xác định thuộc diện thu nhập kinh doanh dịch vụ độc lập (hồ sơ BIR Form 2303/TIN &amp; Invoice là chứng cứ hỗ trợ, không tự động áp thuế).</div>
+            <div style={{ marginTop: 3 }}><strong>{ctx.chk_tax_opt_c} PHƯƠNG ÁN C — Thu nhập tiền công chịu thuế tại VN (Thuế 20% — Đ.21 Luật 109/2025 &amp; Đ.64 NĐ 253/2026):</strong> Đã xác định thuộc diện tiền công/thù lao chịu thuế tại Việt Nam.</div>
           </div>
-          <div>
-            3.1. Trước khi thanh toán hàng tháng, Bên A khấu trừ thuế phát sinh tại Việt Nam trên
-            tổng thù lao Gross của Bên B để kê khai và nộp thay vào Ngân sách Nhà nước Việt Nam:
-          </div>
-          <div>
-            - <strong>Trường hợp 1 (Thuế suất 5%):</strong> Nếu Bên B cung cấp bản sao hợp lệ BIR
-            Form 2303 tại Philippines, Bên A khấu trừ <strong>5%</strong> thuế TNCN (Mẫu 01/NTNN),
-            Bên B nhận <strong>95%</strong> Net.
-          </div>
-          <div>
-            - <strong>Trường hợp 2 (Thuế suất 20%):</strong> Nếu không cung cấp BIR Form 2303, Bên A
-            khấu trừ <strong>20%</strong> thuế TNCN (Mẫu 05/KK-TNCN), Bên B nhận{' '}
-            <strong>80%</strong> Net.
-          </div>
-          <div>
-            3.2. Khi Bên B có yêu cầu, Bên A cung cấp Chứng từ khấu trừ thuế TNCN theo Hiệp định
-            tránh đánh thuế hai lần Việt Nam - Philippines.
-          </div>
+          <div>3.2. BIR/TIN chỉ là chứng cứ hỗ trợ (không mặc định 5%/20%); cho phép cập nhật kỳ sau hoặc khai bổ sung/điều chỉnh/hoàn thuế kỳ trước theo Luật Quản lý thuế; dự phòng Điều 15 DTA.</div>
+          <div>3.3. Định hướng không chịu thuế GTGT dạy học (K.13 Đ.5 Luật GTGT 48/2024 &amp; NĐ 181/2025); nếu phát sinh GTGT theo luật, Bên A chủ động kê khai, nộp đúng hạn và chịu ngoài đơn giá.</div>
         </div>
       ),
       en: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ARTICLE 3. WITHHOLDING TAX OBLIGATIONS
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>ARTICLE 3. PIT DETERMINATION (CHECKBOX), DTA &amp; VAT OBLIGATIONS</div>
+          <div style={{ padding: '6px 8px', background: '#f0f9ff', borderRadius: 6, marginBottom: 4 }}>
+            <div><strong>{ctx.chk_tax_opt_a} OPTION A — 0% PIT Withholding (Out of Domestic Scope or Exempt under Art. 14 Vietnam–Philippines DTA):</strong> Verified source / Certificate of Residency submitted with initial tax filing (Law 108/2025, Circulars 89 &amp; 95/2026/TT-BTC).</div>
+            <div style={{ marginTop: 3 }}><strong>{ctx.chk_tax_opt_b} OPTION B — Non-Resident Business Service Income (5% PIT — Art. 20 Law 109/2025 &amp; Law 09/2026):</strong> Determined independent business service income (BIR Form 2303/TIN &amp; Invoices serve as supporting evidence, not an automatic switch).</div>
+            <div style={{ marginTop: 3 }}><strong>{ctx.chk_tax_opt_c} OPTION C — Vietnam-Taxable Remuneration (20% PIT — Art. 21 Law 109/2025 &amp; Art. 64 Decree 253/2026):</strong> Determined Vietnam-taxable employment/remuneration income.</div>
           </div>
-          <div>
-            3.1. Prior to each monthly payment, Party A shall withhold applicable Vietnamese taxes
-            from Party B&apos;s Gross service fee to declare and remit to the Vietnam State Budget:
-          </div>
-          <div>
-            - <strong>Case 1 (5% Tax Rate):</strong> Valid Philippines BIR Form 2303 provided —{' '}
-            <strong>5%</strong> PIT withheld (Form 01/NTNN); Party B receives <strong>95%</strong>{' '}
-            Net fee.
-          </div>
-          <div>
-            - <strong>Case 2 (20% Tax Rate):</strong> No BIR Form 2303 provided —{' '}
-            <strong>20%</strong> PIT withheld (Form 05/KK-TNCN); Party B receives{' '}
-            <strong>80%</strong> Net fee.
-          </div>
-          <div>
-            3.2. Upon Party B&apos;s request, Party A shall provide the Vietnamese PIT Withholding
-            Certificate under the Vietnam-Philippines Double Taxation Agreement.
-          </div>
+          <div>3.2. BIR/TIN is supporting evidence only; supports prospective updates and prior-period supplemental filings/refunds under Tax Administration Law; Article 15 DTA fallback.</div>
+          <div>3.3. Not subject to Vietnamese VAT under Clause 13 Art. 5 Law 48/2024 &amp; Decree 181/2025; if statutory VAT applies, Party A proactively files, remits, and bears it outside the fee.</div>
         </div>
       ),
     },
     {
-      key: 'art-4',
+      key: 'art-4-5-6',
       vi: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ĐIỀU 4. BẢO MẬT DỮ LIỆU TRẺ EM &amp; QUY CHUẨN LỚP HỌC
-          </div>
-          <div>
-            4.1. Bên B cam kết bảo mật tuyệt đối thông tin cá nhân, hình ảnh, video và giọng nói của
-            học viên trẻ em trên Zoom.
-          </div>
-          <div>
-            4.2. Nghiêm cấm tự ý quay phim, chụp ảnh màn hình lớp học hoặc đăng tải hình ảnh học viên
-            lên mạng xã hội.
-          </div>
-          <div>
-            4.3. Không trao đổi liên lạc cá nhân, lôi kéo hoặc dạy riêng cho học viên của Bên A ngoài
-            hệ thống (phạt vi phạm 8% hoặc tối thiểu tương đương 10 giờ dạy + bồi thường thiệt hại).
-          </div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>ĐIỀU 4 – 6. DỮ LIỆU TRẺ EM, SHTT, PHẠT 8%, HIỆU LỰC &amp; TRỌNG TÀI VIAC</div>
+          <div><strong>Điều 4:</strong> Tuân thủ Luật Bảo vệ DLCN 91/2025/QH15, NĐ 356/2025/NĐ-CP &amp; Phụ lục 01 DPA; cấm quay/đăng MXH/nạp vào AI; bảo lưu giáo trình có trước của Bên B (Đ.19, 20, 39 Luật SHTT); chống lôi kéo học viên trực tiếp dạy (06 tháng); phạt vi phạm <strong>8% giá trị phần nghĩa vụ bị vi phạm</strong> (Đ.301 Luật TM &amp; Đ.418 BLDS) + bồi thường thiệt hại thực tế có chứng cứ.</div>
+          <div><strong>Điều 5:</strong> Hiệu lực <strong>{ctx.term_months}</strong> tháng ({ctx.start_date_vi} – {ctx.end_date_vi}); báo trước 15 ngày hoặc chấm dứt ngay nếu vi phạm an toàn trẻ em/dữ liệu/gian lận.</div>
+          <div><strong>Điều 6:</strong> Ba phương thức giao kết hợp pháp (Bản giấy đóng dấu / Ký số CA Bên A / Giao kết điện tử qua Hệ thống ERP định danh kèm email <strong>{ctx.teacher_email}</strong>, Snapshot SHA-256 &amp; DOCX SHA-256 theo Luật GDĐT 20/2023 — tách biệt rõ với chữ ký số công cộng CA); Luật VN; Trọng tài <strong>VIAC</strong> (01 trọng tài viên, TP.HCM, Tiếng Anh); ưu tiên bản Tiếng Việt.</div>
         </div>
       ),
       en: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ARTICLE 4. CHILD DATA PRIVACY &amp; CLASS STANDARDS
-          </div>
-          <div>
-            4.1. Party B undertakes to strictly protect the personal data, images, videos, and voices
-            of young learners on Zoom.
-          </div>
-          <div>
-            4.2. Strictly prohibited from recording, taking screenshots of classes, or posting
-            learners&apos; images on social media.
-          </div>
-          <div>
-            4.3. Shall not exchange personal contact details, solicit, or privately teach Party
-            A&apos;s learners outside Party A&apos;s system (8% penalty or min 10 teaching hours +
-            actual damages).
-          </div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>ARTICLES 4 – 6. CHILD DATA, IP, 8% PENALTY, TERM &amp; VIAC ARBITRATION</div>
+          <div><strong>Article 4:</strong> Strict compliance with Personal Data Protection Law 91/2025/QH15, Decree 356/2025/ND-CP &amp; Annex 01 DPA; no recording/social media/AI input; economic rights to commissioned materials belong to Party A while pre-existing IP remains Party B&apos;s; 6-month narrow non-solicitation; <strong>8% penalty on breached obligation value</strong> + proven actual damages.</div>
+          <div><strong>Article 5:</strong> Valid for <strong>{ctx.term_months}</strong> months ({ctx.start_date_en} – {ctx.end_date_en}); 15 days&apos; notice or immediate termination for child safety/data breach/fraud.</div>
+          <div><strong>Article 6:</strong> Three lawful execution modes (Wet-ink &amp; seal / Party A corporate CA / Electronic execution via authenticated LAK ERP linked to <strong>{ctx.teacher_email}</strong> with Snapshot SHA-256 &amp; DOCX SHA-256 under Law 20/2023 — distinct from public CA unless cryptographically signed); Vietnamese law; <strong>VIAC</strong> arbitration (01 arbitrator, HCMC, English); Vietnamese version prevails.</div>
         </div>
       ),
     },
     {
-      key: 'art-5',
+      key: 'annex-01-dpa',
       vi: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ĐIỀU 5. HIỆU LỰC VÀ CHẤM DỨT HỢP ĐỒNG
+          <div style={{ fontWeight: 700, color: '#0f2b5b', marginBottom: 4 }}>
+            PHỤ LỤC 01: THỎA THUẬN XỬ LÝ DỮ LIỆU CÁ NHÂN XUYÊN BIÊN GIỚI (DPA — LUẬT 91/2025/QH15)
           </div>
-          <div>
-            5.1. Hợp đồng có hiệu lực <strong>{ctx.term_months}</strong> tháng kể từ ngày ký. Mỗi bên
-            có quyền chấm dứt trước hạn bằng thông báo văn bản/email trước ít nhất 15 ngày.
-          </div>
-          <div>
-            5.2. Hợp đồng lập thành 02 bản song ngữ Anh – Việt có giá trị pháp lý như nhau, mỗi bên
-            giữ 01 bản.
-          </div>
+          <div>1. Bên A là <strong>Bên Kiểm soát và xử lý DLCN</strong>; Bên B là <strong>Bên Xử lý DLCN theo chỉ dẫn của Bên A</strong>.</div>
+          <div>2. Đồng ý hợp lệ của phụ huynh (và đồng ý kép của trẻ từ đủ 7 tuổi khi tiết lộ đời sống riêng tư — K.2 Đ.24).</div>
+          <div>3. Phối hợp lập &amp; cập nhật 02 Hồ sơ Đánh giá tác động độc lập trong hạn 60 ngày (Đ.20–22 Luật 91/2025 &amp; Đ.17–19 NĐ 356/2025) &amp; tuân thủ Data Privacy Act 2012 (Philippines).</div>
+          <div>4. Bắt buộc MFA, phân quyền tối thiểu, cấm nạp dữ liệu học viên vào ChatGPT/AI, cấm dùng chung TK/nhờ dạy thay.</div>
+          <div>5. Báo sự cố nội bộ tối đa <strong>12 giờ</strong> (để Bên A đáp ứng mốc 72 giờ luật định — K.1 Đ.23).</div>
+          <div>6. Thu hồi quyền truy cập ngay khi chấm dứt &amp; xác nhận xóa dữ liệu trong 07 ngày trên thiết bị, email, cloud, bản sao lưu.</div>
         </div>
       ),
       en: (
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            ARTICLE 5. TERM AND TERMINATION
+          <div style={{ fontWeight: 700, color: '#0f2b5b', marginBottom: 4 }}>
+            ANNEX 01: CROSS-BORDER PERSONAL DATA PROCESSING AGREEMENT (DPA — LAW 91/2025/QH15)
           </div>
-          <div>
-            5.1. This Agreement is valid for <strong>{ctx.term_months}</strong> months from the
-            signing date. Either Party may terminate early with at least 15 days&apos; prior
-            written/email notice.
-          </div>
-          <div>
-            5.2. Executed in 02 bilingual English-Vietnamese originals of equal legal validity, with
-            each Party retaining 01 copy.
-          </div>
+          <div>1. Party A is <strong>Personal Data Controller and Processor</strong>; Party B is <strong>Personal Data Processor acting on Party A&apos;s documented instructions</strong>.</div>
+          <div>2. Valid parental consent (and dual consent of children aged 7+ where disclosing private life — Clause 2 Art. 24).</div>
+          <div>3. Cooperation on two separate 60-day statutory Impact Assessments (Processing &amp; Cross-Border Transfer) &amp; Philippine Data Privacy Act 2012.</div>
+          <div>4. Mandatory MFA, least-privilege access, strict ban on ChatGPT/AI input, account sharing, or unauthorized substitution.</div>
+          <div>5. Internal breach report within <strong>12 hours</strong> (for statutory 72-hour notification under Clause 1 Art. 23).</div>
+          <div>6. Immediate access revocation &amp; written deletion confirmation within 07 days across devices, email, cloud, and backups.</div>
         </div>
       ),
     },
   ];
+
+  const legacyV1Rows = [
+    {
+      key: 'legal-basis',
+      vi: (
+        <div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>CĂN CỨ PHÁP LÝ &amp; NGÀY KÝ</div>
+          <div>
+            Hôm nay, ngày <strong>{ctx.sign_day}</strong> tháng <strong>{ctx.sign_month}</strong> năm{' '}
+            <strong>{ctx.sign_year}</strong>, tại TP. Hồ Chí Minh, Việt Nam, chúng tôi gồm:
+          </div>
+          <div>- Căn cứ Bộ luật Dân sự 2015 &amp; Luật Thuế TNCN số 109/2025/QH15, Nghị định 253/2026/NĐ-CP.</div>
+        </div>
+      ),
+      en: (
+        <div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>LEGAL BASIS &amp; EXECUTION DATE</div>
+          <div>Today, on <strong>{ctx.sign_date_en}</strong>, in Ho Chi Minh City, Vietnam, we are:</div>
+          <div>- Pursuant to Civil Code 2015 &amp; PIT Law No. 109/2025/QH15, Decree 253/2026/ND-CP.</div>
+        </div>
+      ),
+    },
+    v22Rows[1],
+    v22Rows[2],
+  ];
+
+  const rows = isLegacyV1 ? legacyV1Rows : v22Rows;
 
   return (
     <div
@@ -475,7 +375,6 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
         </div>
       )}
 
-      {/* Tiêu đề Hợp đồng (thích ứng theo cột ngôn ngữ trên Mobile) */}
       <div style={{ textAlign: 'center', marginBottom: 14 }}>
         {showVi && (
           <div style={{ fontWeight: 800, fontSize: isMobile ? 15 : 17, color: '#0f172a' }}>
@@ -491,20 +390,22 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
           {showVi && showEn ? `Số / No.: ${ctx.contract_no}` : showEn ? `No.: ${ctx.contract_no}` : `Số: ${ctx.contract_no}`}
         </div>
         <div style={{ fontStyle: 'italic', fontSize: 12, color: '#64748b', marginTop: 2 }}>
-          {showEn && !showVi
-            ? '(Pursuant to Personal Income Tax Law No. 109/2025/QH15 & Decree 253/2026/ND-CP)'
-            : '(Áp dụng chuẩn Luật Thuế TNCN 2025 - Luật số 109/2025/QH15 & Nghị định 253/2026/NĐ-CP)'}
+          {isLegacyV1
+            ? '(Phiên bản V1.0 — Lưu trữ lịch sử)'
+            : showEn && !showVi
+              ? '(Version V2.2.1 — 2026 Vietnam Legal Standard + PIT/Fee Checkboxes + Annex 01 DPA)'
+              : '(Phiên bản V2.2.1 — Chuẩn Luật Việt Nam 2026: Tích hợp Dấu tick Thuế TNCN & Gross/Net + Phụ lục 01 DPA)'}
         </div>
       </div>
 
-      {/* Bảng Song Ngữ 2 Cột */}
       <div style={{ border: '1px solid #94a3b8', borderRadius: 6, overflow: 'hidden' }}>
         {!isMobile && (
           <div
             style={{
               display: 'grid',
               gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-              background: '#eff6ff',
+              background: '#0f2b5b',
+              color: '#ffffff',
               borderBottom: '1px solid #94a3b8',
               fontWeight: 700,
               textAlign: 'center',
@@ -553,7 +454,7 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
           </div>
         ))}
 
-        {/* Hàng 10: Khối Chữ Ký Điện Tử Bên A & Bên B */}
+        {/* Khối Chữ Ký Điện Tử Bên A & Bên B (Áp dụng đồng bộ cho Hợp đồng & Phụ lục 01 DPA) */}
         <div
           style={{
             display: 'grid',
@@ -571,10 +472,14 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
             }}
           >
             <div style={{ fontWeight: 700 }}>
-              {showEn && !showVi ? 'PARTY A REPRESENTATIVE' : 'ĐẠI DIỆN BÊN A / PARTY A'}
+              {showEn && !showVi
+                ? 'PARTY A (AGREEMENT & ANNEX 01 DPA)'
+                : 'ĐẠI DIỆN BÊN A (HỢP ĐỒNG & PHỤ LỤC 01 DPA)'}
             </div>
             <div style={{ fontStyle: 'italic', fontSize: 12, color: '#64748b', marginBottom: 8 }}>
-              {showEn && !showVi ? '(Sign & Corporate Seal)' : '(Ký, ghi rõ họ tên và đóng dấu / Sign & Seal)'}
+              {showEn && !showVi
+                ? '(Corporate Digital Signature, E-Sign via LAK ERP, or Wet Sign & Seal)'
+                : '(Ký số công ty, ký điện tử qua Hệ thống LAK ERP hoặc ký tươi & đóng dấu)'}
             </div>
             <div
               style={{
@@ -609,7 +514,8 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
                 </Text>
               )}
             </div>
-            <div style={{ fontWeight: 700, marginTop: 8 }}>{ctx.party_a_rep_sign_name}</div>
+            <Divider style={{ margin: '6px 0' }} />
+            <div style={{ fontWeight: 700 }}>{ctx.party_a_rep_sign_name}</div>
           </div>
 
           <div
@@ -617,10 +523,14 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
             style={{ padding: 14, textAlign: 'center' }}
           >
             <div style={{ fontWeight: 700 }}>
-              {showEn && !showVi ? 'PARTY B REPRESENTATIVE' : 'ĐẠI DIỆN BÊN B / PARTY B'}
+              {showEn && !showVi
+                ? 'PARTY B (AGREEMENT & ANNEX 01 DPA)'
+                : 'ĐẠI DIỆN BÊN B (HỢP ĐỒNG & PHỤ LỤC 01 DPA)'}
             </div>
             <div style={{ fontStyle: 'italic', fontSize: 12, color: '#64748b', marginBottom: 8 }}>
-              {showEn && !showVi ? '(Signature & Full Name)' : '(Ký, ghi rõ họ tên / Signature & Full Name)'}
+              {showEn && !showVi
+                ? '(E-Sign via LAK ERP or Wet Signature per Passport)'
+                : '(Ký điện tử qua Hệ thống LAK ERP hoặc ký tươi khớp Hộ chiếu)'}
             </div>
             <div
               style={{
@@ -655,8 +565,9 @@ export const ContractBilingualPreviewPane = ({ contract = {}, selectedTemplate =
                 </Text>
               )}
             </div>
-            <div style={{ fontWeight: 700, marginTop: 8 }}>
-              {ctx.teacher_signature_name || '……………………………………'}
+            <Divider style={{ margin: '6px 0' }} />
+            <div style={{ fontWeight: 700 }}>
+              {ctx.teacher_signature_name || '—'}
             </div>
           </div>
         </div>

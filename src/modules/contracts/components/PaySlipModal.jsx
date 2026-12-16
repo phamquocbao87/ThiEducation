@@ -186,27 +186,40 @@ export const PaySlipModal = ({ open, paySlip, onClose, onPrint }) => {
               <>
                 <Paragraph style={{ marginBottom: 6 }}>
                   <Text strong>
-                    {isEnglish ? 'Gross Payout (Before PIT):' : 'Tổng thù lao Gross (Trước thuế):'}
+                    {paySlip.feeBasis === 'NET'
+                      ? isEnglish
+                        ? 'Grossed-Up Taxable Income (LAK Bears PIT):'
+                        : 'Thu nhập tính thuế quy đổi Gross-up (LAK nộp thuế thay):'
+                      : isEnglish
+                        ? 'Gross Payout (Before PIT):'
+                        : 'Tổng thù lao Gross (Trước thuế):'}
                   </Text>{' '}
-                  {formatCurrency(paySlip.totalSalary)}
+                  {formatCurrency(paySlip.grossTaxableIncome ?? paySlip.totalSalary)}
                 </Paragraph>
                 <Paragraph style={{ marginBottom: 8 }}>
                   <Text strong>
-                    {isEnglish
-                      ? `PIT Withholding (${paySlip.withholdingTaxRate}%${paySlip.hasBir2303 ? ' • BIR 2303' : ' • Non-BIR'}):`
-                      : `Khấu trừ Thuế TNCN tại nguồn (${paySlip.withholdingTaxRate}%${paySlip.hasBir2303 ? ' • Có BIR 2303' : ' • Không BIR 2303'}):`}
+                    {paySlip.feeBasis === 'NET'
+                      ? isEnglish
+                        ? `PIT Remitted by LAK (${paySlip.withholdingTaxRate}% • NET Basis):`
+                        : `Thuế TNCN do LAK nộp thay (${paySlip.withholdingTaxRate}% • Cơ chế NET):`
+                      : isEnglish
+                        ? `PIT Withholding (${paySlip.withholdingTaxRate}% • GROSS Basis):`
+                        : `Khấu trừ Thuế TNCN tại nguồn (${paySlip.withholdingTaxRate}% • Cơ chế GROSS):`}
                   </Text>{' '}
-                  <Text type="danger">-{formatCurrency(paySlip.withholdingTaxAmount || 0)}</Text>
+                  <Text type={paySlip.feeBasis === 'NET' ? 'warning' : 'danger'}>
+                    {paySlip.feeBasis === 'NET' ? '+' : '-'}
+                    {formatCurrency(paySlip.withholdingTaxAmount || 0)}
+                  </Text>
                 </Paragraph>
                 <Title level={4} style={{ margin: 0, color: '#722ed1' }}>
-                  {isEnglish ? 'TOTAL NET PAYOUT (AFTER PIT):' : 'TỔNG THỰC LĨNH NET (SAU THUẾ):'}{' '}
+                  {isEnglish ? 'TEACHER PAYOUT (BEFORE FOREIGN BANK FEES):' : 'THỰC LĨNH GIÁO VIÊN (TRƯỚC PHÍ NH NƯỚC NGOÀI):'}{' '}
                   {formatCurrency(paySlip.netAfterTaxPayout ?? paySlip.totalSalary)}
                 </Title>
               </>
             ) : (
               <Title level={4} style={{ margin: 0, color: '#722ed1' }}>
-                {isEnglish ? 'TOTAL NET PAYOUT:' : 'TỔNG THỰC LĨNH:'}{' '}
-                {formatCurrency(paySlip.totalSalary)}
+                {isEnglish ? 'TOTAL PAYOUT (0% PIT / DTA):' : 'TỔNG THỰC LĨNH (0% TNCN / DTA):'}{' '}
+                {formatCurrency(paySlip.netAfterTaxPayout ?? paySlip.totalSalary)}
               </Title>
             )}
 

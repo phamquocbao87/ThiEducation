@@ -2,7 +2,10 @@ import { BaseModuleService } from '../../../shared/services/BaseModuleService';
 import { auth, db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
 import { DriveStorageService } from '../../../core/services/DriveStorageService';
 import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
-import { DEFAULT_OFFICIAL_CONTRACT_TEMPLATE } from '../models/contractTemplate.model';
+import {
+  BUILT_IN_CONTRACT_TEMPLATES,
+  DEFAULT_OFFICIAL_CONTRACT_TEMPLATE,
+} from '../models/contractTemplate.model';
 import { base64ToUint8Array, uint8ArrayToBase64 } from '../models/contractDocxInjector.model';
 import { ContractDocxEngineService } from './ContractDocxEngineService';
 
@@ -35,8 +38,8 @@ export class ContractTemplateService extends BaseModuleService {
   }
 
   static async listTemplates() {
-    const builtIn = { ...DEFAULT_OFFICIAL_CONTRACT_TEMPLATE };
-    if (!IS_FIREBASE_ENABLED || !db) return [builtIn];
+    const builtIns = BUILT_IN_CONTRACT_TEMPLATES.map((item) => ({ ...item }));
+    if (!IS_FIREBASE_ENABLED || !db) return builtIns;
 
     await this._waitForAuth();
     try {
@@ -45,18 +48,21 @@ export class ContractTemplateService extends BaseModuleService {
         .map((d) => ({ ...d.data(), id: d.id }))
         .filter((item) => !item.isDeleted);
 
-      const hasOverrideBuiltIn = customList.some((item) => item.id === builtIn.id);
-      const merged = hasOverrideBuiltIn ? customList : [builtIn, ...customList];
+      const customIds = new Set(customList.map((item) => item.id));
+      const remainingBuiltIns = builtIns.filter((b) => !customIds.has(b.id));
+      const merged = [...remainingBuiltIns, ...customList];
       return merged.sort((a, b) => {
         if (a.isBuiltInDefault && !b.isBuiltInDefault) return -1;
         if (!a.isBuiltInDefault && b.isBuiltInDefault) return 1;
+        if (a.isBuiltInSystem && !b.isBuiltInSystem) return -1;
+        if (!a.isBuiltInSystem && b.isBuiltInSystem) return 1;
         return String(b.updatedAt || b.createdAt || '').localeCompare(
           String(a.updatedAt || a.createdAt || '')
         );
       });
     } catch (err) {
       console.warn('[ContractTemplateService] Lỗi đọc contract_templates:', err.message);
-      return [builtIn];
+      return builtIns;
     }
   }
 
@@ -69,8 +75,9 @@ export class ContractTemplateService extends BaseModuleService {
 
     if (!tpl) {
       const targetId = String(templateOrId || DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id);
-      if (targetId === DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id) {
-        tpl = DEFAULT_OFFICIAL_CONTRACT_TEMPLATE;
+      const foundBuiltIn = BUILT_IN_CONTRACT_TEMPLATES.find((b) => b.id === targetId);
+      if (foundBuiltIn) {
+        tpl = foundBuiltIn;
       } else if (IS_FIREBASE_ENABLED && db) {
         await this._waitForAuth();
         const snap = await getDoc(doc(db, this.COLLECTION_NAME, targetId));

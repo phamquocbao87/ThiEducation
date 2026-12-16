@@ -22,11 +22,14 @@ import {
 import {
   buildCanonicalContractIntegrityString,
   computeContractEndDate,
+  CONTRACT_TAX_OPTIONS,
   convertVndToUsd,
   DEFAULT_OFFICIAL_CONTRACT_TEMPLATE,
   DEFAULT_PARTY_A_LEGAL_INFO,
   DEFAULT_SESSION_HOURS,
   DEFAULT_USD_EXCHANGE_RATE,
+  resolveFeeBasisFromContract,
+  resolveTaxOptionFromContract,
   resolveWithholdingTaxRate,
   sanitizeXmlSafeText,
   toIsoYmd,
@@ -137,6 +140,18 @@ export class TeacherContractService extends BaseModuleService {
   ) {
     if (!IS_FIREBASE_ENABLED || !db || !contractData?.id) return contractData;
     await this._waitForAuth();
+
+    if (
+      contractData.status === CONTRACT_LIFECYCLE_STATUS.PENDING_DIRECTOR &&
+      contractData.templateId !== 'TPL_HDDV_LAK_2026_BILINGUAL' &&
+      !contractData.taxReviewConfirmed
+    ) {
+      throw new Error(
+        isEnglish
+          ? 'Legal & Tax Review confirmation is required before submitting the agreement to the Director.'
+          : 'Bắt buộc xác nhận rà soát phân loại Thuế TNCN (Phương án A/B/C) trước khi gửi trình Giám đốc.'
+      );
+    }
 
     const docRef = doc(db, this.COLLECTION_NAME, contractData.id);
     const nowIso = new Date().toISOString();
@@ -349,11 +364,32 @@ export class TeacherContractService extends BaseModuleService {
     );
     const ratePerSession = Math.round(hourlyRateVnd * sessionHours);
 
-    const hasBir2303 = Boolean(formValues.hasBir2303);
+    const feeBasis = resolveFeeBasisFromContract({
+      feeBasis: formValues.feeBasis || existingContract?.feeBasis,
+    });
+    const taxOption = resolveTaxOptionFromContract({
+      taxOption: formValues.taxOption,
+      withholdingTaxRate: formValues.withholdingTaxRate,
+      hasDtaExemption: formValues.hasDtaExemption,
+      corReferenceNo: formValues.corReferenceNo,
+      hasBir2303: formValues.hasBir2303,
+      birForm2303No: formValues.birForm2303No,
+    });
+    const corReferenceNo =
+      taxOption === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0
+        ? sanitizeXmlSafeText(formValues.corReferenceNo || existingContract?.corReferenceNo || '')
+        : '';
+    const hasBir2303 =
+      taxOption === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5 || Boolean(formValues.hasBir2303);
     const birForm2303No = hasBir2303
       ? sanitizeXmlSafeText(formValues.birForm2303No || '')
       : '';
-    const withholdingTaxRate = resolveWithholdingTaxRate(hasBir2303, birForm2303No, formValues?.withholdingTaxRate);
+    const withholdingTaxRate = resolveWithholdingTaxRate(
+      hasBir2303,
+      birForm2303No,
+      formValues?.withholdingTaxRate,
+      taxOption
+    );
 
     const legalFullName = sanitizeXmlSafeText(
       formValues.teacherFullName ||
@@ -415,9 +451,16 @@ export class TeacherContractService extends BaseModuleService {
           legalFullName
       ),
       teacherEmail: sanitizeXmlSafeText(
-        selectedTeacher?.email ||
-          formValues.teacherEmail ||
+        formValues.teacherEmail ||
+          selectedTeacher?.email ||
           existingContract?.teacherEmail ||
+          ''
+      ),
+      teacherPhone: sanitizeXmlSafeText(
+        formValues.teacherPhone ||
+          selectedTeacher?.phoneNumber ||
+          selectedTeacher?.phone ||
+          existingContract?.teacherPhone ||
           ''
       ),
       teacherFullName: legalFullName,
@@ -428,6 +471,14 @@ export class TeacherContractService extends BaseModuleService {
       ),
       passportNo: sanitizeXmlSafeText(formValues.passportNo || ''),
       passportIssueDate: toIsoYmd(formValues.passportIssueDate || ''),
+      passportExpiryDate: toIsoYmd(formValues.passportExpiryDate || ''),
+      feeBasis,
+      taxOption,
+      taxReviewConfirmed: Boolean(
+        formValues.taxReviewConfirmed ?? existingContract?.taxReviewConfirmed
+      ),
+      hasDtaExemption: taxOption === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0,
+      corReferenceNo,
       hasBir2303,
       birForm2303No,
       withholdingTaxRate,
@@ -495,6 +546,15 @@ export class TeacherContractService extends BaseModuleService {
         ...(contractRecord.passportIssueDate
           ? { passportIssueDate: contractRecord.passportIssueDate }
           : {}),
+        ...(contractRecord.passportExpiryDate
+          ? { passportExpiryDate: contractRecord.passportExpiryDate }
+          : {}),
+        ...(contractRecord.teacherFullName
+          ? { legalFullName: contractRecord.teacherFullName }
+          : {}),
+        ...(contractRecord.teacherPhone
+          ? { phoneNumber: contractRecord.teacherPhone }
+          : {}),
         ...(contractRecord.residentialAddress
           ? { address: contractRecord.residentialAddress }
           : {}),
@@ -511,6 +571,9 @@ export class TeacherContractService extends BaseModuleService {
         ...(contractRecord.bankSwiftCode
           ? { bankSwiftCode: contractRecord.bankSwiftCode }
           : {}),
+        feeBasis: contractRecord.feeBasis || 'GROSS',
+        taxOption: contractRecord.taxOption || 'OPTION_C_PIT_20',
+        corReferenceNo: contractRecord.corReferenceNo || '',
         hasBir2303: Boolean(contractRecord.hasBir2303),
         birForm2303No: contractRecord.birForm2303No || '',
       });

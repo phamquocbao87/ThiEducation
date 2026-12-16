@@ -206,7 +206,12 @@ service cloud.firestore {
 
       allow create: if isActive() &&
         request.resource.data.get('ratePerSession', 1) > 0 &&
-        request.resource.data.get('withholdingTaxRate', 20) in [5, 20] && (
+        request.resource.data.get('withholdingTaxRate', 20) in [0, 5, 20] &&
+        (
+          request.resource.data.get('status', 'DRAFT') != 'PENDING_DIRECTOR' ||
+          request.resource.data.get('templateId', '') == 'TPL_HDDV_LAK_2026_BILINGUAL' ||
+          request.resource.data.get('taxReviewConfirmed', false) == true
+        ) && (
           (activeRole() in ['admin', 'director'] &&
             request.resource.data.get('status', 'DRAFT') in [
               'DRAFT', 'PENDING_DIRECTOR', 'DIRECTOR_SIGNED', 'Active'
@@ -236,6 +241,11 @@ service cloud.firestore {
           (activeRole() == 'academic' &&
             resource.data.get('status', 'DRAFT') in ['DRAFT', 'RETURNED'] &&
             request.resource.data.get('status', 'DRAFT') in ['DRAFT', 'PENDING_DIRECTOR', 'Deleted'] &&
+            (
+              request.resource.data.get('status', 'DRAFT') != 'PENDING_DIRECTOR' ||
+              request.resource.data.get('templateId', '') == 'TPL_HDDV_LAK_2026_BILINGUAL' ||
+              request.resource.data.get('taxReviewConfirmed', false) == true
+            ) &&
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
               'directorSignatureDataUrl', 'directorSignedAt', 'directorSignedBy', 'directorSignedByName',
               'teacherSignatureDataUrl', 'teacherSignedAt', 'teacherSignedBy', 'fullySignedAt',

@@ -3475,6 +3475,142 @@ def check_bg_20261215_01(browser, base_url, shot_dir=None):
     print('  [PASS] BG-20261215-01: Class holiday exclusion in sessions & 🎄 Holiday cards on /zoom-schedules verified')
 
 
+def check_ft_20261216_01(browser, base_url: str, shot_dir: str = None):
+    """
+    [FT-20261216-01] V2.2.1 2026 Vietnam Legal Standard Bilingual Word (.docx) Contract Generator:
+    - Both Official V2.2.1 (TPL_HDDV_LAK_2026_V22_DPA) & Legacy V1.0 (TPL_HDDV_LAK_2026_BILINGUAL) registered in Vault
+    - Auto-prefill + V2.2.1 fields (Passport Expiry, Email, Phone, Gross/Net, PIT Options A/B/C, Tax Review Guard)
+    - Real browser-side .docx generation (0 DB writes) verified via XML: 0 unmerged {{tags}}, ☑/☐ checkboxes, Annex 01 DPA, V2.2.1 & ERP E-Sign caption
+    - Strict 403 block for lesson_planner (LP001) & student (HV196) + Desktop 1366px / Mobile 390px Zero Overflow-X
+    """
+    import tempfile
+    import zipfile
+    repo_root = Path(__file__).resolve().parent.parent
+    unit_proc = subprocess.run(
+        ['node', '--test', 'scripts/test_contract_word_generator.mjs'],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert unit_proc.returncode == 0, (
+        f'[FT-20261216-01] V2.2.1 Contract unit tests failed:\n{unit_proc.stdout}\n{unit_proc.stderr}'
+    )
+
+    # 1) ADM001 verifies both V2.2.1 default template and V1.0 legacy archive in Vault
+    ctx_adm = browser.new_context(viewport={'width': 1366, 'height': 850})
+    set_english_init(ctx_adm)
+    p_adm = ctx_adm.new_page()
+    try:
+        login_sso(p_adm, base_url, 'ADM001')
+        p_adm.goto(f'{base_url}/contracts-payroll?tab=teacher-contracts', wait_until='domcontentloaded', timeout=45000)
+        p_adm.locator('[data-testid="btn-open-contract-templates"]').wait_for(state='visible', timeout=15000)
+        p_adm.locator('[data-testid="btn-open-contract-templates"]').click()
+        p_adm.locator('[data-testid="contract-template-manager-drawer"]').wait_for(state='visible', timeout=10000)
+        p_adm.locator('[data-testid="template-card-TPL_HDDV_LAK_2026_V22_DPA"]').wait_for(state='visible', timeout=8000)
+        p_adm.locator('[data-testid="template-card-TPL_HDDV_LAK_2026_BILINGUAL"]').wait_for(state='visible', timeout=8000)
+        p_adm.keyboard.press('Escape')
+    finally:
+        ctx_adm.close()
+
+    # 2) ACA404 verifies V2.2.1 Form, Tax Review Guard (blocks submit when unchecked), A/B/C checkboxes & real .docx XML (0 DB writes)
+    ctx_aca = browser.new_context(viewport={'width': 1366, 'height': 850}, accept_downloads=True)
+    set_english_init(ctx_aca)
+    p_aca = ctx_aca.new_page()
+    try:
+        login_sso(p_aca, base_url, 'ACA404')
+        p_aca.goto(f'{base_url}/contracts-payroll?tab=teacher-contracts', wait_until='domcontentloaded', timeout=45000)
+        p_aca.locator('[data-testid="btn-create-contract"]').wait_for(state='visible', timeout=15000)
+        p_aca.locator('[data-testid="btn-create-contract"]').click()
+        p_aca.locator('[data-testid="contract-draft-form-modal"]').wait_for(state='visible', timeout=10000)
+        p_aca.wait_for_timeout(400)
+
+        for tid in (
+            'input-passport-expiry-date',
+            'input-teacher-email',
+            'input-teacher-phone',
+            'radio-tax-opt-a',
+            'radio-tax-opt-b',
+            'radio-tax-opt-c',
+            'chk-tax-review-confirmed',
+        ):
+            assert p_aca.locator(f'[data-testid="{tid}"]').count() >= 1, (
+                f'[FT-20261216-01] Missing V2.2.1 form element: {tid}'
+            )
+
+        # Tax Review Guard: attempting to submit without ticking chk-tax-review-confirmed must stay blocked in form (0 writes)
+        p_aca.locator('[data-testid="btn-submit-contract-director"]').click()
+        p_aca.wait_for_timeout(450)
+        assert p_aca.locator('[data-testid="contract-draft-form-modal"]').is_visible(), (
+            '[FT-20261216-01] Submit to Director must remain blocked when Tax Review checkbox is unchecked!'
+        )
+
+        # Select Option B (5% PIT), fill required in-memory fields for preview .docx download (0 Firestore writes)
+        p_aca.locator('[data-testid="radio-tax-opt-b"]').click()
+        p_aca.wait_for_timeout(250)
+        p_aca.locator('[data-testid="input-bir-2303-no"]').fill('009-887-654-000')
+        if not p_aca.locator('[data-testid="input-passport-no"]').input_value().strip():
+            p_aca.locator('[data-testid="input-passport-no"]').fill('P9283746B')
+        if not p_aca.locator('[data-testid="input-residential-address"]').input_value().strip():
+            p_aca.locator('[data-testid="input-residential-address"]').fill('Cebu City, Philippines')
+
+        # Switch to Tab 2 ('preview') to verify live 2-column bilingual preview & checkboxes
+        p_aca.locator('[data-testid="contract-draft-form-modal"] .ant-tabs-tab[data-node-key="preview"]').click()
+        p_aca.locator('[data-testid="contract-bilingual-preview"]').wait_for(state='visible', timeout=8000)
+        assert p_aca.locator('[data-testid="preview-fee-basis-checkboxes"]').count() >= 1, (
+            '[FT-20261216-01] Missing preview-fee-basis-checkboxes on Tab 2!'
+        )
+        assert p_aca.locator('[data-testid="preview-tax-option-checkboxes"]').count() >= 1, (
+            '[FT-20261216-01] Missing preview-tax-option-checkboxes on Tab 2!'
+        )
+        preview_txt = p_aca.locator('[data-testid="contract-bilingual-preview"]').inner_text()
+        assert 'V2.2.1' in preview_txt and 'ANNEX 01' in preview_txt and '☑' in preview_txt, (
+            '[FT-20261216-01] Live 2-column preview missing V2.2.1, ANNEX 01 DPA, or ☑ checkbox!'
+        )
+        assert_no_overflow(p_aca, 1366, 'FT-20261216-01 ACA404 V2.2.1 Contract Modal Desktop 1366px')
+
+        with p_aca.expect_download(timeout=20000) as dl_info:
+            p_aca.locator('[data-testid="btn-form-preview-docx"]').click()
+        dl = dl_info.value
+        tmp_docx = Path(tempfile.gettempdir()) / 'ft_20261216_01_v221_verify.docx'
+        dl.save_as(str(tmp_docx))
+        try:
+            with zipfile.ZipFile(tmp_docx, 'r') as zf:
+                dxml = zf.read('word/document.xml').decode('utf-8')
+                assert '{{' not in dxml and '}}' not in dxml, '[FT-20261216-01] Unmerged {{tag}} in V2.2.1 .docx!'
+                assert 'V2.2.1' in dxml, '[FT-20261216-01] Missing V2.2.1 header in .docx XML!'
+                assert 'ANNEX 01: CROSS-BORDER PERSONAL DATA PROCESSING AGREEMENT (DPA)' in dxml, (
+                    '[FT-20261216-01] Missing Annex 01 Cross-Border DPA in .docx XML!'
+                )
+                assert '☑' in dxml and '☐' in dxml, '[FT-20261216-01] Missing ☑/☐ checkboxes in .docx XML!'
+                assert 'E-Sign via LAK ERP' in dxml, '[FT-20261216-01] Missing ERP E-Sign caption in .docx XML!'
+        finally:
+            tmp_docx.unlink(missing_ok=True)
+
+        p_aca.set_viewport_size({'width': 390, 'height': 844})
+        p_aca.wait_for_timeout(400)
+        assert_no_overflow(p_aca, 390, 'FT-20261216-01 ACA404 V2.2.1 Contract Modal Mobile 390px')
+        save_shot(p_aca, shot_dir, 'ft_20261216_01_v221_contract_form_mobile_390.png')
+        p_aca.keyboard.press('Escape')
+    finally:
+        ctx_aca.close()
+
+    # 3) LP001 (lesson_planner) & HV196 (student) strictly blocked 403 on /contracts-payroll
+    ctx_403 = browser.new_context(viewport={'width': 390, 'height': 844})
+    set_english_init(ctx_403)
+    p_403 = ctx_403.new_page()
+    try:
+        for blocked_uid in ('LP001', 'HV196'):
+            login_sso(p_403, base_url, blocked_uid)
+            p_403.goto(f'{base_url}/contracts-payroll', wait_until='domcontentloaded', timeout=45000)
+            p_403.locator('[data-testid="error-403-title"]').wait_for(state='visible', timeout=12000)
+            assert_no_overflow(p_403, 390, f'FT-20261216-01 {blocked_uid} 403 Contracts Mobile 390px')
+    finally:
+        ctx_403.close()
+
+    print('  [PASS] FT-20261216-01: V2.2.1 2026 VN Legal Standard Word Contract Generator (Gross/Net & PIT A/B/C ☑/☐, Tax Review Guard, Annex 01 DPA & 7-Role RBAC) verified')
+
+
 def run_master_suite(base_url: str, shot_dir: str = None):
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
@@ -3906,6 +4042,7 @@ def run_master_suite(base_url: str, shot_dir: str = None):
             check_fb_20261214_01(browser, base_url, shot_dir)
             check_fb_20261215_01(browser, base_url, shot_dir)
             check_bg_20261215_01(browser, base_url, shot_dir)
+            check_ft_20261216_01(browser, base_url, shot_dir)
 
         finally:
             browser.close()

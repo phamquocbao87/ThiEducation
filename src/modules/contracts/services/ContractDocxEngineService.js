@@ -138,6 +138,23 @@ export class ContractDocxEngineService extends BaseModuleService {
       partyBSignatureDataUrl: contractRecord?.teacherSignatureDataUrl || '',
     });
 
+    // Normalize ZIP entry timestamps deterministically so bit-for-bit DOCX SHA-256 is 100% reproducible on re-download!
+    const anchorIso =
+      contractRecord?.fullySignedAt ||
+      contractRecord?.teacherSignedAt ||
+      contractRecord?.directorSignedAt ||
+      contractRecord?.signDate ||
+      '2026-01-01T00:00:00.000Z';
+    const parsedAnchor = new Date(anchorIso);
+    const deterministicZipDate = Number.isNaN(parsedAnchor.getTime())
+      ? new Date('2026-01-01T00:00:00.000Z')
+      : parsedAnchor;
+    Object.values(renderedZip.files || {}).forEach((entry) => {
+      if (entry && typeof entry === 'object') {
+        entry.date = deterministicZipDate;
+      }
+    });
+
     const uint8Array = renderedZip.generate({
       type: 'uint8array',
       mimeType: DOCX_MIME_TYPE,

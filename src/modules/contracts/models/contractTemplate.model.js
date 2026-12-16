@@ -24,19 +24,53 @@ export const DEFAULT_PARTY_A_LEGAL_INFO = {
   phone: '0961557696',
 };
 
-export const DEFAULT_OFFICIAL_CONTRACT_TEMPLATE = {
+export const CONTRACT_FEE_BASIS = {
+  GROSS: 'GROSS',
+  NET: 'NET',
+};
+
+export const CONTRACT_TAX_OPTIONS = {
+  OPTION_A_DTA_0: 'OPTION_A_DTA_0',
+  OPTION_B_BIR_5: 'OPTION_B_BIR_5',
+  OPTION_C_PIT_20: 'OPTION_C_PIT_20',
+};
+
+export const LEGACY_V1_CONTRACT_TEMPLATE = {
   id: 'TPL_HDDV_LAK_2026_BILINGUAL',
-  code: 'HDDV-LAK-2026-BI',
-  name: 'Hợp đồng Dịch vụ Giảng dạy Trực tuyến Song ngữ (Luật TNCN 109/2025/QH15)',
-  nameEn: 'Bilingual Online Teaching Service Agreement (PIT Law 109/2025/QH15)',
+  code: 'HDDV-LAK-2026-V1',
+  name: 'Mẫu V1.0 (Lưu trữ lịch sử) — Hợp đồng Giảng dạy Song ngữ 5 Điều',
+  nameEn: 'Legacy V1.0 Archive — 5-Article Bilingual Teaching Agreement',
   contractType: 'ALL',
   languageMode: 'VI-EN',
   staticPublicUrl: '/templates/Hop_Dong_Dich_Vu_Giang_Day_Song_Ngu_LAK_Education.template.docx',
   fileName: 'Hop_Dong_Dich_Vu_Giang_Day_Song_Ngu_LAK_Education.template.docx',
-  isBuiltInDefault: true,
+  isBuiltInDefault: false,
+  isBuiltInSystem: true,
   isActive: true,
   version: '1.0',
 };
+
+export const DEFAULT_OFFICIAL_CONTRACT_TEMPLATE = {
+  id: 'TPL_HDDV_LAK_2026_V22_DPA',
+  code: 'HDDV-LAK-2026-V22',
+  name: 'Hợp đồng Dịch vụ Giảng dạy Online Song ngữ Chuẩn Luật VN 2026 (V2.2.1 + Phụ lục DPA)',
+  nameEn: 'Bilingual Online Teaching Service Agreement — 2026 VN Law Standard (V2.2.1 + DPA Annex)',
+  contractType: 'ALL',
+  languageMode: 'VI-EN',
+  staticPublicUrl:
+    '/templates/Hop_Dong_Dich_Vu_Giang_Day_Online_Chuan_Luat_VN_2026_V2.2.template.docx',
+  fileName:
+    'Hop_Dong_Dich_Vu_Giang_Day_Online_Chuan_Luat_VN_2026_V2.2.template.docx',
+  isBuiltInDefault: true,
+  isBuiltInSystem: true,
+  isActive: true,
+  version: '2.2.1',
+};
+
+export const BUILT_IN_CONTRACT_TEMPLATES = [
+  DEFAULT_OFFICIAL_CONTRACT_TEMPLATE,
+  LEGACY_V1_CONTRACT_TEMPLATE,
+];
 
 export const LAK_CONTRACT_MERGE_TAGS = [
   { tag: 'contract_no', group: 'contract', labelVi: 'Số Hợp đồng (001/2026/HĐDV-LAK)', labelEn: 'Contract No.' },
@@ -44,25 +78,44 @@ export const LAK_CONTRACT_MERGE_TAGS = [
   { tag: 'sign_month', group: 'contract', labelVi: 'Tháng ký (MM)', labelEn: 'Signing Month (MM)' },
   { tag: 'sign_year', group: 'contract', labelVi: 'Năm ký (YYYY)', labelEn: 'Signing Year (YYYY)' },
   { tag: 'sign_date_en', group: 'contract', labelVi: 'Ngày ký tiếng Anh (December 10, 2026)', labelEn: 'Signing Date (English)' },
+  { tag: 'start_date_vi', group: 'contract', labelVi: 'Ngày bắt đầu hiệu lực (VI)', labelEn: 'Effective Start Date (VI)' },
+  { tag: 'start_date_en', group: 'contract', labelVi: 'Ngày bắt đầu hiệu lực (EN)', labelEn: 'Effective Start Date (EN)' },
+  { tag: 'end_date_vi', group: 'contract', labelVi: 'Ngày kết thúc hiệu lực (VI)', labelEn: 'Effective End Date (VI)' },
+  { tag: 'end_date_en', group: 'contract', labelVi: 'Ngày kết thúc hiệu lực (EN)', labelEn: 'Effective End Date (EN)' },
   { tag: 'party_a_rep_vi', group: 'party_a', labelVi: 'Đại diện Bên A (VI)', labelEn: 'Party A Representative (VI)' },
   { tag: 'party_a_rep_en', group: 'party_a', labelVi: 'Đại diện Bên A (EN)', labelEn: 'Party A Representative (EN)' },
   { tag: 'party_a_rep_sign_name', group: 'party_a', labelVi: 'Tên ký Bên A', labelEn: 'Party A Signatory Name' },
   { tag: 'teacher_full_name', group: 'teacher', labelVi: 'Họ và tên pháp lý Giáo viên', labelEn: 'Teacher Legal Full Name' },
+  { tag: 'teacher_teaching_name', group: 'teacher', labelVi: 'Tên giảng dạy (Teacher Maj)', labelEn: 'Teaching Display Name' },
+  { tag: 'teacher_code', group: 'teacher', labelVi: 'Mã Giáo viên (GV952)', labelEn: 'Teacher ID Code' },
   { tag: 'nationality_vi', group: 'teacher', labelVi: 'Quốc tịch (VI)', labelEn: 'Nationality (VI)' },
   { tag: 'nationality_en', group: 'teacher', labelVi: 'Quốc tịch (EN)', labelEn: 'Nationality (EN)' },
   { tag: 'passport_no', group: 'teacher', labelVi: 'Số Hộ chiếu / Định danh', labelEn: 'Passport / ID No.' },
   { tag: 'passport_issue_date_vi', group: 'teacher', labelVi: 'Ngày cấp Hộ chiếu (VI)', labelEn: 'Passport Issue Date (VI)' },
   { tag: 'passport_issue_date_en', group: 'teacher', labelVi: 'Ngày cấp Hộ chiếu (EN)', labelEn: 'Passport Issue Date (EN)' },
-  { tag: 'bir_2303_no_vi', group: 'tax_bank', labelVi: 'Mã BIR Form 2303 (VI)', labelEn: 'BIR Form 2303 No. (VI)' },
-  { tag: 'bir_2303_no_en', group: 'tax_bank', labelVi: 'Mã BIR Form 2303 (EN)', labelEn: 'BIR Form 2303 No. (EN)' },
+  { tag: 'passport_expiry_date_vi', group: 'teacher', labelVi: 'Ngày hết hạn Hộ chiếu (VI)', labelEn: 'Passport Expiry Date (VI)' },
+  { tag: 'passport_expiry_date_en', group: 'teacher', labelVi: 'Ngày hết hạn Hộ chiếu (EN)', labelEn: 'Passport Expiry Date (EN)' },
+  { tag: 'bir_2303_no_vi', group: 'tax_bank', labelVi: 'Mã TIN / BIR Form 2303 (VI)', labelEn: 'TIN / BIR Form 2303 No. (VI)' },
+  { tag: 'bir_2303_no_en', group: 'tax_bank', labelVi: 'Mã TIN / BIR Form 2303 (EN)', labelEn: 'TIN / BIR Form 2303 No. (EN)' },
   { tag: 'residential_address', group: 'teacher', labelVi: 'Địa chỉ cư trú nước sở tại', labelEn: 'Residential Address' },
   { tag: 'teaching_certificate', group: 'teacher', labelVi: 'Chứng chỉ giảng dạy (TESOL/TEFL)', labelEn: 'Teaching Certificate' },
+  { tag: 'teacher_email', group: 'teacher', labelVi: 'Email chính thức Giáo viên', labelEn: 'Official Teacher Email' },
+  { tag: 'teacher_phone', group: 'teacher', labelVi: 'Điện thoại Giáo viên', labelEn: 'Teacher Phone Number' },
   { tag: 'bank_account_holder', group: 'tax_bank', labelVi: 'Chủ tài khoản nhận thù lao', labelEn: 'Bank Account Holder' },
   { tag: 'bank_account_no', group: 'tax_bank', labelVi: 'Số tài khoản ngân hàng', labelEn: 'Bank Account Number' },
-  { tag: 'bank_name', group: 'tax_bank', labelVi: 'Tên Ngân hàng', labelEn: 'Bank Name' },
+  { tag: 'bank_name', group: 'tax_bank', labelVi: 'Tên Ngân hàng & Chi nhánh', labelEn: 'Bank Name & Branch' },
   { tag: 'bank_swift_code', group: 'tax_bank', labelVi: 'Mã SWIFT/BIC', labelEn: 'SWIFT/BIC Code' },
-  { tag: 'hourly_rate_vnd', group: 'compensation', labelVi: 'Đơn giá Gross / giờ (VNĐ)', labelEn: 'Hourly Gross Rate (VND)' },
+  { tag: 'hourly_rate_vnd', group: 'compensation', labelVi: 'Đơn giá / giờ (VNĐ)', labelEn: 'Hourly Rate (VND)' },
   { tag: 'hourly_rate_usd', group: 'compensation', labelVi: 'Đơn giá tương đương / giờ (USD)', labelEn: 'Equivalent Hourly Rate (USD)' },
+  { tag: 'session_hours', group: 'compensation', labelVi: 'Số giờ / buổi', labelEn: 'Hours per Session' },
+  { tag: 'session_rate_vnd', group: 'compensation', labelVi: 'Đơn giá / buổi (VNĐ)', labelEn: 'Session Rate (VND)' },
+  { tag: 'chk_fee_gross', group: 'compensation', labelVi: 'Dấu tick Đơn giá GROSS', labelEn: 'Checkbox GROSS Basis' },
+  { tag: 'chk_fee_net', group: 'compensation', labelVi: 'Dấu tick Đơn giá NET', labelEn: 'Checkbox NET Basis' },
+  { tag: 'chk_tax_opt_a', group: 'tax_bank', labelVi: 'Dấu tick Phương án A (0% DTA)', labelEn: 'Checkbox Tax Option A (0% DTA)' },
+  { tag: 'chk_tax_opt_b', group: 'tax_bank', labelVi: 'Dấu tick Phương án B (5% BIR 2303)', labelEn: 'Checkbox Tax Option B (5% BIR)' },
+  { tag: 'chk_tax_opt_c', group: 'tax_bank', labelVi: 'Dấu tick Phương án C (20% TNCN)', labelEn: 'Checkbox Tax Option C (20% PIT)' },
+  { tag: 'withholding_tax_rate', group: 'tax_bank', labelVi: 'Thuế suất TNCN (%)', labelEn: 'PIT Rate (%)' },
+  { tag: 'net_payout_rate', group: 'tax_bank', labelVi: 'Tỷ lệ thực nhận (%)', labelEn: 'Net Payout Ratio (%)' },
   { tag: 'term_months', group: 'contract', labelVi: 'Thời hạn hợp đồng (tháng)', labelEn: 'Contract Term (Months)' },
   { tag: 'teacher_signature_name', group: 'signature', labelVi: 'Họ tên ký Bên B (IN HOA)', labelEn: 'Party B Signatory Name' },
   { tag: 'party_a_signature_slot', group: 'signature', labelVi: 'Vị trí ảnh chữ ký Bên A', labelEn: 'Party A Signature Image Slot' },
@@ -254,7 +307,59 @@ export function generateNextOfficialContractNo(existingContracts = [], yearInput
   return formatContractSeqNumber(maxSeq + 1, year);
 }
 
-export function resolveWithholdingTaxRate(hasBir2303, birForm2303No = '', customTaxRate = null) {
+export function resolveFeeBasisFromContract(contract = {}) {
+  const raw = String(contract?.feeBasis || '').trim().toUpperCase();
+  return raw === CONTRACT_FEE_BASIS.NET ? CONTRACT_FEE_BASIS.NET : CONTRACT_FEE_BASIS.GROSS;
+}
+
+export function resolveTaxOptionFromContract(contract = {}) {
+  const rawOpt = String(contract?.taxOption || '').trim().toUpperCase();
+  if (
+    rawOpt === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0 ||
+    rawOpt === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5 ||
+    rawOpt === CONTRACT_TAX_OPTIONS.OPTION_C_PIT_20
+  ) {
+    return rawOpt;
+  }
+  const rateNum =
+    contract?.withholdingTaxRate !== undefined &&
+    contract?.withholdingTaxRate !== null &&
+    contract?.withholdingTaxRate !== ''
+      ? Number(contract.withholdingTaxRate)
+      : null;
+  if (rateNum === 0 && (contract?.hasDtaExemption || sanitizeXmlSafeText(contract?.corReferenceNo || ''))) {
+    return CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0;
+  }
+  const cleanBir = sanitizeXmlSafeText(contract?.birForm2303No || '');
+  const hasBir =
+    Boolean(contract?.hasBir2303) ||
+    (Boolean(cleanBir) && !['không có', 'khong co', 'n/a', 'none', '-'].includes(cleanBir.toLowerCase()));
+  if (hasBir || rateNum === 5) {
+    return CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5;
+  }
+  return CONTRACT_TAX_OPTIONS.OPTION_C_PIT_20;
+}
+
+export function resolveLegalNationalityAdjectiveEn(rawEn = '', templateId = '') {
+  const clean = sanitizeXmlSafeText(rawEn);
+  if (!clean) return 'Filipino';
+  if (templateId === LEGACY_V1_CONTRACT_TEMPLATE.id) {
+    return clean;
+  }
+  const lower = clean.toLowerCase();
+  if (['philippines', 'phillippines', 'philippine', 'filipino'].includes(lower)) return 'Filipino';
+  if (['vietnam', 'việt nam', 'vietnamese'].includes(lower)) return 'Vietnamese';
+  if (['united states', 'usa', 'us', 'american'].includes(lower)) return 'American';
+  if (['united kingdom', 'uk', 'british'].includes(lower)) return 'British';
+  if (['australia', 'australian'].includes(lower)) return 'Australian';
+  return clean;
+}
+
+export function resolveWithholdingTaxRate(hasBir2303, birForm2303No = '', customTaxRate = null, taxOption = '') {
+  const normOpt = String(taxOption || '').trim().toUpperCase();
+  if (normOpt === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0) return 0;
+  if (normOpt === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5) return 5;
+  if (normOpt === CONTRACT_TAX_OPTIONS.OPTION_C_PIT_20) return 20;
   if (customTaxRate !== null && customTaxRate !== undefined && customTaxRate !== '') {
     const num = Number(customTaxRate);
     if (Number.isFinite(num)) {
@@ -366,6 +471,19 @@ export function prefillContractFormFromTeacher(
       (rawBirNo && !['không có', 'n/a', 'none'].includes(rawBirNo.toLowerCase()))
   );
 
+  const rawCorNo = sanitizeXmlSafeText(
+    previousContract?.corReferenceNo || teacherUser?.corReferenceNo || ''
+  );
+  const inferredTaxOption = resolveTaxOptionFromContract({
+    taxOption: previousContract?.taxOption || teacherUser?.taxOption,
+    withholdingTaxRate: previousContract?.withholdingTaxRate,
+    hasDtaExemption: previousContract?.hasDtaExemption || teacherUser?.hasDtaExemption,
+    corReferenceNo: rawCorNo,
+    hasBir2303,
+    birForm2303No: rawBirNo,
+  });
+  const inferredFeeBasis = resolveFeeBasisFromContract(previousContract || teacherUser);
+
   return {
     templateId: previousContract?.templateId || DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id,
     contractNo: generateNextOfficialContractNo(existingContracts, signYear),
@@ -377,7 +495,12 @@ export function prefillContractFormFromTeacher(
     teacherId: teacherUser?.id || teacherUser?.code || '',
     teacherName: sanitizeXmlSafeText(teacherUser?.name || ''),
     teacherEnglishName: sanitizeXmlSafeText(teacherUser?.englishName || teacherUser?.name || ''),
-    teacherEmail: sanitizeXmlSafeText(teacherUser?.email || ''),
+    teacherEmail: sanitizeXmlSafeText(
+      previousContract?.teacherEmail || teacherUser?.email || ''
+    ),
+    teacherPhone: sanitizeXmlSafeText(
+      previousContract?.teacherPhone || teacherUser?.phoneNumber || teacherUser?.phone || ''
+    ),
     teacherFullName: legalFullName,
     nationalityVi: nat.vi,
     nationalityEn: nat.en,
@@ -387,9 +510,22 @@ export function prefillContractFormFromTeacher(
     passportIssueDate: toIsoYmd(
       teacherUser?.passportIssueDate || previousContract?.passportIssueDate || ''
     ),
-    hasBir2303,
-    birForm2303No: hasBir2303 ? rawBirNo : '',
-    withholdingTaxRate: resolveWithholdingTaxRate(hasBir2303, rawBirNo, previousContract?.withholdingTaxRate),
+    passportExpiryDate: toIsoYmd(
+      teacherUser?.passportExpiryDate || previousContract?.passportExpiryDate || ''
+    ),
+    feeBasis: inferredFeeBasis,
+    taxOption: inferredTaxOption,
+    taxReviewConfirmed: Boolean(previousContract?.taxReviewConfirmed),
+    corReferenceNo: rawCorNo,
+    hasBir2303: inferredTaxOption === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5 || hasBir2303,
+    birForm2303No:
+      inferredTaxOption === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5 || hasBir2303 ? rawBirNo : '',
+    withholdingTaxRate: resolveWithholdingTaxRate(
+      hasBir2303,
+      rawBirNo,
+      previousContract?.withholdingTaxRate,
+      inferredTaxOption
+    ),
     residentialAddress: joinedAddress,
     teachingCertificate: sanitizeXmlSafeText(
       teacherUser?.certificate || previousContract?.teachingCertificate || 'TESOL 120h'
@@ -498,11 +634,36 @@ export function validateContractForDirectorSubmission(
     }
   }
 
-  if (Boolean(values?.hasBir2303) && !sanitizeXmlSafeText(values?.birForm2303No || '')) {
+  const activeTaxOpt = resolveTaxOptionFromContract(values);
+  if (
+    activeTaxOpt === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0 &&
+    !sanitizeXmlSafeText(values?.corReferenceNo || '')
+  ) {
     errors.push(
       isEnglish
-        ? 'Please enter BIR Form 2303 Registration Number (or switch to No BIR 2303 - 20% PIT)'
-        : 'Vui lòng nhập mã số BIR Form 2303 (hoặc chuyển sang Không có BIR Form 2303 - Thuế 20%)'
+        ? 'Please enter Certificate of Residency / TIN reference for Option A (0% DTA)'
+        : 'Vui lòng nhập Mã tham chiếu Certificate of Residency / TIN cho Phương án A (0% DTA)'
+    );
+  }
+
+  if (
+    (activeTaxOpt === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5 || Boolean(values?.hasBir2303)) &&
+    !sanitizeXmlSafeText(values?.birForm2303No || '')
+  ) {
+    errors.push(
+      isEnglish
+        ? 'Please enter BIR Form 2303 Registration Number (or switch to Option C - 20% PIT)'
+        : 'Vui lòng nhập mã số BIR Form 2303 (hoặc chuyển sang Phương án C - Thuế 20%)'
+    );
+  }
+
+  const cleanSignIso = toIsoYmd(values?.signDate || '');
+  const cleanExpIso = toIsoYmd(values?.passportExpiryDate || '');
+  if (cleanSignIso && cleanExpIso && cleanExpIso <= cleanSignIso) {
+    errors.push(
+      isEnglish
+        ? 'Passport Expiry Date must be later than the Signing Date'
+        : 'Ngày hết hạn Hộ chiếu phải lớn hơn Ngày ký hợp đồng'
     );
   }
 
@@ -512,15 +673,56 @@ export function validateContractForDirectorSubmission(
   };
 }
 
+/**
+ * Tính toán chuẩn Bảng lương Giáo viên theo cả 2 cơ chế GROSS và NET (Gross-up) × Thuế suất (0%, 5%, 20%...)
+ */
+export function computePayrollTaxAndPayout({
+  baseAmount = 0,
+  pitRate = null,
+  feeBasis = CONTRACT_FEE_BASIS.GROSS,
+} = {}) {
+  const safeBase = Math.max(0, Math.round(Number(baseAmount) || 0));
+  const normBasis =
+    String(feeBasis || '').trim().toUpperCase() === CONTRACT_FEE_BASIS.NET
+      ? CONTRACT_FEE_BASIS.NET
+      : CONTRACT_FEE_BASIS.GROSS;
+  const hasRate = pitRate !== null && pitRate !== undefined && pitRate !== '';
+  const rateNum = hasRate ? Math.max(0, Math.min(99, Number(pitRate) || 0)) : 0;
+
+  if (normBasis === CONTRACT_FEE_BASIS.NET) {
+    const grossTaxableIncome =
+      rateNum > 0 ? Math.round(safeBase / (1 - rateNum / 100)) : safeBase;
+    const pitAmount = Math.max(0, grossTaxableIncome - safeBase);
+    return {
+      feeBasis: CONTRACT_FEE_BASIS.NET,
+      pitRate: hasRate ? rateNum : null,
+      grossTaxableIncome,
+      pitAmount,
+      netAfterTaxPayout: safeBase,
+      companyTotalOutlayBeforeVat: grossTaxableIncome,
+    };
+  }
+
+  const pitAmount = rateNum > 0 ? Math.round((safeBase * rateNum) / 100) : 0;
+  return {
+    feeBasis: CONTRACT_FEE_BASIS.GROSS,
+    pitRate: hasRate ? rateNum : null,
+    grossTaxableIncome: safeBase,
+    pitAmount,
+    netAfterTaxPayout: Math.max(0, safeBase - pitAmount),
+    companyTotalOutlayBeforeVat: safeBase,
+  };
+}
+
 export function formatSignedTimestampLabel(isoTimestamp, signerRoleLabel = '') {
   if (!isoTimestamp) return '';
   const d = new Date(isoTimestamp);
   if (Number.isNaN(d.getTime())) return '';
   const pad = (n) => String(n).padStart(2, '0');
-  const dmyHm = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const dmyHm = `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
   return signerRoleLabel
-    ? `Digitally Signed (${signerRoleLabel}): ${dmyHm}`
-    : `Digitally Signed: ${dmyHm}`;
+    ? `E-Signed via LAK ERP (${signerRoleLabel}): ${dmyHm}`
+    : `E-Signed via LAK ERP: ${dmyHm}`;
 }
 
 /**
@@ -533,16 +735,48 @@ export function buildBilingualContractMergeContext(contract = {}) {
     month: 1,
     year: new Date().getFullYear(),
   };
+  const termMonthsNum = Math.max(1, Number(contract.termMonths || 12));
+  const startDateSource = toIsoYmd(contract.startDate || signDateSource) || signDateSource;
+  const endDateSource =
+    toIsoYmd(contract.endDate) || computeContractEndDate(startDateSource, termMonthsNum);
 
+  const tplId = contract.templateId || DEFAULT_OFFICIAL_CONTRACT_TEMPLATE.id;
   const nat = mapNationalityBilingual(contract.nationalityVi || contract.nationality || 'Philippines');
   const nationalityVi = sanitizeXmlSafeText(contract.nationalityVi || nat.vi);
-  const nationalityEn = sanitizeXmlSafeText(contract.nationalityEn || nat.en);
+  const nationalityEn = resolveLegalNationalityAdjectiveEn(
+    contract.nationalityEn || nat.en,
+    tplId
+  );
 
+  const feeBasis = resolveFeeBasisFromContract(contract);
+  const taxOption = resolveTaxOptionFromContract(contract);
   const rawBir = sanitizeXmlSafeText(contract.birForm2303No || '');
-  const hasBir = Boolean(contract.hasBir2303) && Boolean(rawBir);
+  const rawCor = sanitizeXmlSafeText(contract.corReferenceNo || '');
+  const hasBir =
+    taxOption === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5
+      ? Boolean(rawBir)
+      : Boolean(contract.hasBir2303) && Boolean(rawBir);
 
+  let birDisplayVi = 'Không có';
+  let birDisplayEn = tplId === LEGACY_V1_CONTRACT_TEMPLATE.id ? 'N/A' : 'None';
+  if (taxOption === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0) {
+    birDisplayVi = rawCor
+      ? `COR / TIN: ${rawCor}${rawBir ? ` • BIR 2303: ${rawBir}` : ''}`
+      : rawBir || 'Áp dụng Điều 14 Hiệp định DTA';
+    birDisplayEn = rawCor
+      ? `COR / TIN: ${rawCor}${rawBir ? ` • BIR 2303: ${rawBir}` : ''}`
+      : rawBir || 'DTA Art. 14 Tax Resident';
+  } else if (hasBir) {
+    birDisplayVi = rawBir;
+    birDisplayEn = rawBir;
+  }
+
+  const sessionHours = Number(contract.sessionHours || DEFAULT_SESSION_HOURS);
   const hourlyVnd = Number(
-    contract.hourlyRateVnd || (Number(contract.ratePerSession || 450000) / DEFAULT_SESSION_HOURS)
+    contract.hourlyRateVnd || (Number(contract.ratePerSession || 450000) / sessionHours)
+  );
+  const sessionRateVnd = Math.round(
+    Number(contract.ratePerSession || hourlyVnd * sessionHours)
   );
   const usdRate = Number(contract.usdExchangeRate || DEFAULT_USD_EXCHANGE_RATE);
   const hourlyUsd = Number(
@@ -550,8 +784,19 @@ export function buildBilingualContractMergeContext(contract = {}) {
   );
 
   const legalFullName = sanitizeXmlSafeText(contract.teacherFullName || contract.teacherName || '');
+  const teachingName = sanitizeXmlSafeText(
+    contract.teacherEnglishName || contract.teacherName || legalFullName || 'Teacher'
+  );
+  const teacherCode = sanitizeXmlSafeText(contract.teacherId || 'GV');
   const signUpperName = sanitizeXmlSafeText(
     contract.teacherSignatureName || toUpperAsciiName(legalFullName)
+  );
+
+  const resolvedTaxRate = resolveWithholdingTaxRate(
+    hasBir,
+    rawBir,
+    contract.withholdingTaxRate,
+    taxOption
   );
 
   const hasDirectorSig = Boolean(contract.directorSignatureDataUrl);
@@ -563,30 +808,47 @@ export function buildBilingualContractMergeContext(contract = {}) {
     sign_month: String(signParts.month).padStart(2, '0'),
     sign_year: String(signParts.year),
     sign_date_en: formatDateEnLong(signDateSource),
+    start_date_vi: formatDateViDmy(startDateSource) || '—',
+    start_date_en: formatDateEnLong(startDateSource) || '—',
+    end_date_vi: formatDateViDmy(endDateSource) || '—',
+    end_date_en: formatDateEnLong(endDateSource) || '—',
     party_a_rep_vi: sanitizeXmlSafeText(contract.partyARepVi || DEFAULT_PARTY_A_LEGAL_INFO.repVi),
     party_a_rep_en: sanitizeXmlSafeText(contract.partyARepEn || DEFAULT_PARTY_A_LEGAL_INFO.repEn),
     party_a_rep_sign_name: sanitizeXmlSafeText(
       contract.partyARepSignName || DEFAULT_PARTY_A_LEGAL_INFO.repSignName
     ),
     teacher_full_name: legalFullName,
+    teacher_teaching_name: teachingName,
+    teacher_code: teacherCode,
     nationality_vi: nationalityVi,
     nationality_en: nationalityEn,
     passport_no: sanitizeXmlSafeText(contract.passportNo || ''),
     passport_issue_date_vi: formatDateViDmy(contract.passportIssueDate) || '—',
     passport_issue_date_en: formatDateEnLong(contract.passportIssueDate) || '—',
-    bir_2303_no_vi: hasBir ? rawBir : 'Không có',
-    bir_2303_no_en: hasBir ? rawBir : 'N/A',
-    withholding_tax_rate: String(resolveWithholdingTaxRate(hasBir, rawBir, contract.withholdingTaxRate)),
-    net_payout_rate: String(Math.max(0, 100 - resolveWithholdingTaxRate(hasBir, rawBir, contract.withholdingTaxRate))),
+    passport_expiry_date_vi: formatDateViDmy(contract.passportExpiryDate) || '—',
+    passport_expiry_date_en: formatDateEnLong(contract.passportExpiryDate) || '—',
+    bir_2303_no_vi: birDisplayVi,
+    bir_2303_no_en: birDisplayEn,
+    withholding_tax_rate: String(resolvedTaxRate),
+    net_payout_rate: String(Math.max(0, 100 - resolvedTaxRate)),
     residential_address: sanitizeXmlSafeText(contract.residentialAddress || ''),
     teaching_certificate: sanitizeXmlSafeText(contract.teachingCertificate || 'TESOL'),
+    teacher_email: sanitizeXmlSafeText(contract.teacherEmail || '—'),
+    teacher_phone: sanitizeXmlSafeText(contract.teacherPhone || '—'),
     bank_account_holder: sanitizeXmlSafeText(contract.bankAccountHolder || signUpperName),
     bank_account_no: sanitizeXmlSafeText(contract.bankAccountNo || ''),
     bank_name: sanitizeXmlSafeText(contract.bankName || ''),
     bank_swift_code: sanitizeXmlSafeText(contract.bankSwiftCode || '').toUpperCase(),
     hourly_rate_vnd: formatNumberWithCommas(hourlyVnd, 0),
     hourly_rate_usd: formatNumberWithCommas(hourlyUsd, 2),
-    term_months: String(Number(contract.termMonths || 12)),
+    session_hours: String(sessionHours),
+    session_rate_vnd: formatNumberWithCommas(sessionRateVnd, 0),
+    chk_fee_gross: feeBasis === CONTRACT_FEE_BASIS.GROSS ? '☑' : '☐',
+    chk_fee_net: feeBasis === CONTRACT_FEE_BASIS.NET ? '☑' : '☐',
+    chk_tax_opt_a: taxOption === CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0 ? '☑' : '☐',
+    chk_tax_opt_b: taxOption === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5 ? '☑' : '☐',
+    chk_tax_opt_c: taxOption === CONTRACT_TAX_OPTIONS.OPTION_C_PIT_20 ? '☑' : '☐',
+    term_months: String(termMonthsNum),
     teacher_signature_name: signUpperName,
     party_a_signature_slot: hasDirectorSig ? SIG_ANCHOR_PARTY_A : '',
     party_b_signature_slot: hasTeacherSig ? SIG_ANCHOR_PARTY_B : '',
@@ -678,8 +940,14 @@ export function buildCanonicalContractIntegrityString(contract = {}) {
     contractNo: contract.contractNo || '',
     teacherId: contract.teacherId || '',
     teacherFullName: contract.teacherFullName || '',
+    teacherEmail: contract.teacherEmail || '',
+    teacherPhone: contract.teacherPhone || '',
     passportNo: contract.passportNo || '',
     passportIssueDate: contract.passportIssueDate || '',
+    passportExpiryDate: contract.passportExpiryDate || '',
+    feeBasis: resolveFeeBasisFromContract(contract),
+    taxOption: resolveTaxOptionFromContract(contract),
+    corReferenceNo: contract.corReferenceNo || '',
     hasBir2303: Boolean(contract.hasBir2303),
     birForm2303No: contract.birForm2303No || '',
     withholdingTaxRate:

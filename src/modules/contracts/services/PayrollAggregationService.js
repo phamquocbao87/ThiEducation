@@ -2,6 +2,10 @@ import { BaseModuleService } from '../../../shared/services/BaseModuleService.js
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase.js';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { CONTRACT_SOURCE, PAYROLL_STATUS } from '../models/contracts.model.js';
+import {
+  computePayrollTaxAndPayout,
+  CONTRACT_FEE_BASIS,
+} from '../models/contractTemplate.model.js';
 
 /**
  * PayrollAggregationService — Dedicated Sub-Feature Service (1 Sub-Feature = 1 Class)
@@ -207,11 +211,13 @@ export class PayrollAggregationService extends BaseModuleService {
         stored?.withholdingTaxRate ??
         contract?.withholdingTaxRate ??
         null;
-      const pitAmount =
-        pitRate != null && Number(pitRate) > 0
-          ? Math.round((Math.max(0, totalSalary) * Number(pitRate)) / 100)
-          : 0;
-      const netAfterTaxPayout = Math.max(0, totalSalary - pitAmount);
+      const feeBasis =
+        stored?.feeBasis || contract?.feeBasis || CONTRACT_FEE_BASIS.GROSS;
+      const taxCalc = computePayrollTaxAndPayout({
+        baseAmount: totalSalary,
+        pitRate,
+        feeBasis,
+      });
 
       result.push({
         id: stored?.id || `PAY-${tid}-${safeMonthCode}`,
@@ -227,9 +233,12 @@ export class PayrollAggregationService extends BaseModuleService {
         bonus,
         deduction,
         totalSalary,
-        withholdingTaxRate: pitRate != null ? Number(pitRate) : null,
-        withholdingTaxAmount: pitAmount,
-        netAfterTaxPayout,
+        feeBasis: taxCalc.feeBasis,
+        grossTaxableIncome: taxCalc.grossTaxableIncome,
+        companyTotalOutlayBeforeVat: taxCalc.companyTotalOutlayBeforeVat,
+        withholdingTaxRate: taxCalc.pitRate,
+        withholdingTaxAmount: taxCalc.pitAmount,
+        netAfterTaxPayout: taxCalc.netAfterTaxPayout,
         hasBir2303: Boolean(stored?.hasBir2303 ?? contract?.hasBir2303 ?? teacher?.hasBir2303),
         birForm2303No: stored?.birForm2303No || contract?.birForm2303No || teacher?.birForm2303No || '',
         bankName: stored?.bankName || contract?.bankName || teacher?.bankName || '',

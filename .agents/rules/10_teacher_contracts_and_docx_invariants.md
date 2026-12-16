@@ -14,8 +14,11 @@
    - Luôn giữ song song 2 đơn vị tiền tệ trên Form (quy đổi 2 chiều `VNĐ <-> USD`), bản xem trước 2 cột và file Word xuất ra: cột Việt `{{hourly_rate_vnd}} VNĐ (tương đương {{hourly_rate_usd}} USD)`, cột Anh `{{hourly_rate_vnd}} VND (equivalent to {{hourly_rate_usd}} USD)`.
 2. **Chuẩn Hóa Trường `users.hourlyRate` Legacy (Chống Nhân Đôi `200%` Bảng Lương):**
    - Trong dữ liệu `users` hiện hữu (`GV830`, `GV952`...), `users.hourlyRate` (`450,000` / `667,000`) là **đơn giá 1 buổi dạy 2 giờ (`ratePerSession`)**. Bắt buộc chuẩn hóa qua `normalizeHourlyAndSessionRatesFromProfile` khi tự đổ form.
-3. **Bảo Toàn Kỳ Lương Lịch Sử & Thuế TNCN Theo `BIR Form 2303`:**
-   - `PayrollAggregationService` chỉ áp dụng hợp đồng `FULLY_SIGNED` / `Active` khớp đúng khoảng `[startMonth, endMonth]` để không sai lệch các kỳ lương lịch sử; tự động tính thuế `5%` (`BIR Form 2303`) hoặc `20%` kèm `SWIFT` trên `PaySlipModal`.
+3. **Bảo Toàn Kỳ Lương Lịch Sử & Thuế TNCN Giáo Viên Nước Ngoài:**
+   - `PayrollAggregationService` chỉ áp dụng hợp đồng `FULLY_SIGNED` / `Active` khớp đúng khoảng `[startMonth, endMonth]` để không sai lệch các kỳ lương lịch sử.
+   - Cấm tự động quyết định thuế bằng logic `BIR Form 2303 => 5%` hoặc `không có BIR Form 2303 => 20%`. `BIR Form 2303` không phải chứng nhận cư trú thuế để hưởng Hiệp định tránh đánh thuế hai lần (DTA).
+   - Với giáo viên nước ngoài dạy hoàn toàn ngoài Việt Nam, `PaySlipModal` chỉ được hiển thị/xử lý thuế theo `taxTreatment` đã được Finance/Legal duyệt, kèm chứng cứ cư trú thuế và đánh giá DTA. Thuế suất 20% cho tiền lương, tiền công không phải fallback mặc định khi công việc không được thực hiện tại Việt Nam.
+   - Trước khi di trú dữ liệu hay sửa luồng tính lương, đọc và tuân theo `docs/research/REMOTE_FOREIGN_TEACHER_SERVICE_CONTRACT_LEGAL_REVIEW_20261215.md`; rà soát riêng các khoản chi trả lịch sử cùng Finance/Legal.
 
 ## 3. Chuẩn Kỹ Thuật OpenXML Word (`.docx`) Không Lỗi Trên MS Word Desktop (`BG-20261211-02`)
 1. **Bảo Toàn Namespace `mc:Ignorable`:** Khi sửa `.template.docx` bằng script, cấm dùng `xml.etree.ElementTree.write()` thuần làm rớt `xmlns:w14/w15/wp14...`. Mọi test xuất `.docx` phải parse xác thực toàn bộ `.xml`/`.rels` bên trong zip.

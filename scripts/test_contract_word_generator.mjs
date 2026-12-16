@@ -8,10 +8,13 @@ import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 
 import {
+  CONTRACT_FEE_BASIS,
+  CONTRACT_TAX_OPTIONS,
   SIG_ANCHOR_PARTY_A,
   SIG_ANCHOR_PARTY_B,
   buildBilingualContractMergeContext,
   buildCanonicalContractIntegrityString,
+  computePayrollTaxAndPayout,
   convertUsdToVnd,
   convertVndToUsd,
   extractPlaceholdersFromXmlText,
@@ -296,4 +299,161 @@ test('4. Inline <w:t> anchor splitting + non-PNG rejection + canonical hash cove
   const s3 = buildCanonicalContractIntegrityString({ ...baseRec, customMergeValues: { x: '2' } });
   assert.notEqual(s1, s2);
   assert.notEqual(s1, s3);
+});
+
+const V22_TEMPLATE_PATH = path.resolve(
+  '/Volumes/DATA/projects/ThiEducation/public/templates/Hop_Dong_Dich_Vu_Giang_Day_Online_Chuan_Luat_VN_2026_V2.2.template.docx'
+);
+
+test('5. V2.2 2026 Legal Standard + DPA Annex (.template.docx): 46 single-run tags, A/B/C & Gross/Net checkboxes, 4 unique PNG signature drawings (FT-20261216-01)', () => {
+  assert.ok(fs.existsSync(V22_TEMPLATE_PATH), 'V2.2 .template.docx must exist');
+  const tplBuf = fs.readFileSync(V22_TEMPLATE_PATH);
+  const tplZip = new PizZip(tplBuf);
+  const tplXml = tplZip.file('word/document.xml').asText();
+
+  const inspection = extractPlaceholdersFromXmlText(tplXml);
+  assert.equal(inspection.valid, true, `V2.2 syntax errors: ${inspection.syntaxErrors.join(', ')}`);
+  assert.equal(inspection.customTags.length, 0, `Unexpected custom tags in V2.2: ${inspection.customTags.join(', ')}`);
+  assert.equal(inspection.knownTags.length, 46, 'V2.2 must declare all 46 legal & DPA merge tags');
+
+  // Test all 3 Tax Options (A: 0% DTA, B: 5% BIR 2303, C: 20% PIT) & Gross/Net checkboxes for Teacher Maj (GV952)
+  const cases = [
+    {
+      taxOption: CONTRACT_TAX_OPTIONS.OPTION_A_DTA_0,
+      feeBasis: CONTRACT_FEE_BASIS.GROSS,
+      corReferenceNo: 'BIR-COR-2026-8812',
+      birForm2303No: '',
+      expectedTaxRate: '0',
+    },
+    {
+      taxOption: CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5,
+      feeBasis: CONTRACT_FEE_BASIS.GROSS,
+      corReferenceNo: '',
+      birForm2303No: '2303-PH-7745120',
+      expectedTaxRate: '5',
+    },
+    {
+      taxOption: CONTRACT_TAX_OPTIONS.OPTION_C_PIT_20,
+      feeBasis: CONTRACT_FEE_BASIS.NET,
+      corReferenceNo: '',
+      birForm2303No: '',
+      expectedTaxRate: '20',
+    },
+  ];
+
+  for (const tc of cases) {
+    const zip = new PizZip(tplBuf);
+    const doc = new Docxtemplater(zip, {
+      delimiters: { start: '{{', end: '}}' },
+      paragraphLoop: true,
+      linebreaks: true,
+      nullGetter: () => '',
+    });
+
+    const majRecord = {
+      id: 'HD-2026-101',
+      templateId: 'TPL_HDDV_LAK_2026_V22_DPA',
+      contractNo: '101/2026/HĐDV-LAK',
+      signDate: '2026-12-16',
+      termMonths: 12,
+      teacherId: 'GV952',
+      teacherName: 'Teacher Maj',
+      teacherEnglishName: 'Teacher Maj',
+      teacherFullName: 'MARJORIE PAGUNTALAN',
+      teacherEmail: 'paguntalan.marjorie05@gmail.com',
+      teacherPhone: '+63 949 494 4754',
+      nationalityVi: 'Philippines',
+      nationalityEn: 'Philippines', // V2.2 auto-maps to 'Filipino'
+      passportNo: 'P9284710C',
+      passportIssueDate: '2024-03-12',
+      passportExpiryDate: '2034-03-11',
+      residentialAddress: '28 Emerald Ave, Ortigas Center, Pasig City 1605, Philippines',
+      teachingCertificate: 'TESOL 120-Hour & CELTA Certified (ID: CELTA-PH-9021)',
+      bankAccountHolder: 'MARJORIE PAGUNTALAN',
+      bankAccountNo: '007491827365',
+      bankName: 'BDO Unibank, Inc. — Ortigas Branch',
+      bankSwiftCode: 'BNORPHMM',
+      hourlyRateVnd: 333500,
+      sessionHours: 2,
+      ratePerSession: 667000,
+      feeBasis: tc.feeBasis,
+      taxOption: tc.taxOption,
+      corReferenceNo: tc.corReferenceNo,
+      hasBir2303: tc.taxOption === CONTRACT_TAX_OPTIONS.OPTION_B_BIR_5,
+      birForm2303No: tc.birForm2303No,
+      directorSignatureDataUrl: REAL_MINI_PNG_DATA_URL,
+      directorSignedAt: '2026-12-16T08:00:00.000Z',
+      teacherSignatureDataUrl: REAL_MINI_PNG_DATA_URL,
+      teacherSignedAt: '2026-12-16T09:00:00.000Z',
+    };
+
+    const ctx = buildBilingualContractMergeContext(majRecord);
+    assert.equal(ctx.nationality_en, 'Filipino');
+    assert.equal(ctx.hourly_rate_vnd, '333,500');
+    assert.equal(ctx.session_rate_vnd, '667,000');
+    assert.equal(ctx.withholding_tax_rate, tc.expectedTaxRate);
+
+    // Exactly 1 checked box in Fee Basis (VI+EN) and 1 checked box in Tax Option (VI+EN)
+    const feeCheckedCount = [ctx.chk_fee_gross, ctx.chk_fee_net].filter((x) => x === '☑').length;
+    const taxCheckedCount = [ctx.chk_tax_opt_a, ctx.chk_tax_opt_b, ctx.chk_tax_opt_c].filter((x) => x === '☑').length;
+    assert.equal(feeCheckedCount, 1);
+    assert.equal(taxCheckedCount, 1);
+
+    doc.render(ctx);
+    const renderedZip = doc.getZip();
+    injectSignaturesIntoDocxZip(renderedZip, {
+      partyASignatureDataUrl: majRecord.directorSignatureDataUrl,
+      partyBSignatureDataUrl: majRecord.teacherSignatureDataUrl,
+    });
+
+    const outBytes = renderedZip.generate({ type: 'uint8array' });
+    const verifyZip = new PizZip(outBytes);
+    const outXml = verifyZip.file('word/document.xml').asText();
+
+    assert.ok(!outXml.includes('{{') && !outXml.includes('}}'), 'Zero unmerged braces');
+    assert.ok(!outXml.includes('[___]') && !outXml.includes('……'), 'Zero leftover brackets/dots');
+    assert.ok(outXml.includes('MARJORIE PAGUNTALAN'));
+    assert.ok(outXml.includes('333,500'));
+    assert.ok(outXml.includes('667,000'));
+    assert.ok(outXml.includes('Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15'));
+    assert.ok(outXml.includes('Trung tâm Trọng tài Quốc tế Việt Nam (VIAC)'));
+    assert.ok(outXml.includes('PHỤ LỤC 01: THỎA THUẬN XỬ LÝ'));
+
+    // Both Main Agreement AND Annex 01 DPA have Party A & Party B signatures => 4 <wp:docPr> with unique IDs!
+    const docPrIds = [...outXml.matchAll(/<wp:docPr id="(\d+)"/g)].map((m) => m[1]);
+    assert.equal(docPrIds.length, 4, 'Expected 4 embedded signature drawings (2 Main + 2 DPA Annex)');
+    assert.equal(new Set(docPrIds).size, 4, 'All 4 OpenXML wp:docPr IDs must be strictly unique');
+  }
+});
+
+test('6. Payroll Gross vs Net (Gross-up) x 0%/5%/20% exact single-dong matrix for 667,000 VND 2h session (V2.2.1 PATCH 01/06)', () => {
+  const g0 = computePayrollTaxAndPayout({ baseAmount: 667000, pitRate: 0, feeBasis: 'GROSS' });
+  assert.equal(g0.companyTotalOutlayBeforeVat, 667000);
+  assert.equal(g0.pitAmount, 0);
+  assert.equal(g0.netAfterTaxPayout, 667000);
+
+  const g5 = computePayrollTaxAndPayout({ baseAmount: 667000, pitRate: 5, feeBasis: 'GROSS' });
+  assert.equal(g5.companyTotalOutlayBeforeVat, 667000);
+  assert.equal(g5.pitAmount, 33350);
+  assert.equal(g5.netAfterTaxPayout, 633650);
+
+  const g20 = computePayrollTaxAndPayout({ baseAmount: 667000, pitRate: 20, feeBasis: 'GROSS' });
+  assert.equal(g20.companyTotalOutlayBeforeVat, 667000);
+  assert.equal(g20.pitAmount, 133400);
+  assert.equal(g20.netAfterTaxPayout, 533600);
+
+  const n0 = computePayrollTaxAndPayout({ baseAmount: 667000, pitRate: 0, feeBasis: 'NET' });
+  assert.equal(n0.companyTotalOutlayBeforeVat, 667000);
+  assert.equal(n0.pitAmount, 0);
+  assert.equal(n0.netAfterTaxPayout, 667000);
+
+  const n5 = computePayrollTaxAndPayout({ baseAmount: 667000, pitRate: 5, feeBasis: 'NET' });
+  assert.equal(n5.companyTotalOutlayBeforeVat, 702105);
+  assert.equal(n5.pitAmount, 35105);
+  assert.equal(n5.netAfterTaxPayout, 667000);
+
+  const n20 = computePayrollTaxAndPayout({ baseAmount: 667000, pitRate: 20, feeBasis: 'NET' });
+  assert.equal(n20.companyTotalOutlayBeforeVat, 833750);
+  assert.equal(n20.pitAmount, 166750);
+  assert.equal(n20.netAfterTaxPayout, 667000);
 });

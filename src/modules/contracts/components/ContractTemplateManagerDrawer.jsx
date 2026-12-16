@@ -314,6 +314,9 @@ export const ContractTemplateManagerDrawer = ({
                     {tpl.isBuiltInDefault && (
                       <Tag color="blue">{isEnglish ? 'Official Default' : 'Mẫu Chuẩn Mặc Định'}</Tag>
                     )}
+                    {!tpl.isBuiltInDefault && tpl.isBuiltInSystem && (
+                      <Tag color="default">{isEnglish ? 'System Archive' : 'Mẫu Lịch Sử Hệ Thống'}</Tag>
+                    )}
                     <Tag color="cyan">v{tpl.version || '1.0'}</Tag>
                   </Space>
                   <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, wordBreak: 'break-all' }}>
@@ -330,7 +333,7 @@ export const ContractTemplateManagerDrawer = ({
                   >
                     {isEnglish ? 'Download .docx' : 'Tải mẫu .docx'}
                   </Button>
-                  {canManageTemplates && !tpl.isBuiltInDefault && (
+                  {canManageTemplates && !tpl.isBuiltInDefault && !tpl.isBuiltInSystem && (
                     <Popconfirm
                       title={
                         isEnglish ? 'Delete this custom template?' : 'Xóa mẫu hợp đồng tùy chỉnh này?'
