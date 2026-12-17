@@ -95,11 +95,182 @@ export const resolveAuthProvidersByEmail = (email) => {
 };
 
 /**
- * Chuẩn hóa số điện thoại: Loại bỏ khoảng trắng, dấu chấm, gạch ngang, ngoặc đơn
+ * Chuẩn hóa số điện thoại đồng nhất 100% giữa Frontend & Backend:
+ * - Loại bỏ khoảng trắng, dấu chấm, gạch ngang, ngoặc đơn
+ * - Tự động quy đổi đầu số Việt Nam `+84...`, `84...`, `0084...` về `0...`
+ *   (VD: "+84 914 555 167", "84-914-555-167", "0914.555.167" -> "0914555167")
+ * - Giữ nguyên mã quốc gia cho đầu số quốc tế khác (VD: Philippines +63...)
  */
 export const normalizePhoneNumber = (phone) => {
   if (!phone) return '';
-  return String(phone).trim().replace(/[\s\-\.\(\)]/g, '');
+  const digits = String(phone).trim().replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0084') && digits.length >= 12 && digits.length <= 14) {
+    return `0${digits.slice(4)}`;
+  }
+  if (digits.startsWith('84') && digits.length >= 10 && digits.length <= 12) {
+    return `0${digits.slice(2)}`;
+  }
+  return digits;
+};
+
+/**
+ * Chuẩn hóa Họ tên học viên về chữ thường ASCII không dấu, gom khoảng trắng thừa
+ * để so sánh chống tạo đúp cùng 1 học viên (VD: "  Nguyễn Văn Khôi Nguyên " === "nguyen van khoi nguyen")
+ */
+export const normalizeComparableStudentName = (name) => {
+  if (!name) return '';
+  let text = String(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  text = text.replace(/đ/g, 'd').replace(/Đ/g, 'D');
+  return text.toLowerCase().replace(/\s+/g, ' ').trim();
+};
+
+/**
+ * Chuẩn hóa Ngày sinh về DD/MM/YYYY để so khớp chính xác (VD: "2013-09-21", "21-9-2013" -> "21/09/2013")
+ */
+export const normalizeComparableDateOfBirth = (dob) => {
+  if (!dob) return '';
+  const raw = String(dob).trim();
+  if (!raw) return '';
+  const isoMatch = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[3].padStart(2, '0')}/${isoMatch[2].padStart(2, '0')}/${isoMatch[1]}`;
+  }
+  const dmyMatch = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (dmyMatch) {
+    return `${dmyMatch[1].padStart(2, '0')}/${dmyMatch[2].padStart(2, '0')}/${dmyMatch[3]}`;
+  }
+  return raw;
+};
+
+/**
+ * Kiểm tra hồ sơ người dùng có đang ở trạng thái Hoạt động hợp lệ (không bị xóa mềm / khóa)
+ */
+export const isActiveUserProfile = (u) => {
+  if (!u || u.isDeleted || u.isMock) return false;
+  const st = String(u.status || USER_STATUS.ACTIVE).trim().toLowerCase();
+  return st === USER_STATUS.ACTIVE;
+};
+
+/**
+ * Lọc phòng thủ danh sách hồ sơ đăng nhập / chuyển đổi: chỉ giữ các hồ sơ Active và khử trùng lặp mã ID
+ */
+export const filterActiveLoginProfiles = (profiles = []) => {
+  if (!Array.isArray(profiles)) return [];
+  const seen = new Set();
+  const activeList = [];
+  for (const p of profiles) {
+    if (!isActiveUserProfile(p)) continue;
+    const key = String(p.id || p.code || p.firestoreDocId || '').trim().toUpperCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    activeList.push(p);
+  }
+  return activeList;
+};
+
+const SENSITIVE_AUDIT_KEYS = new Set([
+  'password',
+  'newpassword',
+  'oldpassword',
+  'confirmpassword',
+  'rawpasswordforprovision',
+  'ixlpassword',
+]);
+
+/**
+ * Che mật khẩu & thông tin xác thực nhạy cảm trước khi lưu vào user_audit_logs
+ */
+export const redactSensitiveAuditData = (obj) => {
+  if (obj === null || obj === undefined) return null;
+  if (typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(redactSensitiveAuditData);
+
+  const clean = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (val === undefined) continue;
+    if (SENSITIVE_AUDIT_KEYS.has(String(key).toLowerCase())) {
+      clean[key] = val ? '[REDACTED]' : '';
+    } else {
+      clean[key] = typeof val === 'object' && val !== null ? redactSensitiveAuditData(val) : val;
+    }
+  }
+  return clean;
+};
+
+/**
+ * Phân loại toàn diện các trường hợp trùng lặp khi Tạo / Cập nhật Học viên & Người dùng (BG-20261216-02):
+ * 1. Cùng SĐT chính + Trùng Họ tên học viên (không phân biệt dấu/hoa thường) -> exactSameChildOnSamePhone (CHẶN CỨNG)
+ * 2. Cùng SĐT chính + Khác Họ tên học viên -> siblingsOnSamePhone (CHO PHÉP anh/chị/em cùng gia đình + dùng chung Email phụ huynh)
+ * 3. Khác SĐT chính + Trùng cả Họ tên LẪN Ngày sinh -> sameNameAndDobDifferentPhone (CẢNH BÁO VÀNG yêu cầu xác nhận)
+ * 4. Trùng Email với Cán bộ/GV hoặc Học viên khác gia đình (khác SĐT chính) -> emailConflictUser (CHẶN CỨNG)
+ */
+export const classifyStudentDuplicateCandidates = ({
+  name = '',
+  email = '',
+  phoneNumber = '',
+  dateOfBirth = '',
+  targetRole = USER_ROLES.STUDENT,
+  existingUsers = [],
+  excludeUserId = null,
+} = {}) => {
+  const cleanEmail = email ? String(email).trim().toLowerCase() : '';
+  const cleanPhone = normalizePhoneNumber(phoneNumber);
+  const comparableName = normalizeComparableStudentName(name);
+  const comparableDob = normalizeComparableDateOfBirth(dateOfBirth);
+  const exclude = excludeUserId ? String(excludeUserId).trim().toUpperCase() : null;
+  const targetIsStudent = String(targetRole || '').trim().toLowerCase() === USER_ROLES.STUDENT;
+
+  let exactSameChildOnSamePhone = null;
+  let emailConflictUser = null;
+  const siblingsOnSamePhone = [];
+  const sameNameAndDobDifferentPhone = [];
+
+  for (const u of existingUsers || []) {
+    if (!u || u.isDeleted || u.isMock) continue;
+    const uStatus = String(u.status || USER_STATUS.ACTIVE).trim().toLowerCase();
+    if (uStatus === USER_STATUS.DELETED) continue;
+
+    const uId = String(u.id || u.code || u.firestoreDocId || '').trim().toUpperCase();
+    if (exclude && uId === exclude) continue;
+
+    const existingIsStudent = String(u.role || '').trim().toLowerCase() === USER_ROLES.STUDENT;
+    const existingPhone = normalizePhoneNumber(u.phoneNumber);
+    const existingName = normalizeComparableStudentName(u.name);
+    const existingDob = normalizeComparableDateOfBirth(u.dateOfBirth);
+    const existingEmail = u.email ? String(u.email).trim().toLowerCase() : '';
+
+    const isSamePrimaryPhone = Boolean(cleanPhone && existingPhone && cleanPhone === existingPhone);
+    const isSameComparableName = Boolean(comparableName && existingName && comparableName === existingName);
+
+    if (targetIsStudent && existingIsStudent) {
+      if (isSamePrimaryPhone && isSameComparableName) {
+        if (!exactSameChildOnSamePhone) exactSameChildOnSamePhone = u;
+      } else if (isSamePrimaryPhone) {
+        siblingsOnSamePhone.push(u);
+      } else if (isSameComparableName && comparableDob && existingDob && comparableDob === existingDob) {
+        sameNameAndDobDifferentPhone.push(u);
+      }
+    }
+
+    if (cleanEmail && existingEmail && cleanEmail === existingEmail) {
+      const isAllowedSharedParentEmailForSibling =
+        targetIsStudent &&
+        existingIsStudent &&
+        isSamePrimaryPhone &&
+        !isSameComparableName;
+      if (!isAllowedSharedParentEmailForSibling && !emailConflictUser) {
+        emailConflictUser = u;
+      }
+    }
+  }
+
+  return {
+    exactSameChildOnSamePhone,
+    siblingsOnSamePhone,
+    sameNameAndDobDifferentPhone,
+    emailConflictUser,
+  };
 };
 
 /**

@@ -121,7 +121,7 @@ export const ContractFormModal = ({
       const hrs = Number(editingContract.sessionHours || DEFAULT_SESSION_HOURS);
       const hVnd = Number(
         editingContract.hourlyRateVnd ||
-          Math.round(Number(editingContract.ratePerSession || 450000) / hrs)
+        Math.round(Number(editingContract.ratePerSession || 450000) / hrs)
       );
       const fx = Number(editingContract.usdExchangeRate || DEFAULT_USD_EXCHANGE_RATE);
       const hUsd = Number(editingContract.hourlyRateUsd || convertVndToUsd(hVnd, fx));
@@ -312,9 +312,9 @@ export const ContractFormModal = ({
           .join(' • ');
         message.warning(
           missingMsg ||
-            (isEnglish
-              ? 'Please complete all required contract fields highlighted in red.'
-              : 'Vui lòng điền đầy đủ các trường bắt buộc đang báo đỏ trên Form.')
+          (isEnglish
+            ? 'Please complete all required contract fields highlighted in red.'
+            : 'Vui lòng điền đầy đủ các trường bắt buộc đang báo đỏ trên Form.')
         );
       }
     }
@@ -1119,7 +1119,7 @@ export const ContractFormModal = ({
                           {formatNumberWithCommas(
                             Math.round(
                               Number(watchedValues.hourlyRateVnd || 0) *
-                                Number(watchedValues.sessionHours || DEFAULT_SESSION_HOURS)
+                              Number(watchedValues.sessionHours || DEFAULT_SESSION_HOURS)
                             ),
                             0
                           )}{' '}
@@ -1139,7 +1139,7 @@ export const ContractFormModal = ({
                           {formatNumberWithCommas(
                             Math.round(
                               Number(watchedValues.hourlyRateVnd || 0) *
-                                Number(watchedValues.sessionHours || DEFAULT_SESSION_HOURS)
+                              Number(watchedValues.sessionHours || DEFAULT_SESSION_HOURS)
                             ),
                             0
                           )}{' '}

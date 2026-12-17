@@ -26,6 +26,8 @@ import {
   resolveAuthProvidersByEmail,
   normalizePhoneNumber,
   detectLoginIdentifierType,
+  isActiveUserProfile,
+  filterActiveLoginProfiles,
 } from '../../modules/users/models/user.model';
 import { buildAllSystemUsersDirectory } from '../context/AuthContext';
 
@@ -222,11 +224,11 @@ export class AuthService {
         const colRef = collection(db, this.USERS_COLLECTION);
         const snapAll = await getDocs(colRef);
         if (!snapAll.empty) {
-          // Vòng 1: Tìm các tài khoản khớp trực tiếp theo SĐT CHÍNH (phoneNumber), Email hoặc Mã ID
-          // [QUY TẮC BẮT BUỘC]: SĐT phụ (secondaryPhone) TUYỆT ĐỐI KHÔNG dùng để đăng nhập
+          // Vòng 1: Tìm các tài khoản ĐANG HOẠT ĐỘNG khớp trực tiếp theo SĐT CHÍNH (phoneNumber), Email hoặc Mã ID
+          // [QUY TẮC BẮT BUỘC — BG-20261216-02]: Loại bỏ cả tài khoản đã xóa mềm (isDeleted) LẪN bị tạm khóa (disabled); SĐT phụ KHÔNG dùng đăng nhập
           for (const d of snapAll.docs) {
             const u = d.data();
-            if (u.isDeleted || u.status === USER_STATUS.DELETED) continue;
+            if (!isActiveUserProfile(u)) continue;
             const uPhone1 = normalizePhoneNumber(u.phoneNumber);
             const uEmail = (u.email || '').trim().toLowerCase();
             const uCode = (u.code || u.id || d.id || '').toUpperCase();
@@ -260,7 +262,7 @@ export class AuthService {
 
             for (const d of snapAll.docs) {
               const u = d.data();
-              if (u.isDeleted || u.status === USER_STATUS.DELETED) continue;
+              if (!isActiveUserProfile(u)) continue;
               const uFamily = u.familyId;
               const uParent = (u.parentUserId || '').toUpperCase();
               const uParentPhone = normalizePhoneNumber(u.parentPhone);
@@ -469,12 +471,27 @@ export class AuthService {
             throw clientErr;
           }
           if (bridgeRes.ok && bridgeJson.data?.requireProfileSelection) {
-            return {
-              requireProfileSelection: true,
-              matchedProfiles: bridgeJson.data.matchedProfiles || [],
-              identifier: rawInput,
-              password: cleanPassword,
-            };
+            // [BG-20261216-02]: Chốt lọc phòng thủ phía Client — loại sạch 100% hồ sơ đã xóa mềm hoặc tạm khóa
+            const activeBridgeProfiles = filterActiveLoginProfiles(bridgeJson.data.matchedProfiles || []);
+            if (activeBridgeProfiles.length === 1 && !targetUserId) {
+              const onlyId = activeBridgeProfiles[0].id || activeBridgeProfiles[0].code;
+              return await this.signInWithEmail(rawInput, cleanPassword, onlyId);
+            }
+            if (activeBridgeProfiles.length > 1) {
+              return {
+                requireProfileSelection: true,
+                matchedProfiles: activeBridgeProfiles.map((p) => ({
+                  ...p,
+                  linkedProfiles: activeBridgeProfiles,
+                })),
+                identifier: rawInput,
+                password: cleanPassword,
+              };
+            }
+            const noActiveErr = new Error('Tài khoản của bạn đã bị xóa hoặc tạm khóa. Vui lòng liên hệ Quản trị viên.');
+            noActiveErr.isAuthBridgeClientError = true;
+            noActiveErr.status = 403;
+            throw noActiveErr;
           }
           if (bridgeRes.ok && bridgeJson.data?.customToken && bridgeJson.data?.user) {
             const cred = await signInWithCustomToken(auth, bridgeJson.data.customToken);
@@ -594,25 +611,28 @@ export class AuthService {
 
     // 2.1. NẾU CÓ NHIỀU HỒ SƠ CÙNG MẬT KHẨU HỢP LỆ (ví dụ anh em ruột được phụ huynh cấp chung mật khẩu)
     // Và người dùng chưa bấm chọn 1 hồ sơ cụ thể
-    // Lưu ý: Nếu định danh là Email công vụ/cá nhân trực tiếp, ưu tiên đăng nhập thẳng vào tài khoản đó!
-    const exactEmailAccount = isDirectEmail
-      ? verifiedProfiles.find((p) => p.email && p.email.trim().toLowerCase() === rawInput.toLowerCase())
-      : null;
+    // Lưu ý: Nếu định danh là Email và chỉ có DUY NHẤT 1 hồ sơ khớp Email đó (VD Cán bộ), đăng nhập thẳng;
+    // nếu có >= 2 anh chị em cùng dùng chung Email mẹ thì vẫn hiện bảng chọn hồ sơ!
+    const exactEmailMatches = isDirectEmail
+      ? verifiedProfiles.filter((p) => p.email && p.email.trim().toLowerCase() === rawInput.toLowerCase())
+      : [];
+    const exactEmailAccount = exactEmailMatches.length === 1 ? exactEmailMatches[0] : null;
+    const effectiveCandidates = exactEmailMatches.length > 1 ? exactEmailMatches : verifiedProfiles;
 
-    if (!targetUserId && verifiedProfiles.length > 1 && !exactEmailAccount) {
+    if (!targetUserId && effectiveCandidates.length > 1 && !exactEmailAccount) {
       return {
         requireProfileSelection: true,
-        matchedProfiles: verifiedProfiles.map((p) => ({
+        matchedProfiles: effectiveCandidates.map((p) => ({
           ...p,
-          linkedProfiles: verifiedProfiles,
+          linkedProfiles: effectiveCandidates,
         })),
         identifier: rawInput,
         password: cleanPassword,
       };
     }
 
-    // 3. XÁC ĐỊNH HỒ SƠ ĐƯỢC CHỌN (TỪ DANH SÁCH ĐÃ XÁC THỰC MẬT KHẨU)
-    let registeredUser = exactEmailAccount || verifiedProfiles[0];
+    // 3. XÁC ĐỊNH HỒ SƠ ĐƯỢN CHỌN (TỪ DANH SÁCH ĐÃ XÁC THỰC MẬT KHẨU)
+    let registeredUser = exactEmailAccount || effectiveCandidates[0];
     if (targetUserId) {
       const chosen = verifiedProfiles.find((p) => (p.id || p.code) === targetUserId);
       if (!chosen) {
@@ -725,6 +745,38 @@ export class AuthService {
     });
 
     return updatedProfile;
+  }
+
+  /**
+   * Chuyển đổi phiên Firebase Auth Custom Token độc lập 1-1 sang hồ sơ anh/chị/em cùng gia đình (Switch Child / Đổi Hồ Sơ)
+   */
+  static async switchLinkedProfileSession(targetUserId) {
+    if (!IS_FIREBASE_ENABLED || !auth || IS_LOCAL_EMULATOR || !targetUserId) return null;
+    try {
+      const idToken = await auth.currentUser?.getIdToken?.().catch(() => '');
+      if (!idToken) return null;
+      const apiBase =
+        (typeof window !== 'undefined' && window.__LAK_PRIVATE_STORAGE_API_BASE__) ||
+        import.meta?.env?.VITE_PRIVATE_STORAGE_API_BASE ||
+        'https://hosting-store-api.phuchungvang.com/api/private-storage';
+      const res = await fetch(`${String(apiBase).replace(/\/$/, '')}/auth/switch-profile`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+          'x-lak-env': IS_DEVELOPMENT_FIREBASE ? 'dev' : 'prod',
+        },
+        body: JSON.stringify({ targetUserId: String(targetUserId).trim() }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.data?.customToken && json?.data?.user) {
+        const cred = await signInWithCustomToken(auth, json.data.customToken);
+        return { ...json.data.user, uid: cred.user.uid };
+      }
+    } catch (err) {
+      console.warn('[AuthService.switchLinkedProfileSession] Fallback client switch:', err?.message);
+    }
+    return null;
   }
 
   /**

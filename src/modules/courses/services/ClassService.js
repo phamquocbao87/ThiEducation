@@ -9,6 +9,7 @@ import {
   buildUpdatedScheduleHistory,
   sortClassesSmartly,
 } from '../../../shared/utils/scheduleUtils';
+import { syncAutoLessonPlanDatesForClass } from '../../../shared/utils/classSessionUtils';
 
 /**
  * Service managing Class Management operations
@@ -431,7 +432,11 @@ export class ClassService extends BaseModuleService {
         changeReason: updatedData.scheduleChangeReason,
       });
 
-      return {
+      const nextHolidays = Array.isArray(nextScheduleData?.holidays)
+        ? nextScheduleData.holidays
+        : cls.holidays || [];
+
+      const nextClassDraft = {
         ...cls,
         courseId: updatedData.courseId || cls.courseId,
         courseName: selectedCourse?.name || cls.courseName,
@@ -475,15 +480,21 @@ export class ClassService extends BaseModuleService {
         schedule: nextSchedule,
         scheduleData: nextScheduleData,
         scheduleHistory: nextScheduleHistory,
-        holidays: Array.isArray(nextScheduleData?.holidays)
-          ? nextScheduleData.holidays
-          : cls.holidays || [],
+        holidays: nextHolidays,
         operationStatus:
           updatedData.operationStatus || cls.operationStatus || 'Đang học ổn định',
         updatedBy: updaterId,
         updatedByName: updaterName,
         updatedAt: new Date().toISOString(),
       };
+
+      const prevHolidaysKey = JSON.stringify(cls.holidays || cls.scheduleData?.holidays || []);
+      const nextHolidaysKey = JSON.stringify(nextHolidays);
+      if (prevHolidaysKey !== nextHolidaysKey && nextClassDraft.lessonPlans) {
+        nextClassDraft.lessonPlans = syncAutoLessonPlanDatesForClass(nextClassDraft);
+      }
+
+      return nextClassDraft;
     });
   }
 

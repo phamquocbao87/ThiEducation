@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   Col,
@@ -14,11 +15,13 @@ import {
   Typography,
 } from 'antd';
 import {
+  AppstoreOutlined,
   BookOutlined,
   ClockCircleOutlined,
   CustomerServiceOutlined,
   DeleteOutlined,
   DesktopOutlined,
+  DownOutlined,
   EditOutlined,
   ExpandOutlined,
   EyeOutlined,
@@ -33,6 +36,7 @@ import {
   RocketOutlined,
   SafetyCertificateOutlined,
   SaveOutlined,
+  UpOutlined,
   UploadOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
@@ -53,7 +57,14 @@ import {
   PracticeHubBridgeService,
   PracticeHubEmbedDrawer,
 } from '../../../shared/practice-hub';
-import { generateClassSessionDates } from '../../../shared/utils/classSessionUtils';
+import {
+  generateClassHolidayDates,
+  generateClassSessionDates,
+  getClassHolidayMatch,
+  isClassHolidayDate,
+  resolveEffectiveLessonPlanDate,
+} from '../../../shared/utils/classSessionUtils';
+import { translateHolidayLabel } from '../../../shared/utils/scheduleUtils';
 import { MaterialPreviewModal } from '../../materials/components/MaterialPreviewModal';
 import { SessionRecordingUploadModal } from '../../materials/components/SessionRecordingUploadModal';
 import { StudentDashboardService } from '../../dashboard/services/StudentDashboardService';
@@ -164,13 +175,27 @@ export const ClassroomCurriculumPanel = ({
     }
   };
 
-  // 1. Tự động tính toán các buổi học thực tế của lớp theo thời khóa biểu (hỗ trợ nhập động số buổi hoặc mặc định 12 buổi)
+  // 1. Tự động tính toán các buổi học thực tế của lớp theo thời khóa biểu (mở rộng theo số buổi đã soạn thực tế để không thiếu ngày trên pill)
+  const effectiveLessonPlans = useMemo(
+    () => ({ ...(lessonPlans || {}), ...localAppliedPlansMap }),
+    [lessonPlans, localAppliedPlansMap]
+  );
+
   const totalSessionsCount = useMemo(() => {
-    return Math.max(1, Number(cls?.totalSessions) || 12);
-  }, [cls?.totalSessions]);
+    const baseTotal = Math.max(1, Number(cls?.totalSessions) || 12);
+    const maxPlanIdx = Math.max(
+      0,
+      ...Object.keys(effectiveLessonPlans || {}).map((k) => Number(k) || 0)
+    );
+    return Math.max(baseTotal, maxPlanIdx);
+  }, [cls?.totalSessions, effectiveLessonPlans]);
 
   const scheduleSessions = useMemo(() => {
     return generateClassSessionDates(cls, totalSessionsCount, isEnglish);
+  }, [cls, totalSessionsCount, isEnglish]);
+
+  const holidayDates = useMemo(() => {
+    return generateClassHolidayDates(cls, totalSessionsCount, isEnglish);
   }, [cls, totalSessionsCount, isEnglish]);
 
   const isTeacherOrAcademic = [
@@ -202,11 +227,6 @@ export const ClassroomCurriculumPanel = ({
   useEffect(() => {
     setLocalAppliedPlansMap({});
   }, [cls?.id]);
-
-  const effectiveLessonPlans = useMemo(
-    () => ({ ...(lessonPlans || {}), ...localAppliedPlansMap }),
-    [lessonPlans, localAppliedPlansMap]
-  );
 
   const vaultClassContext = useMemo(
     () => (cls ? { ...cls, lessonPlans: effectiveLessonPlans } : null),
@@ -253,7 +273,17 @@ export const ClassroomCurriculumPanel = ({
   }, [currentSessionIndex, cls, visibleLessonPlans]);
 
   const [selectedSession, setSelectedSession] = useState(smartDefaultSession);
+  const [selectedHolidayId, setSelectedHolidayId] = useState(null);
+  const [isTimelineExpanded, setIsTimelineExpanded] = useState(false);
+  const [timelineScrollState, setTimelineScrollState] = useState({ canLeft: false, canRight: false });
+  const timelineScrollRef = useRef(null);
+  const pendingScrollInlineRef = useRef('center');
   const [userHasManuallySwitched, setUserHasManuallySwitched] = useState(false);
+
+  useEffect(() => {
+    pendingScrollInlineRef.current = 'center';
+    setSelectedHolidayId(null);
+  }, [cls?.id]);
 
   useEffect(() => {
     if (!userHasManuallySwitched && smartDefaultSession && smartDefaultSession !== selectedSession) {
@@ -307,9 +337,107 @@ export const ClassroomCurriculumPanel = ({
   const hasPrev = currentPos > 0;
   const hasNext = currentPos >= 0 && currentPos < allSessionIndices.length - 1;
 
-  const handleSelectSession = (val) => {
+  const handleSelectSession = (val, { scrollInline = 'center' } = {}) => {
+    pendingScrollInlineRef.current = scrollInline;
     setUserHasManuallySwitched(true);
+    setSelectedHolidayId(null);
     setSelectedSession(val);
+  };
+
+  const handleSelectHoliday = (holidayId, { scrollInline = 'center' } = {}) => {
+    pendingScrollInlineRef.current = scrollInline;
+    setUserHasManuallySwitched(true);
+    setSelectedHolidayId(holidayId);
+  };
+
+  const handleQuickJumpChange = (val) => {
+    if (typeof val === 'string' && val.startsWith('holiday_')) {
+      handleSelectHoliday(val, { scrollInline: 'center' });
+      return;
+    }
+    handleSelectSession(Number(val), { scrollInline: 'center' });
+  };
+
+  // Ghép các mốc ngày nghỉ học xen kẽ đúng vị trí thời gian trên Timeline (ở chế độ Tất cả)
+  const timelineItems = useMemo(() => {
+    const items = [];
+    const includeHolidays = statusFilter === 'all' && holidayDates.length > 0;
+    const holidaysByAfter = new Map();
+    if (includeHolidays) {
+      holidayDates.forEach((h) => {
+        const key = Number(h.afterSessionIndex) || 0;
+        if (!holidaysByAfter.has(key)) holidaysByAfter.set(key, []);
+        holidaysByAfter.get(key).push(h);
+      });
+    }
+    if (includeHolidays && holidaysByAfter.has(0)) {
+      holidaysByAfter.get(0).forEach((h) => items.push({ kind: 'holiday', holiday: h }));
+    }
+    visiblePillIndices.forEach((idx) => {
+      items.push({ kind: 'session', idx });
+      if (includeHolidays && holidaysByAfter.has(idx)) {
+        holidaysByAfter.get(idx).forEach((h) => items.push({ kind: 'holiday', holiday: h }));
+      }
+    });
+    return items;
+  }, [visiblePillIndices, holidayDates, statusFilter]);
+
+  const activeHoliday = useMemo(
+    () => (selectedHolidayId ? holidayDates.find((h) => h.id === selectedHolidayId) || null : null),
+    [selectedHolidayId, holidayDates]
+  );
+
+  const syncTimelineScrollButtons = useCallback(() => {
+    const el = timelineScrollRef.current;
+    if (!el || isTimelineExpanded) {
+      setTimelineScrollState({ canLeft: false, canRight: false });
+      return;
+    }
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setTimelineScrollState({
+      canLeft: el.scrollLeft > 4,
+      canRight: maxScroll - el.scrollLeft > 4,
+    });
+  }, [isTimelineExpanded]);
+
+  useEffect(() => {
+    syncTimelineScrollButtons();
+    const el = timelineScrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => syncTimelineScrollButtons());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [syncTimelineScrollButtons, timelineItems.length, isTimelineExpanded]);
+
+  useEffect(() => {
+    if (isTimelineExpanded) return;
+    const el = timelineScrollRef.current;
+    if (!el) return;
+    const activeNode = el.querySelector('[data-timeline-active="true"]');
+    const inlineMode = pendingScrollInlineRef.current || 'center';
+    pendingScrollInlineRef.current = 'center';
+    if (activeNode && typeof activeNode.scrollIntoView === 'function') {
+      activeNode.scrollIntoView({ behavior: 'smooth', inline: inlineMode, block: 'nearest' });
+    }
+    const timer = setTimeout(syncTimelineScrollButtons, 280);
+    return () => clearTimeout(timer);
+  }, [selectedSession, selectedHolidayId, cls?.id, isTimelineExpanded, syncTimelineScrollButtons]);
+
+  const handleScrollTimelineBy = (deltaPx) => {
+    const el = timelineScrollRef.current;
+    if (!el) return;
+    el.scrollBy({ left: deltaPx, behavior: 'smooth' });
+    setTimeout(syncTimelineScrollButtons, 260);
+  };
+
+  const handleTimelineWheel = (ev) => {
+    if (isTimelineExpanded) return;
+    const el = timelineScrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
+      el.scrollLeft += ev.deltaY;
+      syncTimelineScrollButtons();
+    }
   };
 
   const handlePrevSession = () => {
@@ -401,6 +529,20 @@ export const ClassroomCurriculumPanel = ({
   // 4. Lấy dữ liệu giáo án THỰC TẾ của buổi đang chọn (TUYỆT ĐỐI KHÔNG FAKE DỮ LIỆU)
   const realPlan = visibleLessonPlans[selectedSession] || null;
   const selectedSched = scheduleSessions.find((s) => s.sessionIndex === selectedSession);
+  const effectivePlanDate = useMemo(
+    () => resolveEffectiveLessonPlanDate(cls, realPlan, selectedSched),
+    [cls, realPlan, selectedSched]
+  );
+  const shiftedFromHolidayDate = useMemo(() => {
+    if (!realPlan || realPlan.isManualDate === true) return null;
+    if (!realPlan.date || !effectivePlanDate || realPlan.date === effectivePlanDate) return null;
+    if (!isClassHolidayDate(cls, realPlan.date)) return null;
+    return realPlan.date;
+  }, [cls, realPlan, effectivePlanDate]);
+  const manualDateHolidayMatch = useMemo(() => {
+    if (!realPlan || realPlan.isManualDate !== true || !realPlan.date) return null;
+    return getClassHolidayMatch(cls, realPlan.date);
+  }, [cls, realPlan]);
 
   // Chuẩn hóa giáo án cho Book Reader (đồng bộ 100% schema với Dashboard)
   const formattedReaderLessonPrep = useMemo(() => {
@@ -548,37 +690,58 @@ export const ClassroomCurriculumPanel = ({
               <Select
                 showSearch
                 data-testid="select-quick-jump-session"
-                value={selectedSession}
-                onChange={(val) => handleSelectSession(val)}
+                value={activeHoliday ? activeHoliday.id : selectedSession}
+                onChange={handleQuickJumpChange}
                 placeholder={t('classroom.jumpToSession', isEnglish ? 'Jump to session...' : 'Nhảy nhanh đến buổi học...') || (isEnglish ? 'Jump to session...' : 'Nhảy nhanh đến buổi học...')}
                 style={{ width: '100%', height: 40, borderRadius: 8 }}
                 filterOption={(input, option) =>
                   (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
                 }
-                options={allSessionIndices.map((idx) => {
-                  const p = visibleLessonPlans[idx];
-                  const sched = scheduleSessions.find((s) => s.sessionIndex === idx);
-                  const hasPlan = Boolean(p);
-                  const isToday = currentSessionIndex && idx === currentSessionIndex;
-                  const statusIcon = isToday ? '🟢 ' : hasPlan ? '📘 ' : '⚪ ';
-                  const dateText = sched?.date ? `• ${sched.date}` : '';
-
-                  let titleOrStatus = '';
-                  if (hasPlan && p?.lessonTitle) {
-                    const rawTitle = String(p.lessonTitle).replace(/\s*\n+\s*/g, ' — ').trim();
-                    const truncated = rawTitle.length > 35 ? `${rawTitle.slice(0, 35)}...` : rawTitle;
-                    titleOrStatus = `: ${truncated}`;
-                  } else if (hasPlan) {
-                    titleOrStatus = ` [${isEnglish ? 'Planned' : 'Đã soạn'}]`;
-                  } else {
-                    titleOrStatus = ` [${isEnglish ? 'Unplanned' : 'Chưa soạn'}]`;
-                  }
-
-                  return {
-                    value: idx,
-                    label: `${statusIcon}${isEnglish ? `Session ${idx}` : `Buổi ${idx}`} ${dateText}${titleOrStatus}`,
+                options={(() => {
+                  const opts = [];
+                  const holidaysByAfter = new Map();
+                  holidayDates.forEach((h) => {
+                    const key = Number(h.afterSessionIndex) || 0;
+                    if (!holidaysByAfter.has(key)) holidaysByAfter.set(key, []);
+                    holidaysByAfter.get(key).push(h);
+                  });
+                  const pushHolidays = (afterKey) => {
+                    (holidaysByAfter.get(afterKey) || []).forEach((h) => {
+                      const displayLabel = translateHolidayLabel(h.holidayLabel, isEnglish);
+                      opts.push({
+                        value: h.id,
+                        label: `🎄 ${isEnglish ? 'Class Off' : 'Nghỉ học'} • ${h.date}: ${displayLabel}`,
+                      });
+                    });
                   };
-                })}
+                  pushHolidays(0);
+                  allSessionIndices.forEach((idx) => {
+                    const p = visibleLessonPlans[idx];
+                    const sched = scheduleSessions.find((s) => s.sessionIndex === idx);
+                    const hasPlan = Boolean(p);
+                    const isToday = currentSessionIndex && idx === currentSessionIndex;
+                    const statusIcon = isToday ? '🟢 ' : hasPlan ? '📘 ' : '⚪ ';
+                    const dateText = sched?.date ? `• ${sched.date}` : '';
+
+                    let titleOrStatus = '';
+                    if (hasPlan && p?.lessonTitle) {
+                      const rawTitle = String(p.lessonTitle).replace(/\s*\n+\s*/g, ' — ').trim();
+                      const truncated = rawTitle.length > 35 ? `${rawTitle.slice(0, 35)}...` : rawTitle;
+                      titleOrStatus = `: ${truncated}`;
+                    } else if (hasPlan) {
+                      titleOrStatus = ` [${isEnglish ? 'Planned' : 'Đã soạn'}]`;
+                    } else {
+                      titleOrStatus = ` [${isEnglish ? 'Unplanned' : 'Chưa soạn'}]`;
+                    }
+
+                    opts.push({
+                      value: idx,
+                      label: `${statusIcon}${isEnglish ? `Session ${idx}` : `Buổi ${idx}`} ${dateText}${titleOrStatus}`,
+                    });
+                    pushHolidays(idx);
+                  });
+                  return opts;
+                })()}
               />
             </Col>
 
@@ -666,58 +829,266 @@ export const ClassroomCurriculumPanel = ({
           </Row>
         </div>
 
-        {/* 3. Session Timeline Carousel Pills */}
+        {/* 3. Session Timeline Carousel / Expandable Grid Pills */}
         <div style={{ marginBottom: 16 }}>
           <div
             style={{
               display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
               gap: 8,
-              overflowX: 'auto',
-              paddingBottom: 6,
-              scrollbarWidth: 'none',
+              marginBottom: 8,
+              flexWrap: 'wrap',
             }}
           >
-            {visiblePillIndices.map((idx) => {
-              const p = visibleLessonPlans[idx];
-              const sched = scheduleSessions.find((s) => s.sessionIndex === idx);
-              const isSelected = idx === selectedSession;
-              const isToday = currentSessionIndex && idx === currentSessionIndex;
-              const hasPlan = Boolean(p);
-              const isReady = (p?.status || LESSON_PLAN_STATUS.READY) === LESSON_PLAN_STATUS.READY;
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {isTimelineExpanded
+                ? (isEnglish
+                  ? `Showing all ${timelineItems.length} sessions & holiday markers`
+                  : `Đang hiển thị toàn bộ ${timelineItems.length} buổi học & ngày nghỉ`)
+                : (isEnglish
+                  ? 'Use arrows, mouse wheel, or expand to view all sessions:'
+                  : 'Dùng nút mũi tên ◀ ▶, cuộn chuột hoặc mở rộng để xem các buổi 9, 10...:')}
+            </Text>
+            <Button
+              size="small"
+              type={isTimelineExpanded ? 'primary' : 'default'}
+              ghost={isTimelineExpanded}
+              icon={isTimelineExpanded ? <UpOutlined /> : <AppstoreOutlined />}
+              data-testid="btn-timeline-toggle-wrap"
+              onClick={() => setIsTimelineExpanded((prev) => !prev)}
+              style={{
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 600,
+                minHeight: isMobile ? 34 : 28,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {isTimelineExpanded
+                ? (isEnglish ? 'Collapse Strip' : 'Thu gọn 1 dòng')
+                : (isEnglish ? `Show All (${timelineItems.length})` : `Xem tất cả (${timelineItems.length})`)}
+              {!isTimelineExpanded && <DownOutlined style={{ fontSize: 10, marginLeft: 4 }} />}
+            </Button>
+          </div>
 
-              const dateLabel = sched?.date ? `(${sched.date.slice(0, 5)})` : '';
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}>
+            {!isTimelineExpanded && (
+              <Button
+                size="middle"
+                icon={<LeftOutlined />}
+                aria-label={isEnglish ? 'Scroll sessions left' : 'Cuộn sang buổi trước'}
+                data-testid="btn-timeline-scroll-left"
+                disabled={!timelineScrollState.canLeft}
+                onClick={() => handleScrollTimelineBy(-360)}
+                style={{
+                  borderRadius: 10,
+                  height: 36,
+                  minWidth: 36,
+                  padding: 0,
+                  flexShrink: 0,
+                  boxShadow: timelineScrollState.canLeft ? '0 1px 3px rgba(15,23,42,0.1)' : 'none',
+                }}
+              />
+            )}
 
-              return (
-                <Button
-                  key={idx}
-                  type={isSelected ? 'primary' : 'default'}
-                  data-testid={`session-pill-${idx}`}
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+              {!isTimelineExpanded && timelineScrollState.canLeft && (
+                <div
                   style={{
-                    borderRadius: 10,
-                    height: 36,
-                    fontSize: 12,
-                    fontWeight: isSelected || isToday ? 700 : 500,
-                    borderStyle: hasPlan ? 'solid' : 'dashed',
-                    borderColor: isSelected ? undefined : isToday ? '#52c41a' : hasPlan ? '#91caff' : '#d9d9d9',
-                    backgroundColor: isSelected ? undefined : isToday ? '#f6ffed' : hasPlan ? '#f0f5ff' : '#fafafa',
-                    color: isSelected ? undefined : isToday ? '#389e0d' : hasPlan ? '#1d39c4' : '#8c8c8c',
-                    flexShrink: 0,
-                    padding: '0 12px',
+                    position: 'absolute',
+                    left: 0,
+                    top: 0,
+                    bottom: 4,
+                    width: 22,
+                    pointerEvents: 'none',
+                    zIndex: 2,
+                    background: 'linear-gradient(to right, #ffffff 15%, rgba(255,255,255,0))',
                   }}
-                  onClick={() => handleSelectSession(idx)}
-                >
-                  {isToday ? '🟢' : hasPlan ? (isReady ? '📘' : '✏️') : '⚪'}{' '}
-                  {isEnglish ? `Session ${idx}` : `Buổi ${idx}`} {dateLabel}{' '}
-                  {hasPlan ? '✓' : ''}{' '}
-                  {isToday ? (isEnglish ? '(Today)' : '(Hôm nay)') : ''}
-                </Button>
-              );
-            })}
+                />
+              )}
+              {!isTimelineExpanded && timelineScrollState.canRight && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: 0,
+                    bottom: 4,
+                    width: 28,
+                    pointerEvents: 'none',
+                    zIndex: 2,
+                    background: 'linear-gradient(to left, #ffffff 15%, rgba(255,255,255,0))',
+                  }}
+                />
+              )}
+
+              <div
+                ref={timelineScrollRef}
+                onScroll={syncTimelineScrollButtons}
+                onWheel={handleTimelineWheel}
+                data-testid="session-timeline-strip"
+                style={{
+                  display: 'flex',
+                  flexWrap: isTimelineExpanded ? 'wrap' : 'nowrap',
+                  gap: 8,
+                  overflowX: isTimelineExpanded ? 'visible' : 'auto',
+                  padding: isTimelineExpanded ? '4px 0' : '2px 2px 6px 2px',
+                  scrollbarWidth: 'thin',
+                  WebkitOverflowScrolling: 'touch',
+                }}
+              >
+                {timelineItems.map((item) => {
+                  if (item.kind === 'holiday') {
+                    const h = item.holiday;
+                    const isHolidaySelected = activeHoliday?.id === h.id;
+                    const displayHoliday = translateHolidayLabel(h.holidayLabel, isEnglish);
+                    return (
+                      <Tooltip key={h.id} title={`${displayHoliday} (${h.date})`}>
+                        <Button
+                          type={isHolidaySelected ? 'primary' : 'default'}
+                          data-testid={`holiday-pill-${h.isoDate}`}
+                          data-timeline-active={isHolidaySelected ? 'true' : undefined}
+                          style={{
+                            borderRadius: 10,
+                            height: 36,
+                            fontSize: 12,
+                            fontWeight: 700,
+                            borderStyle: 'dashed',
+                            borderColor: isHolidaySelected ? '#92400e' : '#f59e0b',
+                            backgroundColor: isHolidaySelected ? '#b45309' : '#fffbeb',
+                            color: isHolidaySelected ? '#ffffff' : '#92400e',
+                            flexShrink: 0,
+                            padding: '0 12px',
+                            whiteSpace: 'nowrap',
+                          }}
+                          onClick={() => handleSelectHoliday(h.id, { scrollInline: 'nearest' })}
+                        >
+                          🎄 {isEnglish ? 'Off' : 'Nghỉ'} ({h.shortDate})
+                        </Button>
+                      </Tooltip>
+                    );
+                  }
+
+                  const idx = item.idx;
+                  const p = visibleLessonPlans[idx];
+                  const sched = scheduleSessions.find((s) => s.sessionIndex === idx);
+                  const isSelected = !activeHoliday && idx === selectedSession;
+                  const isToday = currentSessionIndex && idx === currentSessionIndex;
+                  const hasPlan = Boolean(p);
+                  const isReady = (p?.status || LESSON_PLAN_STATUS.READY) === LESSON_PLAN_STATUS.READY;
+
+                  const dateLabel = sched?.date ? `(${sched.date.slice(0, 5)})` : '';
+
+                  return (
+                    <Button
+                      key={idx}
+                      type={isSelected ? 'primary' : 'default'}
+                      data-testid={`session-pill-${idx}`}
+                      data-timeline-active={isSelected ? 'true' : undefined}
+                      style={{
+                        borderRadius: 10,
+                        height: 36,
+                        fontSize: 12,
+                        fontWeight: isSelected || isToday ? 700 : 500,
+                        borderStyle: hasPlan ? 'solid' : 'dashed',
+                        borderColor: isSelected ? undefined : isToday ? '#52c41a' : hasPlan ? '#91caff' : '#d9d9d9',
+                        backgroundColor: isSelected ? undefined : isToday ? '#f6ffed' : hasPlan ? '#f0f5ff' : '#fafafa',
+                        color: isSelected ? undefined : isToday ? '#389e0d' : hasPlan ? '#1d39c4' : '#8c8c8c',
+                        flexShrink: 0,
+                        padding: '0 12px',
+                        whiteSpace: 'nowrap',
+                      }}
+                      onClick={() => handleSelectSession(idx, { scrollInline: 'nearest' })}
+                    >
+                      {isToday ? '🟢' : hasPlan ? (isReady ? '📘' : '✏️') : '⚪'}{' '}
+                      {isEnglish ? `Session ${idx}` : `Buổi ${idx}`} {dateLabel}{' '}
+                      {hasPlan ? '✓' : ''}{' '}
+                      {isToday ? (isEnglish ? '(Today)' : '(Hôm nay)') : ''}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {!isTimelineExpanded && (
+              <Button
+                size="middle"
+                icon={<RightOutlined />}
+                aria-label={isEnglish ? 'Scroll sessions right' : 'Cuộn sang buổi tiếp theo'}
+                data-testid="btn-timeline-scroll-right"
+                disabled={!timelineScrollState.canRight}
+                onClick={() => handleScrollTimelineBy(360)}
+                style={{
+                  borderRadius: 10,
+                  height: 36,
+                  minWidth: 36,
+                  padding: 0,
+                  flexShrink: 0,
+                  boxShadow: timelineScrollState.canRight ? '0 1px 3px rgba(15,23,42,0.1)' : 'none',
+                }}
+              />
+            )}
           </div>
         </div>
 
-        {/* 4. Active Selected Plan Details: REAL DATA vs. EMPTY STATE */}
-        {realPlan ? (
+        {/* 4. Active Selected Plan Details: HOLIDAY NOTICE vs. REAL DATA vs. EMPTY STATE */}
+        {activeHoliday ? (() => {
+          const nextSched = scheduleSessions.find((s) => s.sessionIndex === activeHoliday.nextSessionIndex);
+          const displayHoliday = translateHolidayLabel(activeHoliday.holidayLabel, isEnglish);
+          return (
+            <div
+              data-testid="active-holiday-notice-card"
+              style={{
+                backgroundColor: '#fffbeb',
+                border: '1.5px dashed #f59e0b',
+                borderRadius: 12,
+                padding: isMobile ? 16 : 24,
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: 32, lineHeight: 1.2, marginBottom: 8 }}>🎄</div>
+              <Space orientation="horizontal" size="small" wrap style={{ justifyContent: 'center', marginBottom: 8 }}>
+                <Tag color="warning" style={{ fontWeight: 700, borderRadius: 6, margin: 0, fontSize: 12 }}>
+                  {isEnglish ? 'Class Off / Holiday' : 'Lịch Nghỉ Học / Nghỉ Lễ'}
+                </Tag>
+                <Tag color="gold" style={{ fontWeight: 600, borderRadius: 6, margin: 0, fontSize: 12 }}>
+                  📅 {activeHoliday.dayName}, {activeHoliday.date}
+                </Tag>
+              </Space>
+              <Title level={5} style={{ margin: '6px 0 4px 0', color: '#92400e', fontWeight: 700 }}>
+                {displayHoliday}
+              </Title>
+              <Paragraph style={{ color: '#78350f', fontSize: 13, marginBottom: 14, maxWidth: 560, marginInline: 'auto' }}>
+                {nextSched
+                  ? (isEnglish
+                    ? `No live class on ${activeHoliday.date}. Lesson plan for Session ${activeHoliday.nextSessionIndex} has been automatically shifted to ${nextSched.dayName}, ${nextSched.date}.`
+                    : `Lớp nghỉ học ngày ${activeHoliday.date} (không có bài giảng). Giáo án Buổi ${activeHoliday.nextSessionIndex} đã được tự động dời sang ${nextSched.dayName}, ${nextSched.date}.`)
+                  : (isEnglish
+                    ? `No live class on ${activeHoliday.date}. All upcoming sessions are automatically shifted to the next scheduled class days.`
+                    : `Lớp nghỉ học ngày ${activeHoliday.date} (không có bài giảng). Các buổi học tiếp theo được tự động dời sang lịch học kế tiếp.`)}
+              </Paragraph>
+              {nextSched && (
+                <Button
+                  type="primary"
+                  data-testid="btn-jump-shifted-session"
+                  onClick={() => handleSelectSession(activeHoliday.nextSessionIndex)}
+                  style={{
+                    borderRadius: 8,
+                    minHeight: isMobile ? 40 : 36,
+                    fontWeight: 600,
+                    backgroundColor: '#d97706',
+                    borderColor: '#d97706',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {isEnglish
+                    ? `View Session ${activeHoliday.nextSessionIndex} (${nextSched.date}) →`
+                    : `Xem Buổi ${activeHoliday.nextSessionIndex} (${nextSched.date}) →`}
+                </Button>
+              )}
+            </div>
+          );
+        })() : realPlan ? (
           <div
             style={{
               backgroundColor: '#fafafa',
@@ -727,6 +1098,19 @@ export const ClassroomCurriculumPanel = ({
             }}
             data-testid="active-session-plan-card"
           >
+            {manualDateHolidayMatch && (
+              <Alert
+                type="warning"
+                showIcon
+                data-testid="manual-date-holiday-warning"
+                style={{ marginBottom: 12, borderRadius: 8 }}
+                message={
+                  isEnglish
+                    ? `Manual date (${realPlan.date}) falls on class holiday: ${translateHolidayLabel(manualDateHolidayMatch.label, true)}`
+                    : `Ngày dạy đặt thủ công (${realPlan.date}) trùng lịch nghỉ của lớp: ${translateHolidayLabel(manualDateHolidayMatch.label, false)}`
+                }
+              />
+            )}
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12, borderBottom: '1px solid #f0f0f0', paddingBottom: 10 }}>
               <Space orientation="horizontal" size="small" wrap align="start">
                 <Tag color="geekblue" style={{ fontSize: 13, padding: '2px 8px', borderRadius: 6, fontWeight: 700, marginTop: 2 }}>
@@ -756,10 +1140,19 @@ export const ClassroomCurriculumPanel = ({
                     📌 {realPlan.sourceTemplateCode}
                   </Tag>
                 )}
-                {(realPlan.date || selectedSched?.date) && (
-                  <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                    📅 {isEnglish ? 'Date: ' : 'Ngày: '}{realPlan.date || selectedSched?.date}
+                {effectivePlanDate && (
+                  <Text type="secondary" data-testid="classroom-active-lesson-date" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                    📅 {isEnglish ? 'Date: ' : 'Ngày: '}{effectivePlanDate}
                   </Text>
+                )}
+                {shiftedFromHolidayDate && (
+                  <Tag
+                    color="gold"
+                    data-testid="lesson-shifted-from-holiday-tag"
+                    style={{ margin: 0, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', borderRadius: 6 }}
+                  >
+                    ↪ {isEnglish ? `Shifted from ${shiftedFromHolidayDate.slice(0, 5)}` : `Dời từ ${shiftedFromHolidayDate.slice(0, 5)}`}
+                  </Tag>
                 )}
                 <Tag color={realPlan.status === LESSON_PLAN_STATUS.READY ? 'success' : 'warning'} style={{ borderRadius: 12, fontSize: 11, whiteSpace: 'nowrap', margin: 0 }}>
                   {realPlan.status === LESSON_PLAN_STATUS.READY
@@ -1277,7 +1670,7 @@ export const ClassroomCurriculumPanel = ({
           </div>
         )}
 
-        {!isStudent && (
+        {!isStudent && !activeHoliday && (
           <TeacherSessionNoteBox
             cls={cls}
             sessionIndex={selectedSession}

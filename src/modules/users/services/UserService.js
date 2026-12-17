@@ -19,6 +19,9 @@ import {
   ROLE_LABELS,
   resolveAuthProvidersByEmail,
   normalizePhoneNumber,
+  normalizeComparableStudentName,
+  classifyStudentDuplicateCandidates,
+  isActiveUserProfile,
   toEnglishName,
   generateFamilyId,
 } from '../models/user.model';
@@ -86,22 +89,32 @@ export class UserService extends BaseModuleService {
 
     if (userRecord.uid) {
       try {
-        await setDoc(
-          doc(db, this.SECURITY_PROFILES_COLLECTION, String(userRecord.uid)),
-          sanitizeFirestoreData({
-            uid: String(userRecord.uid),
-            userId,
-            code: userRecord.code || userId,
-            email: String(userRecord.email || '').trim().toLowerCase(),
-            name: userRecord.name || userId,
-            englishName: userRecord.englishName || '',
-            role: userRecord.role || USER_ROLES.STUDENT,
-            status: isActive ? 'active' : (userRecord.isDeleted ? 'deleted' : 'disabled'),
-            enrolledClassIds: Array.isArray(userRecord.enrolledClassIds) ? userRecord.enrolledClassIds : [],
-            updatedAt: nowIso,
-          }),
-          { merge: true }
-        );
+        const secRef = doc(db, this.SECURITY_PROFILES_COLLECTION, String(userRecord.uid));
+        // [BG-20261216-02]: Chống ghi đè nhầm security_profiles/{legacySharedUid} đang thuộc về anh/chị/em hoặc hồ sơ mới khác
+        const existingSec = await getDoc(secRef).catch(() => null);
+        const existingSecOwner = existingSec?.exists()
+          ? String(existingSec.data()?.userId || '').trim().toUpperCase()
+          : '';
+        const canSafelySyncSecDoc = !existingSecOwner || existingSecOwner === userId.toUpperCase();
+
+        if (canSafelySyncSecDoc) {
+          await setDoc(
+            secRef,
+            sanitizeFirestoreData({
+              uid: String(userRecord.uid),
+              userId,
+              code: userRecord.code || userId,
+              email: String(userRecord.email || '').trim().toLowerCase(),
+              name: userRecord.name || userId,
+              englishName: userRecord.englishName || '',
+              role: userRecord.role || USER_ROLES.STUDENT,
+              status: isActive ? 'active' : (userRecord.isDeleted ? 'deleted' : 'disabled'),
+              enrolledClassIds: Array.isArray(userRecord.enrolledClassIds) ? userRecord.enrolledClassIds : [],
+              updatedAt: nowIso,
+            }),
+            { merge: true }
+          );
+        }
       } catch (err) {
         console.warn('[UserService.syncSecurityProfile] Warn:', err.message);
       }
@@ -261,6 +274,9 @@ export class UserService extends BaseModuleService {
    * - SĐT chính và SĐT phụ trên cùng 1 tài khoản không được trùng nhau.
    */
   static async checkDuplicateContact({
+    name = '',
+    dateOfBirth = '',
+    confirmDistinctSameNameDob = false,
     email,
     phoneNumber,
     secondaryPhone = '',
@@ -271,6 +287,12 @@ export class UserService extends BaseModuleService {
   }) {
     if (!IS_FIREBASE_ENABLED || !db) return;
 
+    const makeValidationErr = (msg) => {
+      const e = new Error(msg);
+      e.isDuplicateValidationError = true;
+      return e;
+    };
+
     try {
       const cleanEmail = email ? String(email).trim().toLowerCase() : '';
       const cleanPhone = normalizePhoneNumber(phoneNumber);
@@ -279,78 +301,105 @@ export class UserService extends BaseModuleService {
 
       // 1. Không cho trùng SĐT chính và SĐT phụ trên cùng 1 tài khoản
       if (cleanPhone && cleanSecondary && cleanPhone === cleanSecondary) {
-        throw new Error('Số điện thoại phụ không được trùng với số điện thoại chính.');
+        throw makeValidationErr('Số điện thoại phụ không được trùng với số điện thoại chính.');
       }
 
       const colRef = collection(db, this.COLLECTION_NAME);
       const snap = await getDocs(colRef);
       if (snap.empty) return;
 
-      for (const d of snap.docs) {
-        const u = d.data();
-        if (u.isDeleted || u.isMock) continue;
-        const uId = (u.id || u.code || d.id || '').toUpperCase();
+      const rawUsers = snap.docs.map((d) => ({ ...d.data(), firestoreDocId: d.id }));
+
+      // 2. Phân loại toàn diện Học viên trùng cùng 1 bé / Anh chị em cùng nhà / Trùng Họ tên + Ngày sinh khác SĐT / Trùng Email
+      const {
+        exactSameChildOnSamePhone,
+        sameNameAndDobDifferentPhone,
+        emailConflictUser,
+      } = classifyStudentDuplicateCandidates({
+        name,
+        email: cleanEmail,
+        phoneNumber: cleanPhone,
+        dateOfBirth,
+        targetRole,
+        existingUsers: rawUsers,
+        excludeUserId: exclude,
+      });
+
+      if (exactSameChildOnSamePhone) {
+        const dupCode = exactSameChildOnSamePhone.code || exactSameChildOnSamePhone.id || exactSameChildOnSamePhone.firestoreDocId;
+        const dupClass = exactSameChildOnSamePhone.className || (exactSameChildOnSamePhone.enrolledClassIds || []).join(', ');
+        const dupCreator = exactSameChildOnSamePhone.createdByName || exactSameChildOnSamePhone.createdBy || 'Giáo vụ';
+        throw makeValidationErr(
+          `Học viên '${exactSameChildOnSamePhone.name}' (Mã ${dupCode}${dupClass ? ` — Lớp ${dupClass}` : ''}) với SĐT phụ huynh '${cleanPhone}' đã tồn tại trên hệ thống (do ${dupCreator} tạo). Vui lòng mở hồ sơ ${dupCode} thay vì tạo trùng.`
+        );
+      }
+
+      if (emailConflictUser) {
+        throw makeValidationErr(
+          `Địa chỉ email '${cleanEmail}' đã được đăng ký cho tài khoản ${emailConflictUser.name} (${emailConflictUser.code || emailConflictUser.id} - ${emailConflictUser.roleLabel || emailConflictUser.role}). Mỗi gia đình/tài khoản phải dùng địa chỉ email riêng biệt.`
+        );
+      }
+
+      if (sameNameAndDobDifferentPhone.length > 0 && !confirmDistinctSameNameDob) {
+        const dup = sameNameAndDobDifferentPhone[0];
+        const dupCode = dup.code || dup.id || dup.firestoreDocId;
+        throw makeValidationErr(
+          `Phát hiện học viên trùng cả Họ tên và Ngày sinh (${dup.dateOfBirth}): ${dup.name} (Mã ${dupCode} — SĐT ${dup.phoneNumber}). Vui lòng kiểm tra xem có phải cùng 1 bé đăng ký SĐT Bố/Mẹ khác nhau, hoặc tick xác nhận đây là 2 học viên khác nhau.`
+        );
+      }
+
+      // 3. Kiểm tra bảo mật Số điện thoại CHÍNH đối với tài khoản Cán bộ / Giáo viên
+      for (const u of rawUsers) {
+        if (u.isDeleted || u.isMock || String(u.status || '').toLowerCase() === 'deleted') continue;
+        const uId = (u.id || u.code || u.firestoreDocId || '').toUpperCase();
         if (exclude && uId === exclude) continue;
 
-        // 2. Kiểm tra trùng Email: Email là duy nhất 100% trên toàn hệ thống
-        if (cleanEmail && u.email && String(u.email).trim().toLowerCase() === cleanEmail) {
-          throw new Error(
-            `Địa chỉ email '${cleanEmail}' đã được đăng ký cho tài khoản ${u.name} (${u.code || u.id} - ${u.roleLabel || u.role}). Mỗi tài khoản phải có một email duy nhất.`
-          );
-        }
-
         const existingPhone = normalizePhoneNumber(u.phoneNumber);
-
-        // 3. Kiểm tra trùng Số điện thoại CHÍNH (SĐT phụ không dùng đăng nhập nên không chặn)
-        if (cleanPhone) {
-          const isMatchPrimary = existingPhone && existingPhone === cleanPhone;
-
-          if (isMatchPrimary) {
-            // Trường hợp A: Cả 2 đều là Học Viên -> Cho phép chia sẻ SĐT phụ huynh (anh chị em ruột trong gia đình)
-            const targetIsStudent = String(targetRole || '').toLowerCase() === USER_ROLES.STUDENT.toLowerCase();
-            const existingIsStudent = String(u.role || '').toLowerCase() === USER_ROLES.STUDENT.toLowerCase();
-            if (targetIsStudent && existingIsStudent) {
-              continue;
-            }
-
-            // Trường hợp B: Tài khoản hiện tại `u` là Cán bộ / Lãnh đạo (Admin, Director, Academic, Accountant, Teacher)
-            if (u.role !== USER_ROLES.STUDENT) {
-              const actorId = (actorUser?.id || actorUser?.code || '').toUpperCase();
-              const targetStaffId = (u.id || u.code || '').toUpperCase();
-              const isActorTheStaffMember = Boolean(actorId && actorId === targetStaffId);
-              const isActorAdmin = actorUser?.role === 'admin' || actorId === 'ADM001';
-
-              // [CHỐT CHẶN BẢO MẬT]: Chỉ DUY NHẤT chính Cán bộ đó hoặc IT Admin tối cao mới được phép khai báo con dùng SĐT của Cán bộ!
-              // Giáo vụ (academic) hoặc người khác cố tình dùng SĐT của Cán bộ lãnh đạo sẽ bị CHẶN ĐỨNG NGAY!
-              if (!isActorTheStaffMember && !isActorAdmin) {
-                UserAuditService.logAction({
-                  actor: actorUser || { id: 'ANONYMOUS', name: 'Unknown', role: 'unknown' },
-                  action: AUDIT_ACTIONS.SECURITY_ALERT || 'SECURITY_ALERT',
-                  target: u,
-                  description: `CẢNH BÁO BẢO MẬT: Người dùng '${actorUser?.name || 'Unknown'}' (${actorUser?.role || 'unknown'}) cố tình dùng Số điện thoại của Cán bộ '${u.name}' (${u.roleLabel || u.role}) để tạo/sửa tài khoản. Hệ thống đã chặn đứng.`,
-                }).catch(() => { });
-
-                throw new Error(
-                  `CẢNH BÁO BẢO MẬT: Số điện thoại '${cleanPhone}' thuộc về Cán bộ/Lãnh đạo ${u.name} (${u.roleLabel || u.role}). Bạn không có quyền sử dụng số điện thoại của Cán bộ khác để đăng ký tài khoản.`
-                );
-              }
-
-              // Được phép nếu chính Cán bộ hoặc Admin tối cao tạo con
-              continue;
-            }
-
-            throw new Error(
-              `Số điện thoại chính '${cleanPhone}' đã được đăng ký cho tài khoản ${u.name} (${u.code || u.id} - ${u.roleLabel || u.role}). Mỗi tài khoản cán bộ/giáo viên phải có số điện thoại riêng biệt.`
-            );
+        if (cleanPhone && existingPhone && existingPhone === cleanPhone) {
+          const targetIsStudent = String(targetRole || '').toLowerCase() === USER_ROLES.STUDENT.toLowerCase();
+          const existingIsStudent = String(u.role || '').toLowerCase() === USER_ROLES.STUDENT.toLowerCase();
+          if (targetIsStudent && existingIsStudent) {
+            continue;
           }
+
+          if (u.role !== USER_ROLES.STUDENT) {
+            const actorId = (actorUser?.id || actorUser?.code || '').toUpperCase();
+            const targetStaffId = (u.id || u.code || '').toUpperCase();
+            const isActorTheStaffMember = Boolean(actorId && actorId === targetStaffId);
+            const isActorAdmin = actorUser?.role === 'admin' || actorId === 'ADM001';
+
+            if (!isActorTheStaffMember && !isActorAdmin) {
+              UserAuditService.logAction({
+                actor: actorUser || { id: 'ANONYMOUS', name: 'Unknown', role: 'unknown' },
+                action: AUDIT_ACTIONS.SECURITY_ALERT || 'SECURITY_ALERT',
+                target: u,
+                description: `CẢNH BÁO BẢO MẬT: Người dùng '${actorUser?.name || 'Unknown'}' (${actorUser?.role || 'unknown'}) cố tình dùng Số điện thoại của Cán bộ '${u.name}' (${u.roleLabel || u.role}) để tạo/sửa tài khoản. Hệ thống đã chặn đứng.`,
+              }).catch(() => { });
+
+              throw makeValidationErr(
+                `CẢNH BÁO BẢO MẬT: Số điện thoại '${cleanPhone}' thuộc về Cán bộ/Lãnh đạo ${u.name} (${u.roleLabel || u.role}). Bạn không có quyền sử dụng số điện thoại của Cán bộ khác để đăng ký tài khoản.`
+              );
+            }
+
+            if (targetIsStudent) {
+              continue;
+            }
+          }
+
+          throw makeValidationErr(
+            `Số điện thoại chính '${cleanPhone}' đã được đăng ký cho tài khoản ${u.name} (${u.code || u.id} - ${u.roleLabel || u.role}). Mỗi tài khoản cán bộ/giáo viên phải có số điện thoại riêng biệt.`
+          );
         }
       }
     } catch (err) {
       if (
-        err.message &&
-        (err.message.includes('đã được đăng ký') ||
-          err.message.includes('Số điện thoại phụ không được trùng') ||
-          err.message.includes('CẢNH BÁO BẢO MẬT'))
+        err?.isDuplicateValidationError ||
+        (err.message &&
+          (err.message.includes('đã được đăng ký') ||
+            err.message.includes('đã tồn tại trên hệ thống') ||
+            err.message.includes('trùng cả Họ tên và Ngày sinh') ||
+            err.message.includes('Số điện thoại phụ không được trùng') ||
+            err.message.includes('CẢNH BÁO BẢO MẬT')))
       ) {
         throw err;
       }
@@ -513,8 +562,11 @@ export class UserService extends BaseModuleService {
       }
     }
 
-    // 4. Kiểm tra tính duy nhất (cho phép dùng chung SĐT trong cùng cụm gia đình)
+    // 4. Kiểm tra tính duy nhất (chặn đúp cùng 1 bé, cho phép anh/chị/em cùng cụm gia đình)
     await this.checkDuplicateContact({
+      name: userData.name,
+      dateOfBirth: userData.dateOfBirth,
+      confirmDistinctSameNameDob: Boolean(userData.confirmDistinctSameNameDob),
       email: cleanEmail,
       phoneNumber: cleanPhone,
       secondaryPhone: cleanSecondaryPhone,
@@ -584,7 +636,9 @@ export class UserService extends BaseModuleService {
       updatedAt: new Date().toISOString(),
     };
 
-    // 3. Lưu vào Cloud Firestore lakeducationdb (Guard BG-20261211-03: Khóa Transaction cấm ghi đè bản ghi cũ)
+    delete newUser.confirmDistinctSameNameDob;
+
+    // 3. Lưu vào Cloud Firestore lakeducationdb (Guard BG-20261211-03 & BG-20261216-02: Khóa Transaction + chống Race tạo đúp cùng 1 bé)
     if (IS_FIREBASE_ENABLED && db) {
       try {
         const docRef = doc(db, this.COLLECTION_NAME, userId);
@@ -596,6 +650,40 @@ export class UserService extends BaseModuleService {
           }
           tx.set(docRef, sanitizedRecord);
         });
+
+        // [CONCURRENT DUPLICATE RACE GUARD]: Nếu 2 phiên Giáo vụ bấm Tạo cùng 1 bé ở cùng mili-giây,
+        // giữ lại duy nhất bản ghi có khóa thời gian (createdAt + id) nhỏ nhất và tự động thu hồi bản đúp.
+        if (targetRole === USER_ROLES.STUDENT && cleanPhone && newUser.name) {
+          const targetCompName = normalizeComparableStudentName(newUser.name);
+          const raceSnap = await getDocs(collection(db, this.COLLECTION_NAME));
+          const sameChildActives = raceSnap.docs
+            .map((d) => ({ docId: d.id, ...d.data() }))
+            .filter(
+              (u) =>
+                isActiveUserProfile(u) &&
+                String(u.role || '').toLowerCase() === USER_ROLES.STUDENT &&
+                normalizePhoneNumber(u.phoneNumber) === cleanPhone &&
+                normalizeComparableStudentName(u.name) === targetCompName
+            )
+            .sort((a, b) =>
+              `${a.createdAt || ''}::${a.docId}`.localeCompare(`${b.createdAt || ''}::${b.docId}`)
+            );
+
+          if (sameChildActives.length > 1 && sameChildActives[0].docId !== userId) {
+            const winner = sameChildActives[0];
+            await updateDoc(docRef, {
+              isDeleted: true,
+              status: USER_STATUS.DELETED,
+              deletedAt: new Date().toISOString(),
+              deletedBy: 'SYSTEM_DEDUP_GUARD',
+              deletedByRole: actorUser.role || 'system',
+              deleteReason: `Auto-rollback concurrent duplicate of ${winner.code || winner.docId}`,
+            });
+            throw new Error(
+              `Học viên '${winner.name}' (Mã ${winner.code || winner.docId}) với SĐT '${cleanPhone}' vừa được tạo đồng thời. Hệ thống đã chặn bản trùng.`
+            );
+          }
+        }
         await this.syncPublicDirectoryAndSecurityProfile({
           ...newUser,
           rawPasswordForProvision: userData.password || 'LakEducation@2026',
@@ -820,6 +908,9 @@ export class UserService extends BaseModuleService {
 
     // 4. Kiểm tra trùng lặp với tài khoản khác (cho phép chung familyId)
     await this.checkDuplicateContact({
+      name: updateData.name !== undefined ? updateData.name : targetUser.name,
+      dateOfBirth: updateData.dateOfBirth !== undefined ? updateData.dateOfBirth : targetUser.dateOfBirth,
+      confirmDistinctSameNameDob: Boolean(updateData.confirmDistinctSameNameDob ?? true),
       email: cleanEmail,
       phoneNumber: cleanPhone,
       secondaryPhone: cleanSecondaryPhone,
@@ -879,6 +970,7 @@ export class UserService extends BaseModuleService {
       updatedUser.password = PasswordHashService.hashPassword(String(updateData.newPassword).trim());
     }
     delete updatedUser.newPassword;
+    delete updatedUser.confirmDistinctSameNameDob;
 
     // 1. Cập nhật Firestore (loại bỏ triệt để các trường undefined)
     const cleanPayload = sanitizeFirestoreData(updatedUser);

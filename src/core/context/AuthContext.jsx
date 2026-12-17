@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
 import { ROLE_DEFAULT_ERP_ROUTE } from '../config/siteConfig';
 import { AuthService } from '../services/AuthService';
+import { isActiveUserProfile } from '../../modules/users/models/user.model';
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithCustomToken, signInWithEmailAndPassword } from 'firebase/auth';
 import { auth, db, IS_FIREBASE_ENABLED, IS_DEVELOPMENT_FIREBASE, IS_LOCAL_EMULATOR } from '../services/firebase';
@@ -667,6 +668,8 @@ export const AuthProvider = ({ children }) => {
   const loginWithGoogle = useCallback(async () => {
     const userProfile = await AuthService.signInWithGoogle();
     setAuthenticatedUser(userProfile);
+    persistMinimalSessionCache(userProfile);
+    setFirebaseAuthUser(auth?.currentUser || (userProfile.uid ? { uid: userProfile.uid } : null));
     setAllSystemUsers((prev) => {
       const uid = (userProfile.id || userProfile.code || '').toUpperCase();
       if (!uid) return prev;
@@ -684,7 +687,7 @@ export const AuthProvider = ({ children }) => {
       role: userProfile.role,
       defaultRoute,
     };
-  }, []);
+  }, [persistMinimalSessionCache]);
 
   /**
    * Đăng nhập THẬT bằng Email & Mật khẩu qua Firebase Auth & Cloud Firestore DB
@@ -696,6 +699,8 @@ export const AuthProvider = ({ children }) => {
       return res;
     }
     setAuthenticatedUser(res);
+    persistMinimalSessionCache(res);
+    setFirebaseAuthUser(auth?.currentUser || (res.uid ? { uid: res.uid } : null));
     setAllSystemUsers((prev) => {
       const uid = (res.id || res.code || '').toUpperCase();
       if (!uid) return prev;
@@ -713,7 +718,7 @@ export const AuthProvider = ({ children }) => {
       role: res.role,
       defaultRoute,
     };
-  }, []);
+  }, [persistMinimalSessionCache]);
 
   /**
    * Xác thực mật khẩu tại chỗ để nâng cấp phiên legacy (chưa có Firebase Auth Token) sang Custom Token
@@ -781,7 +786,9 @@ export const AuthProvider = ({ children }) => {
     const results = [];
     const seen = new Set();
 
-    const add = (u) => {
+    const add = (u, allowCurrent = false) => {
+      if (!u) return;
+      if (!allowCurrent && !isActiveUserProfile(u)) return;
       const uKey = (u.id || u.code || '').toUpperCase();
       if (uKey && !seen.has(uKey)) {
         seen.add(uKey);
@@ -789,17 +796,19 @@ export const AuthProvider = ({ children }) => {
       }
     };
 
-    // Luôn đưa tài khoản hiện tại vào đầu danh sách
-    add(authenticatedUser);
+    // Luôn đưa tài khoản hiện tại vào đầu danh sách (nếu chưa bị xóa mềm)
+    if (!authenticatedUser.isDeleted && String(authenticatedUser.status || 'active').toLowerCase() !== 'deleted') {
+      add(authenticatedUser, true);
+    }
 
-    // Bổ sung các hồ sơ đã gắn trong authenticatedUser.linkedProfiles (nếu có từ lúc đăng nhập)
+    // Bổ sung các hồ sơ ĐANG HOẠT ĐỘNG đã gắn trong authenticatedUser.linkedProfiles (nếu có từ lúc đăng nhập)
     if (Array.isArray(authenticatedUser.linkedProfiles)) {
-      authenticatedUser.linkedProfiles.forEach(add);
+      authenticatedUser.linkedProfiles.forEach((p) => add(p, false));
     }
 
     // Tra cứu trong allSystemUsers:
     for (const u of allSystemUsers) {
-      if (u.isDeleted || u.status === 'deleted') continue;
+      if (!isActiveUserProfile(u)) continue;
       const uId = (u.id || u.code || '').toUpperCase();
       const uFamily = u.familyId;
       const uParent = (u.parentUserId || '').toUpperCase();
@@ -849,8 +858,21 @@ export const AuthProvider = ({ children }) => {
           linkedProfiles,
         };
         setAuthenticatedUser(nextUser);
+        persistMinimalSessionCache(nextUser);
         localStorage.setItem(STORAGE_AUTH_USER_KEY, target.id || target.code);
         localStorage.setItem('lak_active_profile_id', target.id || target.code);
+
+        // [BG-20261216-02]: Đồng bộ ngầm Firebase Auth Custom Token sang đúng UID riêng của hồ sơ được chọn
+        AuthService.switchLinkedProfileSession(target.id || target.code)
+          .then((serverUser) => {
+            if (serverUser) {
+              const merged = { ...nextUser, ...serverUser, linkedProfiles };
+              setAuthenticatedUser(merged);
+              persistMinimalSessionCache(merged);
+            }
+          })
+          .catch(() => {});
+
         return nextUser;
       }
       return null;

@@ -32,6 +32,7 @@ import { useAuth } from '../../../core/context/AuthContext';
 import { localizeSystemMessage } from '../../../core/i18n/i18n';
 import {
   detectLoginIdentifierType,
+  filterActiveLoginProfiles,
   ROLE_COLORS,
   ROLE_LABELS,
 } from '../../../modules/users/models/user.model';
@@ -99,7 +100,19 @@ export const SystemLoginModal = ({
       const password = values.password;
       const result = await loginWithEmail(identifier, password);
       if (result?.requireProfileSelection) {
-        setCandidateProfiles(result.matchedProfiles);
+        const activeProfiles = filterActiveLoginProfiles(result.matchedProfiles || []);
+        if (activeProfiles.length === 1) {
+          const singleRes = await loginWithEmail(
+            identifier,
+            password,
+            activeProfiles[0].id || activeProfiles[0].code
+          );
+          if (singleRes && singleRes.success) {
+            onLoginSuccess(singleRes);
+          }
+          return;
+        }
+        setCandidateProfiles(activeProfiles);
         setPendingCredentials({ identifier, password });
         return;
       }

@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "masterDocPath": "docs/quality/MASTER_DEPLOY_TEST_CASES.md",
   "runnerScriptPath": "scripts/qc_master_pre_post_deploy_suite.py",
-  "updatedAt": "2026-12-16T02:51:10.605Z",
+  "updatedAt": "2026-12-17T04:10:22.579Z",
   "testCases": [
     {
       "id": "U01-01",
@@ -783,6 +783,26 @@
       "title": "Form sinh Hợp đồng Giảng dạy Online Song ngữ Chuẩn Luật VN 2026 (V2.2.1 + Dấu tick Gross/Net & TNCN A/B/C + Phụ lục 01 DPA + 4 khung chữ ký + Bất biến DOCX SHA-256)",
       "assertionSummary": "Mẫu mặc định V2.2.1 (TPL_HDDV_LAK_2026_V22_DPA) giữ tương thích ngược V1.0, tự động điền hồ sơ GV, bắt buộc Tax Review Guard trước khi trình Giám đốc, xuất Word (.docx) thật khớp 46 thẻ không sót {{tag}}, có dấu tick ☑/☐ Gross/Net & Phương án Thuế A(0%)/B(5%)/C(20%), Phụ lục 01 DPA xuyên biên giới, 4 khung chữ ký PNG, che STK/TIN và Zero Overflow-X 1366px/390px",
       "addedAt": "2026-12-16"
+    },
+    {
+      "id": "BG-20261216-02",
+      "category": "BUG_FIX",
+      "sourceRef": "docs/specs/bg_20261216_02_soft_deleted_duplicate_login_and_sibling_identity.spec.md",
+      "role": "admin,director,academic,student",
+      "route": "/user-management/new",
+      "title": "Chặn hiện tài khoản đã xóa mềm trên Select Child, tách UID 1-1 anh chị em chung Email mẹ, chặn tạo đúp cùng 1 học viên & sửa vỡ chữ dọc Mobile Login",
+      "assertionSummary": "Tài khoản đã xóa mềm/khóa bị lọc sạch khỏi bảng Select Child và Switch Child (còn 1 hồ sơ active vào thẳng 100%); gõ trùng SĐT (+84/0) + Họ tên học viên (có/không dấu) trên /user-management/new hiện cảnh báo đỏ duplicate-same-student-alert kèm nút open-existing-student-btn và khóa nút tạo; Zero Overflow-X trên Desktop 1366px & Mobile 390px",
+      "addedAt": "2026-12-16"
+    },
+    {
+      "id": "FB-20261217-01",
+      "category": "USER_FEEDBACK",
+      "sourceRef": "docs/specs/fb_20261217_01_lesson_plan_holiday_shift_and_timeline_badge.spec.md",
+      "role": "academic,teacher,lesson_planner,student",
+      "route": "/classroom/LH004?tab=curriculum",
+      "title": "Tự động dời ngày Lesson Plan khi có lịch nghỉ (holidays) và hiển thị mốc/thẻ thông báo nghỉ học trên Timeline",
+      "assertionSummary": "Unit tests (generateClassHolidayDates, resolveEffectiveLessonPlanDate, resolveLessonPlanSessionStartMs, syncAutoLessonPlanDatesForClass) pass; /classroom/LH004?tab=curriculum renders holiday-pill-2026-12-16 between Session 13 (14/12) and Session 14 (18/12); clicking holiday pill shows active-holiday-notice-card with 0 lesson content and Jump button shifts to Session 14 with Date 18/12/2026; Desktop 1366px & Mobile 390px Zero Overflow-X",
+      "addedAt": "2026-12-17"
     }
   ]
 }

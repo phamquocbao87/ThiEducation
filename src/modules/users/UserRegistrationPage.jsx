@@ -19,6 +19,7 @@ import {
   Breadcrumb,
   DatePicker,
   Upload,
+  Checkbox,
 } from 'antd';
 import {
   UserOutlined,
@@ -61,6 +62,8 @@ import {
   toEnglishName,
   generateFamilyId,
   normalizePhoneNumber,
+  normalizeComparableStudentName,
+  normalizeComparableDateOfBirth,
 } from './models/user.model';
 
 export const DEFAULT_ACTIVE_CLASSES = [];
@@ -120,6 +123,8 @@ export const UserRegistrationPage = () => {
   }, []);
 
   // Theo dõi giá trị realtime của form
+  const watchedName = Form.useWatch('name', form) || '';
+  const watchedDob = Form.useWatch('dateOfBirth', form);
   const watchedEmail = Form.useWatch('email', form) || '';
   const watchedRole = Form.useWatch('role', form) || defaultRole;
   const watchedPhone = Form.useWatch('phoneNumber', form) || '';
@@ -127,6 +132,17 @@ export const UserRegistrationPage = () => {
   const watchedEnrolledClassIds = Form.useWatch('enrolledClassIds', form) || [];
   const isTargetStudent = watchedRole === USER_ROLES.STUDENT;
   const isGmail = isGmailAddress(watchedEmail);
+  const [confirmDistinctStudent, setConfirmDistinctStudent] = useState(false);
+
+  const formattedWatchedDob = useMemo(() => {
+    if (!watchedDob) return '';
+    if (typeof watchedDob.format === 'function') return watchedDob.format('DD/MM/YYYY');
+    return normalizeComparableDateOfBirth(String(watchedDob));
+  }, [watchedDob]);
+
+  useEffect(() => {
+    setConfirmDistinctStudent(false);
+  }, [watchedName, formattedWatchedDob, watchedPhone]);
 
   // Kiểm tra trùng lịch học online thời gian thực
   const scheduleConflictInfo = useMemo(() => {
@@ -236,6 +252,50 @@ export const UserRegistrationPage = () => {
     return null;
   }, [watchedPhone, allSystemUsers, currentUser]);
 
+  // [BG-20261216-02]: Phân tách rõ "Tạo đúp cùng 1 bé" (Chặn cứng) vs "Anh/Chị/Em ruột cùng SĐT" vs "Trùng Họ tên + Ngày sinh khác SĐT"
+  const exactDuplicateStudent = useMemo(() => {
+    if (!isTargetStudent) return null;
+    const compName = normalizeComparableStudentName(watchedName);
+    const cleanP1 = normalizePhoneNumber(watchedPhone);
+    if (!compName || !cleanP1) return null;
+    return (
+      detectedSiblings.find(
+        (s) =>
+          normalizePhoneNumber(s.phoneNumber) === cleanP1 &&
+          normalizeComparableStudentName(s.name) === compName
+      ) || null
+    );
+  }, [isTargetStudent, watchedName, watchedPhone, detectedSiblings]);
+
+  const genuineSiblings = useMemo(() => {
+    if (!exactDuplicateStudent) return detectedSiblings;
+    const dupId = String(exactDuplicateStudent.id || exactDuplicateStudent.code || '').toUpperCase();
+    return detectedSiblings.filter((s) => String(s.id || s.code || '').toUpperCase() !== dupId);
+  }, [detectedSiblings, exactDuplicateStudent]);
+
+  const sameNameDobOtherPhoneMatches = useMemo(() => {
+    if (!isTargetStudent || exactDuplicateStudent) return [];
+    const compName = normalizeComparableStudentName(watchedName);
+    const compDob = normalizeComparableDateOfBirth(formattedWatchedDob);
+    const cleanP1 = normalizePhoneNumber(watchedPhone);
+    if (!compName || !compDob || !Array.isArray(allSystemUsers)) return [];
+    return allSystemUsers.filter((u) => {
+      if (!u || u.isDeleted || u.isMock || u.role !== USER_ROLES.STUDENT) return false;
+      if (String(u.status || '').toLowerCase() === 'deleted') return false;
+      const uPhone = normalizePhoneNumber(u.phoneNumber);
+      if (cleanP1 && uPhone === cleanP1) return false;
+      return (
+        normalizeComparableStudentName(u.name) === compName &&
+        normalizeComparableDateOfBirth(u.dateOfBirth) === compDob
+      );
+    });
+  }, [isTargetStudent, exactDuplicateStudent, watchedName, formattedWatchedDob, watchedPhone, allSystemUsers]);
+
+  const isSubmitBlockedByDuplicate =
+    Boolean(detectedStaffOwner) ||
+    Boolean(exactDuplicateStudent) ||
+    (sameNameDobOtherPhoneMatches.length > 0 && !confirmDistinctStudent);
+
   // Giá trị mặc định ban đầu (Khởi tạo 1 lần qua initialValues của Ant Design Form)
   const initialValues = useMemo(() => ({
     role: defaultRole,
@@ -283,6 +343,25 @@ export const UserRegistrationPage = () => {
       if (detectedStaffOwner) {
         throw new Error(
           `CẢNH BÁO BẢO MẬT: Số điện thoại '${cleanPhone}' thuộc về Cán bộ/Lãnh đạo ${detectedStaffOwner.name} (${detectedStaffOwner.roleLabel || detectedStaffOwner.role}). Bạn không có quyền sử dụng số điện thoại của Cán bộ để đăng ký tài khoản.`
+        );
+      }
+
+      // 0.1. Chốt chặn chống tạo đúp cùng 1 học viên (BG-20261216-02)
+      if (exactDuplicateStudent) {
+        const dupCode = exactDuplicateStudent.code || exactDuplicateStudent.id;
+        throw new Error(
+          isEnglish
+            ? `Student '${exactDuplicateStudent.name}' (${dupCode}) with phone '${cleanPhone}' already exists. Please open ${dupCode} instead of creating a duplicate.`
+            : `Học viên '${exactDuplicateStudent.name}' (Mã ${dupCode}) với SĐT '${cleanPhone}' đã tồn tại. Vui lòng mở hồ sơ ${dupCode} thay vì tạo trùng.`
+        );
+      }
+
+      if (sameNameDobOtherPhoneMatches.length > 0 && !confirmDistinctStudent) {
+        const dup = sameNameDobOtherPhoneMatches[0];
+        throw new Error(
+          isEnglish
+            ? `Found existing student '${dup.name}' (${dup.code || dup.id}) with the exact same name and date of birth. Please verify or tick confirmation box.`
+            : `Phát hiện học viên '${dup.name}' (${dup.code || dup.id}) trùng cả Họ tên và Ngày sinh. Vui lòng kiểm tra hoặc tick xác nhận là 2 học viên khác nhau.`
         );
       }
 
@@ -384,6 +463,7 @@ export const UserRegistrationPage = () => {
         bio: values.bio || '',
         position: values.position || '',
         department: values.department || '',
+        confirmDistinctSameNameDob: confirmDistinctStudent,
       };
 
       const newUser = await UserService.createUser(currentUser, payload);
@@ -453,12 +533,12 @@ export const UserRegistrationPage = () => {
               type="primary"
               icon={<CheckCircleOutlined />}
               loading={submitting}
-              disabled={submitting || Boolean(detectedStaffOwner)}
+              disabled={submitting || isSubmitBlockedByDuplicate}
               onClick={handleSubmit}
               style={{
                 borderRadius: 8,
-                backgroundColor: detectedStaffOwner ? '#d9d9d9' : '#1890ff',
-                boxShadow: detectedStaffOwner ? 'none' : '0 2px 8px rgba(24,144,255,0.35)',
+                backgroundColor: isSubmitBlockedByDuplicate ? '#d9d9d9' : '#1890ff',
+                boxShadow: isSubmitBlockedByDuplicate ? 'none' : '0 2px 8px rgba(24,144,255,0.35)',
                 fontWeight: 600,
               }}
             >
@@ -701,9 +781,108 @@ export const UserRegistrationPage = () => {
             />
           )}
 
-          {/* Sibling detection alert */}
-          {detectedSiblings.length > 0 && !detectedStaffOwner && (
+          {/* [BG-20261216-02] CHẶN CỨNG TẠO ĐÚP CÙNG 1 HỌC VIÊN (Cùng SĐT + Cùng Họ Tên) */}
+          {exactDuplicateStudent && !detectedStaffOwner && (
             <Alert
+              data-testid="duplicate-same-student-alert"
+              type="error"
+              showIcon
+              style={{
+                marginBottom: 16,
+                borderRadius: 8,
+                backgroundColor: '#fff2f0',
+                border: '1.5px solid #ff4d4f',
+              }}
+              message={
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <Text strong style={{ color: '#cf1322', fontSize: 13 }}>
+                      {isEnglish
+                        ? '⛔ DUPLICATE STUDENT BLOCKED — Account already exists!'
+                        : '⛔ CHẶN TẠO TRÙNG — Học viên này đã tồn tại trên hệ thống!'}
+                    </Text>
+                    <div style={{ marginTop: 4, color: '#434343', fontSize: 13, lineHeight: 1.5 }}>
+                      <b>{exactDuplicateStudent.name}</b>
+                      {exactDuplicateStudent.englishName ? ` (${exactDuplicateStudent.englishName})` : ''} •{' '}
+                      <Tag color="red" style={{ margin: '0 4px', fontWeight: 700 }}>
+                        {exactDuplicateStudent.code || exactDuplicateStudent.id}
+                      </Tag>
+                      {exactDuplicateStudent.className ? `• ${isEnglish ? 'Class' : 'Lớp'}: ${exactDuplicateStudent.className} ` : ''}
+                      {exactDuplicateStudent.createdByName
+                        ? `• ${isEnglish ? 'Created by' : 'Người tạo'}: ${exactDuplicateStudent.createdByName}`
+                        : ''}
+                    </div>
+                  </div>
+                  <Button
+                    data-testid="open-existing-student-btn"
+                    type="primary"
+                    danger
+                    onClick={() => navigate(`/user-management/${exactDuplicateStudent.code || exactDuplicateStudent.id}`)}
+                    style={{ borderRadius: 8, fontWeight: 600 }}
+                  >
+                    {isEnglish
+                      ? `Open Profile ${exactDuplicateStudent.code || exactDuplicateStudent.id}`
+                      : `Mở Hồ Sơ ${exactDuplicateStudent.code || exactDuplicateStudent.id}`}
+                  </Button>
+                </div>
+              }
+            />
+          )}
+
+          {/* [BG-20261216-02] CẢNH BÁO VÀNG KHI TRÙNG CẢ HỌ TÊN + NGÀY SINH NHƯNG KHÁC SĐT (Phòng SĐT Bố vs SĐT Mẹ) */}
+          {sameNameDobOtherPhoneMatches.length > 0 && !exactDuplicateStudent && !detectedStaffOwner && (
+            <Alert
+              data-testid="same-name-dob-warning-alert"
+              type="warning"
+              showIcon
+              icon={<WarningOutlined style={{ color: '#d97706' }} />}
+              style={{
+                marginBottom: 16,
+                borderRadius: 8,
+                backgroundColor: '#fffbeb',
+                border: '1.5px solid #f59e0b',
+              }}
+              message={
+                <div>
+                  <Text strong style={{ color: '#b45309', fontSize: 13 }}>
+                    {isEnglish
+                      ? '⚠️ Possible Duplicate Child Registered Under Another Parent Phone:'
+                      : '⚠️ Phát hiện học viên trùng cả Họ tên & Ngày sinh (đăng ký SĐT phụ huynh khác):'}
+                  </Text>
+                  <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    {sameNameDobOtherPhoneMatches.map((m) => (
+                      <Tag
+                        key={m.id || m.code}
+                        color="gold"
+                        style={{ fontSize: 12, padding: '2px 8px', cursor: 'pointer' }}
+                        onClick={() => navigate(`/user-management/${m.code || m.id}`)}
+                      >
+                        {m.name} ({m.code || m.id} • {m.dateOfBirth} • {m.phoneNumber})
+                      </Tag>
+                    ))}
+                  </div>
+                  <div style={{ marginTop: 8 }}>
+                    <Checkbox
+                      data-testid="confirm-distinct-student-checkbox"
+                      checked={confirmDistinctStudent}
+                      onChange={(e) => setConfirmDistinctStudent(e.target.checked)}
+                    >
+                      <Text strong style={{ fontSize: 12, color: '#78350f' }}>
+                        {isEnglish
+                          ? 'I have verified these are two distinct students (not Father/Mother phones of the same child).'
+                          : 'Tôi đã kiểm tra, đây là 2 học viên khác nhau (không phải SĐT Bố/Mẹ của cùng 1 bé).'}
+                      </Text>
+                    </Checkbox>
+                  </div>
+                </div>
+              }
+            />
+          )}
+
+          {/* Sibling detection alert (CHỈ hiện cho anh/chị/em khác tên trong cùng gia đình) */}
+          {genuineSiblings.length > 0 && !exactDuplicateStudent && !detectedStaffOwner && (
+            <Alert
+              data-testid="detected-siblings-alert"
               type="success"
               showIcon
               icon={<TeamOutlined style={{ color: '#16a34a' }} />}
@@ -719,15 +898,15 @@ export const UserRegistrationPage = () => {
                     {isEnglish ? 'Detected Family Siblings Cluster:' : 'Phát hiện Cụm Gia Đình có anh/chị/em:'}
                   </Text>
                   <div style={{ marginTop: 4 }}>
-                    {detectedSiblings.map((s) => (
+                    {genuineSiblings.map((s) => (
                       <Tag key={s.id || s.code} color="cyan" style={{ fontSize: 12, padding: '2px 8px' }}>
                         {s.name} ({s.code || s.id})
                       </Tag>
                     ))}
                     <span style={{ fontSize: 12, color: '#475569', marginLeft: 6 }}>
                       {isEnglish
-                        ? 'New account will automatically be linked to this Family Cluster and share parent login credentials.'
-                        : 'Tài khoản mới sẽ tự động được liên kết vào Cụm Gia Đình và dùng chung SĐT & Mật khẩu phụ huynh.'}
+                        ? 'New sibling account will automatically be linked to this Family Cluster (can share parent Phone & Email).'
+                        : 'Tài khoản anh/chị/em mới sẽ tự động liên kết vào Cụm Gia Đình (cho phép dùng chung SĐT & Email phụ huynh).'}
                     </span>
                   </div>
                 </div>
@@ -1358,13 +1537,14 @@ export const UserRegistrationPage = () => {
             size="large"
             icon={<CheckCircleOutlined />}
             loading={submitting}
+            disabled={submitting || isSubmitBlockedByDuplicate}
             onClick={handleSubmit}
             style={{
               borderRadius: 8,
               flex: '2 1 180px',
               maxWidth: 260,
-              backgroundColor: '#1890ff',
-              boxShadow: '0 4px 12px rgba(24,144,255,0.4)',
+              backgroundColor: isSubmitBlockedByDuplicate ? '#d9d9d9' : '#1890ff',
+              boxShadow: isSubmitBlockedByDuplicate ? 'none' : '0 4px 12px rgba(24,144,255,0.4)',
               fontWeight: 700,
             }}
           >

@@ -1,6 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { Button, Space, Typography, Segmented, message } from 'antd';
+import { Button, Space, Typography, Segmented, Grid, message } from 'antd';
 import { GlobalOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { AuthProvider, useAuth } from './core/context/AuthContext';
 import { LanguageProvider, useLanguage } from './core/context/LanguageContext';
@@ -39,6 +39,8 @@ const { Title, Text } = Typography;
 function ErpPortalLoginGate({ onLoginSuccess }) {
   const { language, setLanguage } = useLanguage();
   const isEnglish = language === 'en';
+  const screens = Grid.useBreakpoint();
+  const isMobile = screens.sm === false;
 
   return (
     <div
@@ -48,43 +50,68 @@ function ErpPortalLoginGate({ onLoginSuccess }) {
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
-        padding: '20px 24px',
+        padding: isMobile ? '14px 12px' : '20px 24px',
+        overflowX: 'hidden',
       }}
     >
       <div
+        data-testid="erp-login-gate-header"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          gap: isMobile ? 8 : 16,
           maxWidth: 1200,
           width: '100%',
           margin: '0 auto',
+          flexWrap: 'nowrap',
         }}
       >
-        <Space size={10}>
-          <SafetyCertificateOutlined style={{ fontSize: 26, color: '#38bdf8' }} />
-          <div>
-            <Title level={4} style={{ color: '#ffffff', margin: 0, lineHeight: 1.2 }}>
-              LAK EDUCATION — ERP PORTAL
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 10, minWidth: 0, flex: '1 1 auto' }}>
+          <SafetyCertificateOutlined style={{ fontSize: isMobile ? 22 : 26, color: '#38bdf8', flexShrink: 0 }} />
+          <div style={{ minWidth: 0 }}>
+            <Title
+              level={4}
+              style={{
+                color: '#ffffff',
+                margin: 0,
+                lineHeight: 1.2,
+                fontSize: isMobile ? 14 : 20,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {isMobile ? 'LAK EDUCATION ERP' : 'LAK EDUCATION — ERP PORTAL'}
             </Title>
-            <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 12 }}>
+            <Text
+              style={{
+                color: 'rgba(255,255,255,0.7)',
+                fontSize: isMobile ? 11 : 12,
+                display: 'block',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               erp.lakeducation.edu.vn
             </Text>
           </div>
-        </Space>
+        </div>
 
-        <Space size={12}>
+        <Space size={isMobile ? 6 : 12} style={{ flexShrink: 0 }}>
           <Segmented
             size="small"
             value={language}
             onChange={(val) => setLanguage(val)}
             options={[
-              { label: '🇬🇧 EN', value: 'en' },
-              { label: '🇻🇳 VI', value: 'vi' },
+              { label: isMobile ? 'EN' : '🇬🇧 EN', value: 'en' },
+              { label: isMobile ? 'VI' : '🇻🇳 VI', value: 'vi' },
             ]}
             style={{ fontWeight: 600 }}
           />
           <Button
+            data-testid="erp-login-gate-landing-btn"
             ghost
             icon={<GlobalOutlined />}
             onClick={() => {
@@ -95,9 +122,17 @@ function ErpPortalLoginGate({ onLoginSuccess }) {
                   : SITE_DOMAINS.LANDING_PRODUCTION;
               window.location.href = target;
             }}
-            style={{ borderRadius: 8, color: '#ffffff', borderColor: 'rgba(255,255,255,0.45)' }}
+            style={{
+              borderRadius: 8,
+              color: '#ffffff',
+              borderColor: 'rgba(255,255,255,0.45)',
+              whiteSpace: 'nowrap',
+              minHeight: isMobile ? 36 : 40,
+              padding: isMobile ? '0 10px' : '0 15px',
+              fontSize: isMobile ? 12 : 14,
+            }}
           >
-            {isEnglish ? 'Landing Page' : 'Trang Chủ'}
+            {isMobile ? (isEnglish ? 'Home' : 'Trang Chủ') : (isEnglish ? 'Landing Page' : 'Trang Chủ')}
           </Button>
         </Space>
       </div>

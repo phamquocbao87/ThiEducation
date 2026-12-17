@@ -93,7 +93,14 @@ export default function ClassroomPage() {
 
   const scheduleSessions = useMemo(() => {
     if (!c.cls) return [];
-    const totalCount = Number(c.cls.totalSessions) || Number(c.cls.courseTotalSessions) || 24;
+    const maxPlanIdx = Math.max(
+      0,
+      ...Object.keys(c.cls.lessonPlans || {}).map((k) => Number(k) || 0)
+    );
+    const totalCount = Math.max(
+      Number(c.cls.totalSessions) || Number(c.cls.courseTotalSessions) || 24,
+      maxPlanIdx
+    );
     return generateClassSessionDates(c.cls, totalCount, language === 'en');
   }, [c.cls, language]);
 

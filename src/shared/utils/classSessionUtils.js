@@ -543,10 +543,121 @@ export const generateClassSessionDates = (cls, totalCount = null, isEnglish = fa
 };
 
 /**
+ * FB-20261217-01: Trích xuất danh sách các ngày nghỉ học/nghỉ lễ trùng ngày học trong lịch của lớp
+ * trong phạm vi từ `startDate` đến buổi cuối `effectiveTotal`, giữ đúng vị trí xen kẽ trên Timeline
+ * (`afterSessionIndex` -> `nextSessionIndex`).
+ */
+export const generateClassHolidayDates = (cls, totalCount = null, isEnglish = false) => {
+  if (!cls) return [];
+  const effectiveTotal = Math.max(1, Number(totalCount) || Number(cls?.totalSessions) || 12);
+  const classStart = dateKey(cls.startDate) || Date.now();
+  const classEnd = dateKey(cls.endDate) || (classStart + 365 * DAY);
+  const data = cls.scheduleData || {};
+  const range = String(cls.schedule || '').match(/(\d{1,2}:\d{2})\s*(?:[-–~]|to|đến)\s*(\d{1,2}:\d{2})/i);
+  const startMinutes = minutes(data.startTime || range?.[1]) ?? (19 * 60);
+  const days = parseDaysOfWeek(cls.schedule, data);
+  const activeDays = days.length ? days : [1, 3, 5];
+  const offset = Number.isFinite(Number(data.baseTimezoneOffset)) ? Number(data.baseTimezoneOffset) : 7;
+
+  const holidays = [];
+  let currentDay = classStart;
+  const maxDay = classStart + 365 * DAY;
+  let sessionIndex = 1;
+  let collectedSessions = 0;
+
+  while (collectedSessions < effectiveTotal && currentDay <= maxDay && currentDay <= classEnd) {
+    const checkDate = new Date(currentDay);
+    const dayOfWeek = checkDate.getUTCDay();
+    if (activeDays.includes(dayOfWeek)) {
+      const holidayMatch = getClassHolidayMatch(cls, currentDay);
+      if (holidayMatch) {
+        const startMs = currentDay + startMinutes * 60000 - offset * 3600000;
+        const dayStr = String(checkDate.getUTCDate()).padStart(2, '0');
+        const monthStr = String(checkDate.getUTCMonth() + 1).padStart(2, '0');
+        const yearStr = checkDate.getUTCFullYear();
+        const isoDate = `${yearStr}-${monthStr}-${dayStr}`;
+        holidays.push({
+          isHoliday: true,
+          id: `holiday_${isoDate}`,
+          isoDate,
+          date: `${dayStr}/${monthStr}/${yearStr}`,
+          shortDate: `${dayStr}/${monthStr}`,
+          dateMs: startMs,
+          dayOfWeek,
+          dayName: isEnglish ? EN_DAYS[dayOfWeek] : VI_DAYS[dayOfWeek],
+          holidayLabel: holidayMatch.label,
+          afterSessionIndex: sessionIndex - 1,
+          nextSessionIndex: sessionIndex,
+        });
+      } else {
+        collectedSessions += 1;
+        sessionIndex += 1;
+      }
+    }
+    currentDay += DAY;
+  }
+  return holidays;
+};
+
+/**
+ * FB-20261217-01: Xác định ngày giảng dạy hiệu lực cho một giáo án:
+ * - Nếu giáo viên bật khóa ngày thủ công (`isManualDate === true`): giữ nguyên `plan.date`.
+ * - Nếu theo TKB tự động (`isManualDate !== true`): ưu tiên ngày TKB đã loại trừ ngày nghỉ lễ (`scheduleSession.date`
+ *   hoặc tra động từ `generateClassSessionDates`) thay vì ngày cũ lưu cứng trong Firestore.
+ */
+export const resolveEffectiveLessonPlanDate = (cls, plan = null, scheduleSession = null) => {
+  if (!plan) return scheduleSession?.date || '';
+  if (plan.isManualDate === true) {
+    return plan.date || scheduleSession?.date || '';
+  }
+  if (scheduleSession?.date) {
+    return scheduleSession.date;
+  }
+  const sIdx = Number(plan.sessionIndex);
+  if (cls?.startDate && Number.isFinite(sIdx) && sIdx > 0) {
+    const totalNeeded = Math.max(sIdx, Number(cls?.totalSessions) || 12);
+    const generated = generateClassSessionDates(cls, totalNeeded, false);
+    const matched = generated.find((s) => Number(s.sessionIndex) === sIdx);
+    if (matched?.date) return matched.date;
+  }
+  return plan.date || '';
+};
+
+/**
+ * FB-20261217-01: Đồng bộ lại trường `date` cho các giáo án tự động (`isManualDate !== true`)
+ * khi lịch nghỉ lễ (`holidays`) của lớp được cập nhật, bảo toàn 100% nội dung giáo án & các buổi đặt ngày thủ công.
+ */
+export const syncAutoLessonPlanDatesForClass = (cls) => {
+  if (!cls || !cls.lessonPlans || typeof cls.lessonPlans !== 'object') return cls?.lessonPlans;
+  const planEntries = Object.entries(cls.lessonPlans);
+  if (planEntries.length === 0) return cls.lessonPlans;
+  const maxIdx = Math.max(
+    Number(cls.totalSessions) || 12,
+    ...planEntries.map(([k, p]) => Number(p?.sessionIndex || k) || 0)
+  );
+  const generated = generateClassSessionDates(cls, maxIdx, false);
+  const dateBySession = new Map(generated.map((s) => [Number(s.sessionIndex), s.date]));
+
+  let changed = false;
+  const nextPlans = { ...cls.lessonPlans };
+  for (const [key, plan] of planEntries) {
+    if (!plan || plan.isManualDate === true) continue;
+    const sIdx = Number(plan.sessionIndex || key);
+    const computedDate = dateBySession.get(sIdx);
+    if (computedDate && plan.date !== computedDate) {
+      nextPlans[key] = { ...plan, date: computedDate };
+      changed = true;
+    }
+  }
+  return changed ? nextPlans : cls.lessonPlans;
+};
+
+/**
  * Chuẩn hóa mốc thời gian bắt đầu thực tế (sessionStartMs) cho 1 buổi giáo án cụ thể:
- * - Ưu tiên 1: Nếu giáo án có ngày tường minh (`lessonPrep.date`), ghép ngày đó với giờ bắt đầu của lớp (`startTime` + `baseTimezoneOffset`).
+ * - Ưu tiên 1: Nếu giáo án có ngày tường minh (`lessonPrep.date`), ghép ngày đó với giờ bắt đầu của lớp (`startTime` + `baseTimezoneOffset`)
+ *   — TRỪ trường hợp giáo án theo TKB tự động (`!isManualDate`) mà ngày cũ nay đã rơi vào ngày nghỉ lễ (`holidays`) của lớp.
  * - Ưu tiên 2: Nếu `lessonPrep.sessionStartMs` hợp lệ (> 0) và không bật `explicitDateOnly`, trả về giá trị đó.
- * - Ưu tiên 3: Nếu giáo án chưa điền ngày nhưng lớp có `startDate` & `sessionIndex`, tra theo lộ trình chuẩn `generateClassSessionDates`.
+ * - Ưu tiên 3: Nếu giáo án chưa điền ngày (hoặc ngày cũ rơi vào ngày nghỉ lễ) & lớp có `startDate` + `sessionIndex`, tra theo lộ trình chuẩn `generateClassSessionDates`.
  * - Ưu tiên 4 (Fallback): Ca học hiện hành / sắp tới của lớp (`findClassSession`).
  */
 export const resolveLessonPlanSessionStartMs = (
@@ -554,7 +665,14 @@ export const resolveLessonPlanSessionStartMs = (
   lessonPrep = null,
   { explicitDateOnly = false, now = Date.now() } = {}
 ) => {
-  const planDateMs = dateKey(lessonPrep?.date);
+  const isStaleHolidayDate = Boolean(
+    cls &&
+    lessonPrep &&
+    lessonPrep.isManualDate !== true &&
+    lessonPrep.date &&
+    isClassHolidayDate(cls, lessonPrep.date)
+  );
+  const planDateMs = isStaleHolidayDate ? null : dateKey(lessonPrep?.date);
   if (planDateMs !== null) {
     const data = cls?.scheduleData || {};
     const range = String(cls?.schedule || '').match(/(\d{1,2}:\d{2})\s*(?:[-–~]|to|đến)\s*(\d{1,2}:\d{2})/i);
@@ -563,11 +681,11 @@ export const resolveLessonPlanSessionStartMs = (
     return planDateMs + startMinutes * 60000 - offset * 3600000;
   }
 
-  if (explicitDateOnly) {
+  if (explicitDateOnly && !isStaleHolidayDate) {
     return null;
   }
 
-  const presetStart = Number(lessonPrep?.sessionStartMs);
+  const presetStart = isStaleHolidayDate ? 0 : Number(lessonPrep?.sessionStartMs);
   if (Number.isFinite(presetStart) && presetStart > 0) {
     return presetStart;
   }

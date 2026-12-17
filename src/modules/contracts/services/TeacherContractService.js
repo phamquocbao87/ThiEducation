@@ -353,8 +353,8 @@ export class TeacherContractService extends BaseModuleService {
     );
     const usdExchangeRate = Number(
       formValues.usdExchangeRate ||
-        existingContract?.usdExchangeRate ||
-        DEFAULT_USD_EXCHANGE_RATE
+      existingContract?.usdExchangeRate ||
+      DEFAULT_USD_EXCHANGE_RATE
     );
     const hourlyRateUsd = Number(
       formValues.hourlyRateUsd || convertVndToUsd(hourlyRateVnd, usdExchangeRate)
@@ -393,10 +393,10 @@ export class TeacherContractService extends BaseModuleService {
 
     const legalFullName = sanitizeXmlSafeText(
       formValues.teacherFullName ||
-        selectedTeacher?.name ||
-        existingContract?.teacherFullName ||
-        existingContract?.teacherName ||
-        ''
+      selectedTeacher?.name ||
+      existingContract?.teacherFullName ||
+      existingContract?.teacherName ||
+      ''
     );
 
     const prevLogs = Array.isArray(existingContract?.auditLogs)
@@ -424,8 +424,8 @@ export class TeacherContractService extends BaseModuleService {
       id,
       contractNo: sanitizeXmlSafeText(
         formValues.contractNo ||
-          existingContract?.contractNo ||
-          `${id.slice(-3)}/${signYear}/HĐDV-LAK`
+        existingContract?.contractNo ||
+        `${id.slice(-3)}/${signYear}/HĐDV-LAK`
       ),
       templateId:
         formValues.templateId ||
@@ -434,34 +434,34 @@ export class TeacherContractService extends BaseModuleService {
       teacherId: isRealExisting
         ? existingContract.teacherId
         : selectedTeacher?.id ||
-          selectedTeacher?.code ||
-          formValues.teacherId ||
-          existingContract?.teacherId ||
-          '',
+        selectedTeacher?.code ||
+        formValues.teacherId ||
+        existingContract?.teacherId ||
+        '',
       teacherName: sanitizeXmlSafeText(
         selectedTeacher?.name ||
-          formValues.teacherName ||
-          existingContract?.teacherName ||
-          legalFullName
+        formValues.teacherName ||
+        existingContract?.teacherName ||
+        legalFullName
       ),
       teacherEnglishName: sanitizeXmlSafeText(
         selectedTeacher?.englishName ||
-          formValues.teacherEnglishName ||
-          existingContract?.teacherEnglishName ||
-          legalFullName
+        formValues.teacherEnglishName ||
+        existingContract?.teacherEnglishName ||
+        legalFullName
       ),
       teacherEmail: sanitizeXmlSafeText(
         formValues.teacherEmail ||
-          selectedTeacher?.email ||
-          existingContract?.teacherEmail ||
-          ''
+        selectedTeacher?.email ||
+        existingContract?.teacherEmail ||
+        ''
       ),
       teacherPhone: sanitizeXmlSafeText(
         formValues.teacherPhone ||
-          selectedTeacher?.phoneNumber ||
-          selectedTeacher?.phone ||
-          existingContract?.teacherPhone ||
-          ''
+        selectedTeacher?.phoneNumber ||
+        selectedTeacher?.phone ||
+        existingContract?.teacherPhone ||
+        ''
       ),
       teacherFullName: legalFullName,
       teacherSignatureName: toUpperAsciiName(legalFullName),
@@ -694,7 +694,7 @@ export class TeacherContractService extends BaseModuleService {
       createdBy: actor?.id || actor?.code || 'academic',
       createdByName: actor?.name || 'Academic',
       createdByRole: actor?.role || 'academic',
-    }).catch(() => {});
+    }).catch(() => { });
 
     return saved;
   }
@@ -764,7 +764,7 @@ export class TeacherContractService extends BaseModuleService {
       createdBy: actor?.id || actor?.code || 'director',
       createdByName: actor?.name || 'Director',
       createdByRole: actor?.role || 'director',
-    }).catch(() => {});
+    }).catch(() => { });
 
     return saved;
   }
@@ -882,7 +882,7 @@ export class TeacherContractService extends BaseModuleService {
         createdBy: actor?.id || actor?.code || 'director',
         createdByName: actor?.name || 'Director',
         createdByRole: actor?.role || 'director',
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return saved;
@@ -1071,7 +1071,7 @@ export class TeacherContractService extends BaseModuleService {
       createdBy: actorId || 'teacher',
       createdByName: actor?.name || cleanSignName,
       createdByRole: actor?.role || 'teacher',
-    }).catch(() => {});
+    }).catch(() => { });
 
     return finalRecord;
   }

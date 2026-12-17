@@ -5,6 +5,7 @@ import { SessionEvaluationService } from '../../attendance/services/SessionEvalu
 import { ExerciseAssignmentService } from '../../exercises/services/ExerciseAssignmentService.js';
 import { ExerciseAttemptService } from '../../exercises/services/ExerciseAttemptService.js';
 import {
+  resolveEffectiveLessonPlanDate,
   resolveLessonPlanSessionStartMs,
   resolveSessionEndMs,
 } from '../../../shared/utils/classSessionUtils.js';
@@ -110,7 +111,7 @@ export class StudentDashboardService extends BaseModuleService {
       isRealPlan: true,
       sessionIndex: Number(realPlan.sessionIndex) || 1,
       authorName: realPlan.authorName || classItem?.teacherName || 'Teacher',
-      date: realPlan.date || '',
+      date: resolveEffectiveLessonPlanDate(classItem, realPlan),
       sessionStartMs: resolveLessonPlanSessionStartMs(classItem, realPlan),
       unitWeek: realPlan.unitWeek || '',
       lessonTitle: realPlan.lessonTitle || '',

@@ -7,26 +7,14 @@ import {
   limit,
 } from 'firebase/firestore';
 import { db, IS_FIREBASE_ENABLED } from '../../../core/services/firebase';
-import { AUDIT_ACTIONS } from '../models/user.model';
+import { AUDIT_ACTIONS, redactSensitiveAuditData } from '../models/user.model';
 
 const LOCAL_AUDIT_LOGS_KEY = 'lak_user_audit_logs_cache';
 
 /**
- * Loại bỏ đệ quy các trường undefined để không bao giờ gây lỗi Firestore
+ * Loại bỏ đệ quy các trường undefined và che mật khẩu nhạy cảm để không lộ vào Firestore / LocalStorage
  */
-const sanitizeFirestoreData = (obj) => {
-  if (obj === null || obj === undefined) return null;
-  if (typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) return obj.map(sanitizeFirestoreData);
-
-  const clean = {};
-  for (const [key, val] of Object.entries(obj)) {
-    if (val !== undefined) {
-      clean[key] = typeof val === 'object' && val !== null ? sanitizeFirestoreData(val) : val;
-    }
-  }
-  return clean;
-};
+const sanitizeFirestoreData = (obj) => redactSensitiveAuditData(obj);
 
 export class UserAuditService {
   static COLLECTION_NAME = 'user_audit_logs';
@@ -57,7 +45,7 @@ export class UserAuditService {
         email: target?.email || '',
       },
       description: description || `${actor?.name || 'Ai đó'} đã thực hiện ${action} lên ${target?.name || ''}`,
-      changes,
+      changes: sanitizeFirestoreData(changes) || {},
       createdAt: new Date().toISOString(),
       userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'Server',
     };
